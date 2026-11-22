@@ -22,10 +22,10 @@
 <div id="start"><div>
   <h1>DEMOLITION</h1>
   <div id="scenes"></div>
-  <p>pick a building, then click anywhere to pick up the hammer</p>
+  <p>pick a scene, then click anywhere to pick up the hammer</p>
   <p>WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
   <p>LMB swing · RMB heavy smash · Wheel hammer power</p>
-  <p>E plant charge · Q detonate · 1–4 switch building · R rebuild</p>
+  <p>E plant charge (cars have fuel tanks) · Q detonate · 1–5 switch scene · R rebuild</p>
 </div></div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -33,12 +33,15 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 // ───────────────────────── constants
 const VS = 0.2, INV = 1 / VS, HALF = VS / 2;            // voxel size (m)
 const H = 15;                                            // storey height in voxels
-const NX = 180, NZ = 120, NY = 120, NXZ = NX * NZ, N = NXZ * NY;   // 36 × 24 × 24 m world grid
-const AIR = 0, CONC = 1, BRICK = 2, WOOD = 3, GLASS = 4, RUB = 5;
-const HP0   = [0, 100, 60, 26, 4, 16];        // hammer toughness
-const DENS  = [0, 2.4, 1.9, 0.7, 1.0, 1.6];   // mass per voxel
-const HCOST = [0, 1, 2, 3, 9, 0];             // support lost per sideways voxel (bending weakness)
-const CAP   = [0, 9000, 4200, 1300, 80, 5000];// crush capacity (force per voxel)
+const NX = 320, NZ = 320, NY = 120, NXZ = NX * NZ, N = NXZ * NY;   // 64 × 64 × 24 m world grid
+const OX = (NX - 180) >> 1, OZ = (NZ - 120) >> 1;        // the single-building scenes sit in the middle of it
+const AIR = 0, CONC = 1, BRICK = 2, WOOD = 3, GLASS = 4, RUB = 5, STEEL = 6, FUEL = 7;
+const HP0   = [0, 100, 60, 26, 4, 16, 45, 5];           // hammer toughness
+const DENS  = [0, 2.4, 1.9, 0.7, 1.0, 1.6, 0.9, 0.6];   // mass per voxel
+const HCOST = [0, 1, 2, 3, 9, 0, 1, 1];                 // support lost per sideways voxel (bending weakness)
+const CAP   = [0, 9000, 4200, 1300, 80, 5000, 2200, 200];// crush capacity under a falling body (force per voxel)
+const BEAR  = [0, 2.2, 1, 0, 0, 0, 6, 0], STRENGTH = 1200; // relative bearing strength of standing structure (0 = carries no load)
+const WREST = CAP[BRICK] / (BEAR[BRICK] * STRENGTH * 9.81);
 const SUP_MAX = 22, G = 9.81, TAU = 0.02, STEP = 1 / 90, FRACT_V = 3, MAX_CHUNKS = 70;
 const CX = NX * VS / 2, CZ = NZ * VS / 2, YTOP = (NY - 1) * VS, TIP_TOL = 1;
 
@@ -76,7 +79,8 @@ const sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
 sun.position.set(CX - 22, 38, CZ - 20); sun.target.position.set(CX, 5, CZ);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 { const s = sun.shadow.camera; s.left = -27; s.right = 27; s.top = 27; s.bottom = -27; s.near = 1; s.far = 120; }
-sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+renderer.shadowMap.autoUpdate = false;   // redrawn only on frames where something moved or changed
 scene.add(sun, sun.target);
 
 { // ground: procedural paving texture
@@ -89,10 +93,37 @@ scene.add(sun, sun.target);
   m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m);
 }
 
+const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX * VS, NZ * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));
+roads.rotation.x = -Math.PI / 2; roads.position.set(CX, 0.01, CZ); roads.receiveShadow = true; roads.visible = false; scene.add(roads);
+function paintRoads(lots, lotW) {   // asphalt, lane dashes down each street, kerbed paving under every lot
+  const S = 1024, k = S / NX, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#34363a'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 26000; i++) { const v = 40 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v},${v + 3},.3)`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
+  const mids = [lots[0] / 2]; for (let i = 0; i < lots.length; i++) mids.push(lots[i] + lotW + (i + 1 < lots.length ? (lots[i + 1] - lots[i] - lotW) / 2 : (NX - lots[i] - lotW) / 2));
+  g.fillStyle = '#d8d2b8';
+  for (const m of mids) for (let t = 4; t < NX; t += 14) { g.fillRect(t * k, m * k - 1.5, 7 * k, 3); g.fillRect(m * k - 1.5, t * k, 3, 7 * k); }
+  for (const lx of lots) for (const lz of lots) {
+    g.fillStyle = '#5d5f5c'; g.fillRect((lx - 4) * k, (lz - 4) * k, (lotW + 8) * k, (lotW + 8) * k);
+    g.fillStyle = '#8f918a'; g.fillRect((lx - 3) * k, (lz - 3) * k, (lotW + 6) * k, (lotW + 6) * k);
+    g.strokeStyle = 'rgba(50,50,50,.35)'; g.lineWidth = 1;
+    for (let t = -3; t <= lotW + 3; t += 8) { g.strokeRect((lx - 3) * k, (lz + t) * k, (lotW + 6) * k, 0); g.strokeRect((lx + t) * k, (lz - 3) * k, 0, (lotW + 6) * k); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  roads.material.map = t; roads.material.needsUpdate = true;
+}
+
 // ───────────────────────── instanced voxel layers
-const boxGeo = new THREE.BoxGeometry(VS, VS, VS);
-const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 });
-const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.4, depthWrite: false });
+// one cube = 8 shared corners instead of 24 vertices: flat shading derives the face normals in the fragment shader,
+// the corner normals only steer the shadow bias
+const boxGeo = new THREE.BufferGeometry();
+{
+  const p = [], q = [];
+  for (let i = 0; i < 8; i++) { const x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, z = i & 4 ? 1 : -1; p.push(x * HALF, y * HALF, z * HALF); q.push(x * .5774, y * .5774, z * .5774); }
+  boxGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); boxGeo.setAttribute('normal', new THREE.Float32BufferAttribute(q, 3));
+  boxGeo.setIndex([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]);
+}
+const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
+const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.4, depthWrite: false, flatShading: true });
 function makeLayer(material, cap, shadows) {
   const m = new THREE.InstancedMesh(boxGeo, material, cap);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -102,9 +133,10 @@ function makeLayer(material, cap, shadows) {
   for (let i = 0; i < cap; i++) a[i * 16] = a[i * 16 + 5] = a[i * 16 + 10] = a[i * 16 + 15] = 1;
   m.count = 0; m.frustumCulled = false; m.castShadow = shadows; m.receiveShadow = shadows;
   scene.add(m);
-  return { m, cap, cell: new Int32Array(cap), dirty: false };
+  return { m, cap, cell: new Int32Array(cap), dirty: false, blk: new Uint8Array((cap >> 10) + 1) };   // dirty flags per 1024 instances
 }
-const LS = makeLayer(solidMat, 90000, true), LG = makeLayer(glassMat, 6000, false), LAYERS = [LS, LG];
+const LS = makeLayer(solidMat, 300000, true), LG = makeLayer(glassMat, 36000, false), LAYERS = [LS, LG];
+let dX0 = NX, dX1 = -1, dZ0 = NZ, dZ1 = -1;   // footprint of every grid change since the last structural solve
 
 function addVox(i, m, h, r, g, b) {
   const L = m === GLASS ? LG : LS, c = L.m.count;
@@ -113,10 +145,15 @@ function addVox(i, m, h, r, g, b) {
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
   a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
   const ca = L.m.instanceColor.array; ca[c * 3] = r; ca[c * 3 + 1] = g; ca[c * 3 + 2] = b;
-  L.m.count = c + 1; L.dirty = true; return true;
+  if (m === RUB) sup[i] = 1;   // loose rubble lying where it fell cannot take support away from anything: no re-solve needed
+  else { if (x < dX0) dX0 = x; if (x > dX1) dX1 = x; if (z < dZ0) dZ0 = z; if (z > dZ1) dZ1 = z; }
+  L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
 }
 function delVox(i) {
   const L = mat[i] === GLASS ? LG : LS, c = inst[i], last = L.m.count - 1;
+  const x = i % NX, z = ((i / NX) | 0) % NZ;
+  if (x < dX0) dX0 = x; if (x > dX1) dX1 = x; if (z < dZ0) dZ0 = z; if (z > dZ1) dZ1 = z;
+  L.blk[c >> 10] = 1;
   if (c !== last) {
     const li = L.cell[last], a = L.m.instanceMatrix.array, ca = L.m.instanceColor.array;
     a[c * 16 + 12] = a[last * 16 + 12]; a[c * 16 + 13] = a[last * 16 + 13]; a[c * 16 + 14] = a[last * 16 + 14];
@@ -131,11 +168,14 @@ const cT = new THREE.Color(), SRGB = THREE.SRGBColorSpace;
 function col(m, x, y, z) {
   const n = hash3(x, y, z);
   if (m === CONC) { const v = 0.56 + 0.1 * n; cT.setRGB(v, v * .99, v * .96, SRGB); }
-  else if (m === BRICK) { const v = 0.72 + 0.4 * hash3((x + z + (y & 1)) >> 1, y, 91) + 0.08 * n; cT.setRGB(.60 * v, .29 * v, .21 * v, SRGB); }
+  else if (m === BRICK) { const v = 0.72 + 0.4 * hash3((x + z + (y & 1)) >> 1, y, 91) + 0.08 * n; cT.setRGB(brick[0] * v, brick[1] * v, brick[2] * v, SRGB); }
   else if (m === WOOD) { const v = 0.9 + 0.1 * n; cT.setRGB(.86 * v, .83 * v, .76 * v, SRGB); }
+  else if (m === STEEL) { const v = 0.9 + 0.1 * n; cT.setRGB(paint[0] * v, paint[1] * v, paint[2] * v, SRGB); }
+  else if (m === FUEL) cT.setRGB(.55, .08, .05, SRGB);
   else cT.setRGB(.55, .75, .9, SRGB);
 }
-let PX = 0, PZ = 0;   // grid origin of the building currently being generated
+const BRICKS = [[.60, .29, .21], [.68, .53, .34], [.43, .26, .21], [.52, .49, .46], [.72, .60, .50], [.50, .22, .18]];
+let PX = 0, PZ = 0, paint = [.5, .5, .5], brick = BRICKS[0];   // grid origin of the thing being generated, its paint and brick colours
 function put(x, y, z, m, t = 1) {
   const i = idx(PX + x, y, PZ + z);
   if (mat[i]) delVox(i);
@@ -211,12 +251,56 @@ function house(ox, oz) {
   for (let f = 0; f < 2; f++) for (let yl = 1; yl < H - 1; yl++)
     for (let x = 1; x < bx - 1; x++) if (!(yl <= 11 && x >= 20 && x <= 26)) putIfEmpty(x, f * H + yl, 17, WOOD);
 }
+function block(ox, oz, bx, bz, floors) {
+  shell(ox, oz, bx, bz, floors, 15, 20, 3);
+  const pz = bz >> 1;
+  for (let f = 0; f < floors; f++) for (let yl = 1; yl < H - 1; yl++)
+    for (let x = 1; x < bx - 1; x++) if (!(yl <= 11 && x >= 20 && x <= 26)) putIfEmpty(x, f * H + yl, pz, WOOD);
+}
+// 4.2 × 1.8 × 1.4 m car: sheet-steel shell on four wheels, glazed cabin, fuel tank under the boot
+function car(ox, oz, alongX, rgb) {
+  PX = ox; PZ = oz; paint = rgb;
+  const P = (l, y, w, m, t) => alongX ? put(l, y, w, m, t) : put(w, y, l, m, t);
+  for (let l = 0; l <= 20; l++) for (let w = 0; w <= 8; w++) {
+    const edge = l === 0 || l === 20 || w === 0 || w === 8, cab = l >= 6 && l <= 15;
+    if (w >= 1 && w <= 7) P(l, 1, w, STEEL, .3);                                    // floor pan
+    if (edge) { P(l, 2, w, STEEL); P(l, 3, w, STEEL); }                             // body sides
+    if (!cab) P(l, 4, w, STEEL);                                                    // bonnet and boot lid
+    else {
+      const post = (l === 6 || l === 15) && (w === 0 || w === 8) || (l === 11 && (w === 0 || w === 8));
+      if (l === 6 || l === 15 || w === 0 || w === 8) { P(l, 4, w, post ? STEEL : GLASS); P(l, 5, w, post ? STEEL : GLASS); }
+      P(l, 6, w, STEEL, .92);                                                       // roof
+    }
+  }
+  for (const l0 of [2, 15]) for (let l = l0; l < l0 + 4; l++) for (const w of [0, 1, 7, 8]) for (let y = 0; y < 3; y++) { paint = [.07, .07, .08]; P(l, y, w, STEEL); }
+  for (const w of [1, 2, 6, 7]) { paint = [1, .95, .7]; P(0, 3, w, STEEL); paint = [.8, .06, .05]; P(20, 3, w, STEEL); }
+  for (let l = 17; l <= 18; l++) for (let w = 3; w <= 5; w++) for (let y = 2; y <= 3; y++) P(l, y, w, FUEL);
+}
+// nine lots of 14 m on a 19.2 m street grid
+const LOT = [29, 125, 221], LOTW = 70, CARS = [[.78, .1, .08], [.1, .25, .6], [.85, .85, .87], [.12, .12, .14], [.9, .65, .1], [.15, .45, .3], [.55, .57, .6]];
+function city() {
+  const [a, b, c] = LOT, B = BRICKS;
+  brick = B[1]; office(a + 4, a + 12);
+  brick = B[0]; tower(b + 6, a + 23, 24, 24, 7); brick = B[3]; tower(b + 48, a + 23, 13, 24, 6);
+  brick = B[4]; house(c + 2, a + 2); brick = B[5]; house(c + 36, a + 36);
+  brick = B[2]; block(a + 12, b + 17, 46, 35, 5);
+  brick = B[4]; tower(b + 23, b + 17, 24, 35, 7);
+  brick = B[0]; office(c + 4, b + 12);
+  [a + 1, a + 29, a + 57].forEach((ox, i) => { brick = B[[5, 1, 3][i]]; tower(ox, c + 23, 13, 24, 6); });
+  brick = B[1]; house(b + 2, c + 30); brick = B[2]; tower(b + 46, c + 8, 13, 24, 6);
+  brick = B[3]; block(c + 12, c + 17, 46, 35, 4);
+  let k = 0;
+  const park = (x, z, alongX) => car(x, z, alongX, CARS[k++ % CARS.length]);
+  for (const [z, xs] of [[103, [44, 150, 250]], [113, [70, 172]], [199, [36, 236]], [209, [62, 150, 262]]]) for (const x of xs) park(x, z, true);
+  for (const [x, zs] of [[103, [42, 150]], [113, [66, 250]], [199, [60, 245]], [209, [150, 268]]]) for (const z of zs) park(x, z, false);
+}
 // spawn: [player x, player z, look-at x, look-at z] in voxels
 const SCENES = [
-  { name: 'Office block', build: () => office(59, 36), spawn: [82.5, 9, 82.5, 36] },
-  { name: 'Tower', build: () => tower(78, 48, 24, 24, 7), spawn: [84.5, 14, 84.5, 48] },
-  { name: 'Domino row', build: () => { for (const ox of [40, 85, 130]) tower(ox, 48, 13, 24, 6); }, spawn: [64, 10, 92, 60] },
-  { name: 'House', build: () => house(74, 44), spawn: [97.5, 18, 97.5, 44] },
+  { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
+  { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
+  { name: 'Domino row', build: () => { for (const ox of [40, 85, 130]) tower(OX + ox, OZ + 48, 13, 24, 6); }, spawn: [OX + 64, OZ + 10, OX + 92, OZ + 60] },
+  { name: 'House', build: () => house(OX + 74, OZ + 44), spawn: [OX + 97.5, OZ + 18, OX + 97.5, OZ + 44] },
+  { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true },
 ];
 let level = 0;
 
@@ -307,6 +391,10 @@ function placeRubble(wx, wy, wz, r, g, b) {
   addVox(idx(x, y, z), RUB, HP0[RUB], r, g, b);
 }
 function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying fragment (call before delVox)
+  if (mat[i] === FUEL) {   // a ruptured tank goes up a moment later (one blast per tank)
+    const x = (i % NX + .5) * VS, y = (((i / NXZ) | 0) + .5) * VS, z = (((i / NX) | 0) % NZ + .5) * VS;
+    if (!fuelQ.some(f => Math.abs(f.x - x) + Math.abs(f.z - z) < 1.5)) fuelQ.push({ x, y, z, t: .08 + Math.random() * .18 });
+  }
   if (Math.random() > p) return;
   const m = mat[i], c = inst[i] * 3, C = (m === GLASS ? LG : LS).m.instanceColor.array;
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, gl = m === GLASS;
@@ -370,23 +458,52 @@ function boom(vol, cutoff, dur) {
 // Max-min support propagation (Dial's bucketed shortest path): the ground anchors SUP_MAX; load paths going
 // straight up are free (compression), sideways costs HCOST (bending), hanging costs 2×HCOST (tension).
 // Anything the propagation cannot reach with support > 0 is no longer held up.
+// Sideways support dies out within SUP_MAX voxels, so a change can only alter values inside its own footprint
+// grown by SUP_MAX: each solve re-runs just that window, fed across its edge by the untouched values outside.
 const buckets = Array.from({ length: SUP_MAX + 1 }, () => []);
 const HOFF = [1, -1, NX, -NX], NB = [1, -1, NX, -NX, NXZ, -NXZ];
-let structDirty = false;
+let structDirty = false, peakLoad = 0, crushT = 0;
 
-// Overturning check: for every connected structure and every height, the mass above must have its centre of
-// gravity over the cross-section carrying it (tested against the section's support function in 16 directions).
-// If it does not, everything above that level is released and topples as one rigid body.
+// Section analysis, per connected structure and per height, of the mass above against the cross-section carrying it.
+// The section is the concrete and brick held from directly below; whatever hangs from above carries nothing.
+//  · Overturning: the centre of gravity must sit over the section (its support function in 16 directions).
+//    If it does not, everything above is released and topples as one rigid body.
+//  · Bearing stress: σ = W/A + W·eᵀI⁻¹d, the eccentric load formula with the full second-moment tensor of the
+//    section. Masonry cannot pull, so voxels that come out in tension are dropped and the section re-solved.
+//    Voxels loaded past their strength crush, which shifts the load onto their neighbours: a tower with one side
+//    cut away fails progressively from the cut edge and then goes over.
 const seen = new Uint8Array(N), KD = 8, DCX = [], DCZ = [];
 for (let k = 0; k < KD; k++) { DCX.push(Math.cos(k * Math.PI / KD)); DCZ.push(Math.sin(k * Math.PI / KD)); }
 const lvM = new Float64Array(NY), lvX = new Float64Array(NY), lvZ = new Float64Array(NY), lvMax = new Float32Array(NY * KD), lvMin = new Float32Array(NY * KD);
-function overturn() {
-  seen.fill(0);
-  const cnt = LS.m.count, cell = LS.cell;
+const bearV = new Int32Array(LS.cap), bearS = new Float32Array(LS.cap), worstS = new Float32Array(LS.cap);
+function sectionStress(lo, hi, W, cx, cz) {   // fills bearS[lo..hi) with load / strength, returns the peak
+  bearS.fill(0, lo, hi);
+  let peak = 0;
+  for (let it = 0; it < 4; it++) {
+    let n = 0, mx = 0, mz = 0;
+    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { const v = bearV[j]; n++; mx += v % NX; mz += ((v / NX) | 0) % NZ; }
+    mx = mx / n + .5; mz = mz / n + .5;
+    let ixx = n / 12, izz = n / 12, ixz = 0;
+    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { const v = bearV[j], dx = v % NX + .5 - mx, dz = ((v / NX) | 0) % NZ + .5 - mz; ixx += dx * dx; izz += dz * dz; ixz += dx * dz; }
+    const ex = cx - mx, ez = cz - mz, det = ixx * izz - ixz * ixz, ga = (ex * izz - ez * ixz) / det, gb = (ez * ixx - ex * ixz) / det;
+    let drop = 0; peak = 0;
+    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) {
+      const v = bearV[j], sg = W / n + W * (ga * (v % NX + .5 - mx) + gb * (((v / NX) | 0) % NZ + .5 - mz));
+      if (sg < 0) { if (it < 3) { bearS[j] = -1; drop++; } else bearS[j] = 0; }
+      else { const r = sg / (BEAR[mat[v]] * STRENGTH); bearS[j] = r; if (r > peak) peak = r; }
+    }
+    if (!drop) break;
+  }
+  return peak;
+}
+function analyse(x0, x1, z0, z1) {
+  const cnt = LS.m.count, cell = LS.cell, done = [], kill = [];
+  let peak = -1;
   for (let c = 0; c < cnt; c++) {
     const i0 = cell[c];
     if (seen[i0] || mat[i0] === RUB || sup[i0] <= 0) continue;
-    const comp = [i0]; seen[i0] = 1;
+    const X = i0 % NX, Z = ((i0 / NX) | 0) % NZ; if (X < x0 || X > x1 || Z < z0 || Z > z1) continue;
+    const comp = [i0]; seen[i0] = 1; done.push(comp);
     for (let h = 0; h < comp.length; h++) {
       const v = comp[h];
       for (let k = 0; k < 6; k++) {
@@ -396,26 +513,51 @@ function overturn() {
     }
     if (comp.length < 60) continue;
     lvM.fill(0); lvX.fill(0); lvZ.fill(0); lvMax.fill(-1e9); lvMin.fill(1e9);
-    let y0 = NY, y1 = 0;
+    let y0 = NY, y1 = 0, nb = 0;
     for (const v of comp) {
-      const x = v % NX + .5, z = ((v / NX) | 0) % NZ + .5, y = (v / NXZ) | 0, m = DENS[mat[v]], o = y * KD;
+      const mv = mat[v], s = sup[v], x = v % NX + .5, z = ((v / NX) | 0) % NZ + .5, y = (v / NXZ) | 0, m = DENS[mv], o = y * KD;
       lvM[y] += m; lvX[y] += m * x; lvZ[y] += m * z; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (!BEAR[mv] || (y > 0 && (!mat[v - NXZ] || sup[v - NXZ] < s))) continue;
+      bearV[nb++] = v;
       for (let k = 0; k < KD; k++) { const p = x * DCX[k] + z * DCZ[k]; if (p > lvMax[o + k]) lvMax[o + k] = p; if (p < lvMin[o + k]) lvMin[o + k] = p; }
     }
-    let M = 0, SX = 0, SZ = 0, fail = -1;
+    bearV.subarray(0, nb).sort();            // the cell index grows with height, so this groups the voxels by level
+    let M = 0, SX = 0, SZ = 0, fail = -1, bi = nb, worst = 1, wLo = 0, wHi = 0;
+    while (bi > 0 && bearV[bi - 1] >= y1 * NXZ) bi--;
     for (let y = y1; y > y0; y--) {          // walk down; the lowest failing section wins
       M += lvM[y]; SX += lvX[y]; SZ += lvZ[y];
-      const s = y - 1, o = s * KD; if (M < 30 || lvM[s] === 0) continue;
+      const s = y - 1, o = s * KD, hi = bi; while (bi > 0 && bearV[bi - 1] >= s * NXZ) bi--;
+      if (M < 30 || hi === bi) continue;
       const cx = SX / M, cz = SZ / M;
       for (let k = 0; k < KD; k++) { const p = cx * DCX[k] + cz * DCZ[k]; if (p > lvMax[o + k] + TIP_TOL || p < lvMin[o + k] - TIP_TOL) { fail = s; break; } }
+      const r = sectionStress(bi, hi, M, cx, cz); if (r > peak) peak = r;
+      if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }
-    if (fail >= 0) for (const v of comp) if (((v / NXZ) | 0) > fail) sup[v] = 0;
+    if (fail >= 0) { for (const v of comp) if (((v / NXZ) | 0) > fail) sup[v] = 0; }
+    else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) kill.push(bearV[j]);
+  }
+  for (const comp of done) for (const v of comp) seen[v] = 0;
+  if (peak >= 0) peakLoad = peak;
+  if (kill.length) {                         // crushed masonry; look again shortly, because the load has moved
+    let px = 0, py = 0, pz = 0;
+    for (const v of kill) { px += v % NX; pz += ((v / NX) | 0) % NZ; py += (v / NXZ) | 0; shed(v, 1.6, 0, .4, 0, .6); delVox(v); }
+    const k = VS / kill.length; puff((px + .5) * k, (py + .5) * k, (pz + .5) * k, Math.min(14, 3 + (kill.length >> 2)), 1.6, 1.8);
+    boom(Math.min(.5, .12 + kill.length / 300), 600, .3); crushT = .07;
   }
 }
 function solve() {
-  sup.fill(0);
+  if (dX1 < 0) return;
+  const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
+  const tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1;
+  dX0 = NX; dX1 = -1; dZ0 = NZ; dZ1 = -1;
+  for (let y = 0; y < NY; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
-  for (let i = 0; i < NXZ; i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
+  for (let z = z0; z <= z1; z++) for (let x = x0, i = z * NX + x0; x <= x1; x++, i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
+  const feed = i => { const s = sup[i]; if (s > 0 && mat[i] && mat[i] !== RUB) buckets[s].push(i); };
+  for (let y = 0, o = 0; y < NY; y++, o += NXZ) {
+    for (let z = z0; z <= z1; z++) { feed(o + z * NX + x0 - 1); feed(o + z * NX + x1 + 1); }
+    for (let x = x0; x <= x1; x++) { feed(o + (z0 - 1) * NX + x); feed(o + (z1 + 1) * NX + x); }
+  }
   for (let s = SUP_MAX; s > 0; s--) {
     const q = buckets[s];
     while (q.length) {
@@ -431,12 +573,11 @@ function solve() {
       if (n >= 0) { const mn = mat[n]; if (mn && mn !== RUB) { const ns = s - 2 * HCOST[mn]; if (ns > sup[n]) { sup[n] = ns; buckets[ns].push(n); } } }
     }
   }
-  overturn();
+  analyse(tx0, tx1, tz0, tz1);   // only structures the change touches can have a different section
   // gather everything unsupported, label connected components, release them as rigid bodies
   const list = [];
   for (const L of LAYERS) { const cnt = L.m.count, cell = L.cell; for (let c = 0; c < cnt; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }
   if (!list.length) return;
-  const SC = LS.m.instanceColor.array;
   let released = 0;
   for (const i0 of list) {
     const m0 = mat[i0]; if (!m0 || sup[i0] < 0) continue;
@@ -451,15 +592,7 @@ function solve() {
     }
     const m = comp.length; released += m;
     if (m <= 4 || (chunks.length >= MAX_CHUNKS && m < 80)) { for (const v of comp) { shed(v, 1, 0, 0, 0, .7); delVox(v); } continue; }
-    const L = new Float32Array(m * 3), M = new Uint8Array(m), Hh = new Uint8Array(m), C = new Float32Array(m * 3);
-    for (let k = 0; k < m; k++) {
-      const i = comp[k], x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, ci = inst[i] * 3;
-      L[k * 3] = (x + .5) * VS; L[k * 3 + 1] = (y + .5) * VS; L[k * 3 + 2] = (z + .5) * VS;
-      M[k] = mat[i]; Hh[k] = hp[i]; C[k * 3] = SC[ci]; C[k * 3 + 1] = SC[ci + 1]; C[k * 3 + 2] = SC[ci + 2];
-      delVox(i);
-    }
-    const c = spawnChunk(ZERO, IDQ, L, M, Hh, C, m, 0);
-    c.om.set((Math.random() - .5) * .3, (Math.random() - .5) * .1, (Math.random() - .5) * .3);
+    releaseBody(comp, 1);
   }
   if (released > 150) boom(Math.min(.8, .15 + released / 4000), 240, 1.4);
 }
@@ -492,6 +625,20 @@ function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   const c = { mesh, n, L, M, H: Hh, mass, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
     vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false };
   chunks.push(c); return c;
+}
+function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
+  const m = comp.length, SC = LS.m.instanceColor.array;
+  const L = new Float32Array(m * 3), M = new Uint8Array(m), Hh = new Uint8Array(m), C = new Float32Array(m * 3);
+  for (let k = 0; k < m; k++) {
+    const i = comp[k], x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, ci = inst[i] * 3;
+    L[k * 3] = (x + .5) * VS; L[k * 3 + 1] = (y + .5) * VS; L[k * 3 + 2] = (z + .5) * VS;
+    M[k] = mat[i]; Hh[k] = hp[i]; C[k * 3] = SC[ci] * shade; C[k * 3 + 1] = SC[ci + 1] * shade; C[k * 3 + 2] = SC[ci + 2] * shade;
+    delVox(i);
+  }
+  const c = spawnChunk(ZERO, IDQ, L, M, Hh, C, m, 0);
+  c.om.set((Math.random() - .5) * .3, (Math.random() - .5) * .1, (Math.random() - .5) * .3);
+  if (blast) kick(c, shade < 1 ? 1.4 : .45);   // a car wreck is thrown mostly upward
+  return c;
 }
 function removeChunk(c) { c.dead = true; scene.remove(c.mesh); c.mesh.dispose(); }
 function invInertiaMul(c, v) { tq.copy(c.mesh.quaternion).invert(); return v.applyQuaternion(tq).applyMatrix3(c.invI).applyQuaternion(c.mesh.quaternion); }
@@ -531,18 +678,20 @@ function stamp(c) {
   removeChunk(c); structDirty = true;
 }
 
-// Voronoi fracture: seeds biased toward the impact point, voxels on cell boundaries become the crack debris
-function fracture(c, P) {
+// Voronoi fracture: seeds biased toward the impact point, voxels on cell boundaries become the crack debris.
+// A large body only breaks up within a radius of the impact that grows with its speed; what the blow does not
+// reach stays in one piece (cell 0), so a tower that lands on its base shatters there and the rest carries on over.
+function fracture(c, P, speed) {
   const n = c.n, L = c.L, pos = c.mesh.position, q = c.mesh.quaternion, C = c.mesh.instanceColor.array;
   const px = P.x, py = P.y, pz = P.z;
-  const k = Math.max(2, Math.min(12, Math.round(n / 45) + 1));
+  const k = Math.max(2, Math.min(12, Math.round(n / 45) + 1)), big = n > 1500, reach = big ? (1 + .35 * speed) ** 2 : 1e9;
   tq.copy(q).invert(); tv.set(px, py, pz).sub(pos).applyQuaternion(tq);
   const sd = new Float32Array(k * 3);
   for (let s = 0; s < k; s++) {
     let best = (Math.random() * n) | 0;
-    if (s < k / 2) {
+    if (big || s < k / 2) {
       let bd = 1e9;
-      for (let t = 0; t < 4; t++) {
+      for (let t = 0; t < (big ? 10 : 4); t++) {
         const cd = (Math.random() * n) | 0, dx = L[cd * 3] - tv.x, dy = L[cd * 3 + 1] - tv.y, dz = L[cd * 3 + 2] - tv.z, d = dx * dx + dy * dy + dz * dz;
         if (d < bd) { bd = d; best = cd; }
       }
@@ -552,7 +701,8 @@ function fracture(c, P) {
   const groups = []; for (let s = 0; s < k; s++) groups.push([]);
   for (let v = 0; v < n; v++) {
     const x = L[v * 3], y = L[v * 3 + 1], z = L[v * 3 + 2]; let d1 = 1e9, d2 = 1e9, b = 0;
-    for (let s = 0; s < k; s++) {
+    if ((x - tv.x) ** 2 + (y - tv.y) ** 2 + (z - tv.z) ** 2 > reach) { groups[0].push(v); continue; }
+    for (let s = big ? 1 : 0; s < k; s++) {
       const dx = x - sd[s * 3], dy = y - sd[s * 3 + 1], dz = z - sd[s * 3 + 2], d = dx * dx + dy * dy + dz * dz;
       if (d < d1) { d2 = d1; d1 = d; b = s; } else if (d < d2) d2 = d;
     }
@@ -568,11 +718,12 @@ function fracture(c, P) {
       nl[j * 3] = L[v * 3]; nl[j * 3 + 1] = L[v * 3 + 1]; nl[j * 3 + 2] = L[v * 3 + 2]; nm[j] = c.M[v]; nh[j] = c.H[v];
       nc[j * 3] = C[v * 3]; nc[j * 3 + 1] = C[v * 3 + 1]; nc[j * 3 + 2] = C[v * 3 + 2];
     }
-    const p = spawnChunk(pos, q, nl, nm, nh, nc, m, c.gen + 1);
+    const p = spawnChunk(pos, q, nl, nm, nh, nc, m, m > n * .5 ? c.gen : c.gen + 1);
     tv.copy(p.mesh.position).sub(pos); p.vel.copy(c.om).cross(tv).add(c.vel);
     tv2.copy(p.mesh.position).set(p.mesh.position.x - px, p.mesh.position.y - py, p.mesh.position.z - pz);
-    p.vel.addScaledVector(tv2, (.4 + Math.random() * .8) / (tv2.length() || 1));
-    p.om.copy(c.om).add(tv2.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(2.4));
+    const loose = Math.min(1, 90 / m);   // small pieces are flung; big ones carry on with the parent's motion, so a tower keeps toppling
+    p.vel.addScaledVector(tv2, (.4 + Math.random() * .8) * Math.sqrt(loose) / (tv2.length() || 1));
+    p.om.copy(c.om).add(tv2.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(2.4 * loose));
   }
   puff(px, py, pz, 10, 1.2, 1.6);
   removeChunk(c);
@@ -614,21 +765,23 @@ function stepChunk(c, dt) {
     const meff = 1 / (1 / c.mass + Math.max(0, tA.dot(tN)));
     // load per contact = weight shared by every contact + impact force, which concentrates on ~sqrt(n) of the
     // n nominal contacts (real surfaces meet at asperities). Slow settling contact carries no impact term.
+    // Resting weight is scaled so that it crushes at the same load the standing-structure check allows (CAP is
+    // the lower, dynamic strength): masonry that carried a tower while it stood still carries it as a hinge.
     const ce = cn <= 4 ? cn : 2 * Math.sqrt(cn);
-    const F = c.mass * G * Math.max(tN.y, 0) / cn + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
+    const F = c.mass * G * Math.max(tN.y, 0) / cn * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
     // statically stable only if the centre of mass sits over the contact patch; otherwise it is still toppling
     const stable = p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
-    let remaining = 0, resist = 0, nk = 0, broke = 0;
+    let remaining = 0, resist = 0, nk = 0, broke = 0, keyed = 0;
     for (let j = 0; j < cn; j++) {
       const s = cS[j], k = cK[j], rnd = .6 + .8 * Math.random();
       if (s >= 0) {
         const ms = mat[s];
         if (ms) {
-          if (F > CAP[ms] * rnd) {   // compressive failure of the structure under the body
+          if (F > CAP[ms] * (.6 + .8 * hash3(s, 5, 9))) {   // compressive failure of the structure under the body (each voxel has its own fixed strength)
             resist += CAP[ms]; broke++;
             if (Math.random() < .06) puff((s % NX + .5) * VS, (((s / NXZ) | 0) + .5) * VS, ((((s / NX) | 0) % NZ) + .5) * VS, 2, .5, 1.3);
             shed(s, 2, v.x * .3, v.y * .3, v.z * .3, .5); delVox(s); structDirty = true;
-          } else remaining++;
+          } else { remaining++; keyed++; }
         }
       } else remaining++;
       if (F > CAP[c.M[k]] * rnd * 1.15) kills[nk++] = k;   // ...and of the body itself
@@ -636,7 +789,14 @@ function stepChunk(c, dt) {
     if (vn < 0) {
       const j = remaining ? -1.12 * vn * meff : Math.min(resist * TAU * .35, -vn * meff * .9);
       tJ.copy(tN).multiplyScalar(j);
-      if (remaining) { tT.copy(tV).addScaledVector(tN, -vn); const vt = tT.length(); if (vt > 1e-4) tJ.addScaledVector(tT, -Math.min(.6 * j, vt * meff * .6) / vt); }
+      if (remaining) {   // friction along the slip direction, with its own effective mass; a body standing on intact structure is keyed in and pivots
+        tT.copy(tV).addScaledVector(tN, -vn); const vt = tT.length();
+        if (vt > 1e-4) {
+          tT.multiplyScalar(1 / vt); tA.copy(tR).cross(tT); invInertiaMul(c, tA); tA.cross(tR);
+          const mt = 1 / (1 / c.mass + Math.max(0, tA.dot(tT)));
+          tJ.addScaledVector(tT, -Math.min(keyed > 3 ? 1e9 : .7 * j, vt * mt * .9));
+        }
+      }
       v.addScaledVector(tJ, 1 / c.mass); tA.copy(tR).cross(tJ); invInertiaMul(c, tA); w.add(tA);
       if (vn < -1.2) c.dv += j / c.mass;   // recent velocity change from real impacts: a graze must not shatter a whole tower
       if (vn < -1.2) {
@@ -650,7 +810,7 @@ function stepChunk(c, dt) {
     w.multiplyScalar(Math.max(0, 1 - (stable ? 6 : .25) * dt)); v.multiplyScalar(Math.max(0, 1 - .8 * dt));
     if (nk) { const ks = kills.subarray(0, nk).sort(); for (let j = nk - 1; j >= 0; j--) { chunkShed(c, ks[j], 2, .5); chunkRemove(c, ks[j]); } }
     if (c.n <= 3) { dissolve(c); return; }
-    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -FRACT_V && c.dv > .8) || (broke > 40 && c.n > 300 && Math.random() < .06))) { fracture(c, tP); return; }
+    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -FRACT_V && c.dv > .8) || (broke > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
     if (stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }   // rocking forever on the spot counts as settled
   } else c.rest = 0;
@@ -698,7 +858,7 @@ function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kerne
       delVox(i); broken++;
     } else {
       hp[i] -= dmg;
-      const L = m === GLASS ? LG : LS, c = inst[i] * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.dirty = true;
+      const L = m === GLASS ? LG : LS, c = inst[i] * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[inst[i] >> 10] = 1; L.dirty = true;
     }
   }
   if (broken) structDirty = true;
@@ -718,7 +878,7 @@ function strike(heavy) {
 }
 
 // ───────────────────────── demolition charges
-const charges = [], detQueue = []; let detT = 0;
+const charges = [], detQueue = [], fuelQ = []; let detT = 0, blast = null;
 const chargeGeo = new THREE.BoxGeometry(.16, .16, .16);
 const chargeMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, emissive: 0xff2a00, emissiveIntensity: 1, roughness: .6 });
 const flash = new THREE.PointLight(0xffa040, 0, 30, 2); scene.add(flash);
@@ -727,7 +887,7 @@ const fireballs = [];
   const g = new THREE.SphereGeometry(1, 16, 10);
   for (let i = 0; i < 8; i++) {
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffb648, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
-    m.visible = false; m.userData.t = 1; scene.add(m); fireballs.push(m);
+    m.visible = false; m.userData.t = 1; m.userData.s = 1; scene.add(m); fireballs.push(m);
   }
 }
 function plantChargeAt(x, y, z) {
@@ -741,14 +901,35 @@ function plantCharge() {
   if (t >= 0) plantChargeAt(o.x + tv.x * (t - .08), o.y + tv.y * (t - .08), o.z + tv.z * (t - .08));
 }
 function detonate() { detQueue.push(...charges.splice(0)); }   // fired in the order planted, 90 ms apart
-function explode(x, y, z) {
-  damageSphere(x, y, z, 1.5, 900, 0, .3, 0, 3);
-  puff(x, y, z, 36, 2.4, 3.2);
-  flash.position.set(x, y, z); flash.intensity = 900;
-  const fb = fireballs.find(f => !f.visible) || fireballs[0]; fb.position.set(x, y, z); fb.userData.t = 0; fb.visible = true;
+// the blast wave throws loose bodies: Δv falls off with distance squared and with the cube root of the body's size
+function kick(c, lift = .45) {
+  tv.copy(c.mesh.position).sub(blast); const l = tv.length() + .3, dv = 16 * blast.s / (1 + l * l * .5) * Math.min(1, Math.cbrt(300 / c.n));
+  if (dv < .2) return;
+  c.vel.addScaledVector(tv, dv / l); c.vel.y += dv * lift;
+  c.om.x += (Math.random() - .5) * dv; c.om.y += (Math.random() - .5) * dv * .5; c.om.z += (Math.random() - .5) * dv;
+}
+function explode(x, y, z, s = 1) {
+  damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
+  puff(x, y, z, 36, 2.4 * s, 3.2 * s);
+  blast = new THREE.Vector3(x, y, z); blast.s = s; for (const c of chunks) if (!c.dead) kick(c);
+  flash.position.set(x, y, z); flash.intensity = 900 * s;
+  const fb = fireballs.find(f => !f.visible) || fireballs[0]; fb.position.set(x, y, z); fb.userData.t = 0; fb.userData.s = s; fb.visible = true;
   const d = Math.hypot(x - pl.x, y - pl.camY, z - pl.z);
   shake = Math.min(.12, shake + .25 / (1 + d * .35));
   boom(Math.min(1, 2.2 / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 / (1 + d * .08)), 160, 1.8);
+}
+function wreck(x, y, z) {   // the steel still attached around a blown tank is torn loose, scorched, and thrown
+  const cx = Math.floor(x * INV), cy = Math.floor(y * INV), cz = Math.floor(z * INV), R = 8;
+  for (let yy = Math.max(0, cy - 4); yy <= cy + 5; yy++) for (let zz = Math.max(1, cz - R); zz <= Math.min(NZ - 2, cz + R); zz++) for (let xx = Math.max(1, cx - R); xx <= Math.min(NX - 2, cx + R); xx++) {
+    const i0 = idx(xx, yy, zz); if (mat[i0] !== STEEL) continue;
+    const comp = [i0]; seen[i0] = 1;
+    for (let h = 0; h < comp.length && comp.length < 4000; h++) for (let k = 0; k < 6; k++) {
+      const n = comp[h] + NB[k], mn = mat[n];
+      if (mn === GLASS) { shed(n, 3, 0, 2, 0, 1); delVox(n); } else if ((mn === STEEL || mn === FUEL) && !seen[n]) { seen[n] = 1; comp.push(n); }
+    }
+    for (const v of comp) seen[v] = 0;
+    if (comp.length > 4) releaseBody(comp, .4); else for (const v of comp) { shed(v, 2, 0, 1, 0, .8); delVox(v); }
+  }
 }
 function updateCharges(dt) {
   chargeMat.emissiveIntensity = (performance.now() % 500) < 160 ? 2.5 : .15;
@@ -756,11 +937,12 @@ function updateCharges(dt) {
     detT -= dt;
     while (detQueue.length && detT <= 0) { const m = detQueue.shift(); scene.remove(m); explode(m.position.x, m.position.y, m.position.z); detT += .09; }
   } else detT = 0;
+  for (let i = fuelQ.length - 1; i >= 0; i--) if ((fuelQ[i].t -= dt) <= 0) { const f = fuelQ[i]; explode(f.x, f.y, f.z, 1.4); wreck(f.x, f.y, f.z); fuelQ.splice(fuelQ.indexOf(f), 1); }
   flash.intensity *= Math.exp(-16 * dt);
   for (const f of fireballs) if (f.visible) {
     const t = (f.userData.t += dt / .28);
     if (t >= 1) { f.visible = false; continue; }
-    f.scale.setScalar(.3 + 2.1 * Math.sqrt(t)); f.material.opacity = .85 * (1 - t) * (1 - t);
+    f.scale.setScalar((.3 + 2.1 * Math.sqrt(t)) * f.userData.s); f.material.opacity = .85 * (1 - t) * (1 - t);
   }
 }
 
@@ -886,43 +1068,59 @@ addEventListener('resize', resize); resize();
 function reset() {
   for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
-  chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0); LS.m.count = 0; LG.m.count = 0; dLife.fill(0);
+  chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0); sup.fill(0); LS.m.count = 0; LG.m.count = 0; dLife.fill(0);
+  const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = wide ? 48 : 27, res = wide ? 4096 : 2048;
+  if (wide && !roads.material.map) paintRoads(LOT, LOTW);
+  roads.visible = wide;
+  if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
+  fuelQ.length = 0; blast = null; brick = BRICKS[0];
   SCENES[level].build(); structDirty = true; spawnPlayer();
 }
 
 // ───────────────────────── main loop
-let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 0, solveMs = 0;
+let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 0, solveMs = 0, shadowDirty = true;
 function tick(dt) {
   updatePlayer(dt); updateSwing(dt); updateCharges(dt);
   acc += dt; let steps = 0;
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
   if (steps === 4) acc = 0;
+  if (crushT > 0 && (crushT -= dt) <= 0) structDirty = true;
   if (structDirty) { structDirty = false; const t0 = performance.now(); solve(); solveMs = performance.now() - t0; }
+  blast = null;
   stepDust(dt);
-  for (const L of LAYERS) if (L.dirty) {   // upload only the live prefix of each instance buffer
+  for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed
     L.dirty = false;
-    for (const a of [L.m.instanceMatrix, L.m.instanceColor]) {
-      if (a.addUpdateRange && L.m.count) { a.clearUpdateRanges(); a.addUpdateRange(0, L.m.count * a.itemSize); }
-      a.needsUpdate = true;
+    const M = L.m.instanceMatrix, C = L.m.instanceColor, nb = (L.m.count + 1023) >> 10, B = L.blk;
+    // ranges queue up until the renderer consumes them; if draws are being skipped, fall back to one full upload
+    if (M.updateRanges.length > 48) { M.clearUpdateRanges(); C.clearUpdateRanges(); B.fill(1, 0, nb); }
+    for (let b = 0; b < nb; b++) if (B[b]) {
+      let e = b; while (e + 1 < nb && B[e + 1]) e++;
+      const s = b << 10, n = Math.min(L.m.count, (e + 1) << 10) - s;
+      M.addUpdateRange(s * 16, n * 16); C.addUpdateRange(s * 3, n * 3); b = e;
     }
+    B.fill(0); shadowDirty = true;
+    if (M.updateRanges.length) M.needsUpdate = C.needsUpdate = true;
   }
 }
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   tick(dt);
+  if (shadowDirty) renderer.shadowMap.needsUpdate = true;
+  shadowDirty = chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
   renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(vmScene, vmCam);
   fpsN++; if ((fpsT += dt) > .5) {
     fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
-    hudEl.textContent = `${SCENES[level].name} · ${fps} fps · ${LS.m.count + LG.m.count} voxels · ${chunks.length} bodies · ${pc} fragments · solver ${solveMs.toFixed(1)} ms\nhammer power ×${power.toFixed(1)} · charges planted ${charges.length}`;
+    hudEl.textContent = `${SCENES[level].name} · ${fps} fps · ${LS.m.count + LG.m.count} voxels · ${chunks.length} bodies · ${pc} fragments · solver ${solveMs.toFixed(1)} ms\nhammer power ×${power.toFixed(1)} · charges planted ${charges.length} · structure load ${Math.round(peakLoad * 100)}%`;
   }
 }
 setLevel(0);
 requestAnimationFrame(frame);
 
 // console / test hooks
-window.DEMO = { pl, chunks, charges, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS,
-  stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps }) };
+window.DEMO = { pl, chunks, charges, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, mat,
+  stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad }) };
 </script>
 </body>
 </html>
