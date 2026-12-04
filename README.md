@@ -1,8 +1,14 @@
 # Voxel Demolition
 
-A first-person demolition sandbox in a single HTML file. Walk around a voxel building, or a whole city block, with a sledgehammer, plant charges, and bring it down. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
+A first-person demolition sandbox in a single HTML file. Walk a voxel city with a sledgehammer, call in an airstrike, fly a jet over it, wake a titan, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
+
+![A titan wading through the city](shots/titan.jpg)
+
+| | |
+| --- | --- |
+| ![Nuclear strike](shots/nuke.jpg) | ![Flying the jet](shots/jet.jpg) |
 
 ## Controls
 
@@ -11,36 +17,60 @@ A first-person demolition sandbox in a single HTML file. Walk around a voxel bui
 | WASD | Move |
 | Mouse or arrow keys | Look |
 | Shift / Space | Run / jump |
-| Left click | Hammer swing |
-| Right click | Heavy smash |
+| 1–6 | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke |
+| Left click | Fire the selected weapon (hold for rockets and the beam) |
+| Right click | Heavy hammer smash |
 | Mouse wheel | Hammer power (×0.5 to ×4) |
-| E | Plant a demolition charge where you are aiming (cars included) |
-| Q | Detonate all charges, in the order planted |
-| 1–5 | Switch scene: office block, tower, domino row, house, city |
+| E / Q | Plant a demolition charge where you are aiming / detonate them in order |
+| T | AI demolition engineer: aim at a building and it plans and fires the cut |
+| G | Wake the titan (again to dismiss it) |
+| F | Board the jet, or eject from it |
+| C | Cinematic camera on or off |
+| V | Instant replay of the last five seconds |
+| `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
+
+In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
+
+Scenes: office block, tower, domino row, house, city (nine lots, 239,000 voxels) and Metropolis (614,000 voxels, towers up to 57 m).
 
 The HUD shows the structure load: how close the most stressed level of any building is to crushing. Past 100% it starts to fail.
 
 If the page cannot capture the mouse (for example inside an embedded frame), it falls back to a free cursor plus the arrow keys.
 
+## The AI parts
+
+There is no network model and no API key. Both run in the page, against the same physics the player uses.
+
+- **Demolition engineer:** finds the building's piers, then searches wedge cuts along sixteen fall lines and several depths. Each candidate is scored with the solver's own bearing-stress model, and a cut that lands the building on a neighbour is preferred. It plants the charges, fires them in sequence, waits for the debris to settle, and cuts again if the building is still standing. Squat buildings that will not tip get an implosion plan instead.
+- **Titan:** a 23 m golem that scores every structure on height and distance, walks to the best one and wades through it. Explosives knock blocks and limbs off it. Hurt it enough and it hunts the player: a ground slam on foot, an eye beam against the jet.
+- **Director:** when something big starts to fall, it picks a camera position with a clear line of sight, cuts to it and slows time.
+
 ## How it works
 
-- **World:** a 64 × 64 × 24 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. The city scene is nine lots on a street grid, about 239,000 voxels.
-- **Support solver:** after every change, support is propagated up from the ground with a bucketed shortest-path pass. Load paths going straight up are free, spanning sideways costs support, hanging costs double. Whatever is not reached is no longer held up. Only the area around a change is re-solved.
+- **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
+- **Support solver:** after every change, support is propagated up from the ground with a bucketed shortest-path pass. Load paths going straight up are free, spanning sideways costs support, hanging costs double. Whatever is not reached is no longer held up. The grid is split into sixteen 16 m tiles and one changed tile is re-solved per frame.
 - **Overturning check:** for each connected structure and each height, the centre of gravity of the mass above must sit over the cross-section carrying it. If it does not, everything above that level is released and topples.
 - **Bearing stress:** the same cross-section is checked for load, with the eccentric-load formula σ = W/A + W·eᵀI⁻¹d. Masonry cannot pull, so voxels in tension are dropped and the section is solved again. Voxels loaded past their strength crush, the load shifts to their neighbours, and a tower with one side cut away fails from the cut edge inward and then goes over.
-- **Rigid bodies:** released sections fall with their exact mass and inertia tensor. They crush what they land on when the load per contact exceeds the material's capacity. A hard impact shatters only the part of the body near the contact, along Voronoi cells, so a toppling tower stays in one piece until it hits something.
+- **Rigid bodies:** released sections fall with their exact mass and inertia tensor. They crush what they land on when the load per contact exceeds the material's capacity. A hard impact shatters only the part of the body near the contact, along Voronoi cells, so a toppling tower stays in one piece until it hits something. When more than 60,000 voxels are in the air, large bodies test a rotating sample of their voxels each step.
 - **Rubble:** bodies that come to rest are written back into the grid, and loose fragments settle into piles with a 45° angle of repose, so debris can be walked on and broken again.
-- **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer or falling debris) explodes a moment later and throws the wreck.
+- **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
+- **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer, blast or falling debris) explodes a moment later and throws the wreck.
+
+## Performance
+
+Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 53 during a titan rampage, 42 for the first seconds of a nuke and 58 in the jet. The city holds 60 throughout. The page uses about 350 MB of memory. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 ## Known limits
 
-- A standing building that gets hit takes damage but is not pushed over, so there is no true chain reaction yet.
-- Falling pieces collide with the ground and with standing structure, not with each other.
+- A standing building that gets hit takes damage but is not pushed over.
+- Falling pieces collide with the ground and with standing structure, not with each other, the titan or the jet.
+- The backdrop skyline is scenery and cannot be destroyed.
 - The ground is not destructible, and debris does not hurt the player.
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
-- The city draws about eight times the voxels of the office block and needs a reasonably capable GPU.
+- The titan is tough: about 20 seconds of sustained rockets, or one nuke.
+- The engineer's load model over-predicts on wide, low buildings, so those may need a second cut.
 
 ## Running locally
 
@@ -52,4 +82,4 @@ python -m http.server 8765
 
 Then open http://localhost:8765. Opening `index.html` directly from disk should also work in most browsers.
 
-`window.DEMO` exposes a small console API (`DEMO.explode(x, y, z)`, `DEMO.setLevel(n)`, `DEMO.stats()`) for experiments.
+`window.DEMO` exposes a small console API (`DEMO.explode(x, y, z)`, `DEMO.setLevel(n)`, `DEMO.nukeCall()`, `DEMO.titanSpawn()`, `DEMO.stats()`) for experiments.

@@ -15,17 +15,25 @@
   #scenes button.on{background:#e8632c;border-color:#e8632c}
   #start h1{font-size:44px;letter-spacing:.3em;margin:0 0 14px}
   #start p{margin:4px 0;opacity:.85}
+  #bar{position:fixed;left:0;right:0;bottom:14px;text-align:center;white-space:pre;text-shadow:0 1px 2px #000;pointer-events:none}
+  #bar b{color:#ffb14a}
+  #msg{position:fixed;left:0;right:0;top:15%;text-align:center;font-size:30px;letter-spacing:.28em;text-shadow:0 2px 14px #000;opacity:0;transition:opacity .4s;pointer-events:none}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+  #lbox{position:fixed;inset:0;box-sizing:border-box;border:0 solid #000;transition:border-width .35s;pointer-events:none}
+  #rep{position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none}
+  #replab{position:fixed;right:26px;top:9vh;font-size:22px;letter-spacing:.2em;color:#ff5a3c;display:none;text-shadow:0 1px 3px #000}
 </style>
 </head>
 <body>
-<div id="hud"></div><div id="cross"></div>
+<div id="hud"></div><div id="cross"></div><div id="bar"></div><div id="lbox"></div><canvas id="rep"></canvas><div id="replab">&#9664;&#9664; REPLAY</div><div id="flash"></div><div id="msg"></div>
 <div id="start"><div>
   <h1>DEMOLITION</h1>
   <div id="scenes"></div>
-  <p>pick a scene, then click anywhere to pick up the hammer</p>
+  <p>pick a scene, then click anywhere to start</p>
   <p>WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
-  <p>LMB swing · RMB heavy smash · Wheel hammer power</p>
-  <p>E plant charge (cars have fuel tanks) · Q detonate · 1–5 switch scene · R rebuild</p>
+  <p>1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · LMB fire · RMB heavy smash · Wheel hammer power</p>
+  <p>E plant charge · Q detonate · T AI demolition engineer · G wake the titan · F fly the jet (LMB missiles, RMB nuke)</p>
+  <p>C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
 </div></div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -33,7 +41,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 // ───────────────────────── constants
 const VS = 0.2, INV = 1 / VS, HALF = VS / 2;            // voxel size (m)
 const H = 15;                                            // storey height in voxels
-const NX = 320, NZ = 320, NY = 120, NXZ = NX * NZ, N = NXZ * NY;   // 64 × 64 × 24 m world grid
+const NX = 320, NZ = 320, NY = 300, NXZ = NX * NZ, N = NXZ * NY;   // 64 × 64 × 60 m world grid
 const OX = (NX - 180) >> 1, OZ = (NZ - 120) >> 1;        // the single-building scenes sit in the middle of it
 const AIR = 0, CONC = 1, BRICK = 2, WOOD = 3, GLASS = 4, RUB = 5, STEEL = 6, FUEL = 7;
 const HP0   = [0, 100, 60, 26, 4, 16, 45, 5];           // hammer toughness
@@ -44,6 +52,7 @@ const BEAR  = [0, 2.2, 1, 0, 0, 0, 6, 0], STRENGTH = 1200; // relative bearing s
 const WREST = CAP[BRICK] / (BEAR[BRICK] * STRENGTH * 9.81);
 const SUP_MAX = 22, G = 9.81, TAU = 0.02, STEP = 1 / 90, FRACT_V = 3, MAX_CHUNKS = 70;
 const CX = NX * VS / 2, CZ = NZ * VS / 2, YTOP = (NY - 1) * VS, TIP_TOL = 1;
+const clampv = (v, a, b) => v < a ? a : v > b ? b : v, wrapA = a => a - Math.round(a / 6.2832) * 6.2832;
 
 // ───────────────────────── voxel grid
 const mat = new Uint8Array(N), hp = new Uint8Array(N), sup = new Int8Array(N), inst = new Int32Array(N);
@@ -64,17 +73,17 @@ renderer.autoClear = false;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xbacbd9, 45, 230);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 700);
+scene.fog = new THREE.Fog(0xbacbd9, 70, 950);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2200);
 camera.rotation.order = 'YXZ';
 
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(550, 24, 12), new THREE.ShaderMaterial({
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1900, 24, 12), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: 'varying vec3 d;void main(){float h=normalize(d).y;gl_FragColor=vec4(mix(vec3(.73,.80,.85),vec3(.24,.46,.78),pow(max(h,0.),.55)),1.);}'
 })));
 
-scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a5346, 1.15));
+const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x5a5346, 1.15); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
 sun.position.set(CX - 22, 38, CZ - 20); sun.target.position.set(CX, 5, CZ);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -88,8 +97,8 @@ scene.add(sun, sun.target);
   g.fillStyle = '#7d7f79'; g.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 9000; i++) { const v = 100 + Math.random() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v - 6},.35)`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
   g.strokeStyle = 'rgba(40,40,40,.55)'; g.lineWidth = 2; g.strokeRect(0, 0, 128, 128); g.strokeRect(128, 0, 128, 128); g.strokeRect(0, 128, 128, 128); g.strokeRect(128, 128, 128, 128);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(150, 150); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1000, 1000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
   m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m);
 }
 
@@ -112,6 +121,30 @@ function paintRoads(lots, lotW) {   // asphalt, lane dashes down each street, ke
   roads.material.map = t; roads.material.needsUpdate = true;
 }
 
+// ───────────────────────── distant skyline: static towers around the destructible grid (windows are drawn in the shader)
+const SKY = [];   // x0, x1, z0, z1, height per tower: what the jet and its missiles can run into
+{
+  const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m4s = new THREE.Matrix4(), c = new THREE.Color(), list = [];
+  for (let gx = -14; gx <= 14; gx++) for (let gz = -14; gz <= 14; gz++) {
+    const r = Math.max(Math.abs(gx), Math.abs(gz)), h1 = hash3(gx, 7, gz), h2 = hash3(gx, 11, gz);
+    if (r < 2 || h1 < .42) continue;
+    const w = 12 + 12 * h2, d = 12 + 12 * hash3(gx, 13, gz), h = 8 + (r < 5 ? 22 : 38) * h1 * h1 + (r > 5 && h2 > .93 ? 50 : 0), x = CX + gx * 34 + (h2 - .5) * 8, z = CZ + gz * 34 + (h1 - .5) * 8;
+    list.push(x, z, w, d, h); SKY.push(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h);
+  }
+  const skyMat = new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), SKYC = [[.5, .5, .5], [.58, .5, .4], [.46, .29, .24], [.3, .37, .46], [.27, .28, .31], [.62, .6, .56]];
+  skyMat.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvNw=normal;vWp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat su=abs(vNw.x)>.5?vWp.z:vWp.x;diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.48,.6),step(.4,fract(vWp.y/3.2))*step(.32,fract(su/1.7))*step(abs(vNw.y),.5));');
+  };
+  const sky = new THREE.InstancedMesh(g, skyMat, list.length / 5);
+  for (let i = 0, k = 0; i < list.length; i += 5, k++) {
+    m4s.makeScale(list[i + 2], list[i + 4], list[i + 3]).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s);
+    const v = .55 + .35 * hash3(k, 3, 5), f = SKYC[(hash3(k, 9, 2) * SKYC.length) | 0]; sky.setColorAt(k, c.setRGB(f[0] * v, f[1] * v, f[2] * v));
+  }
+  sky.frustumCulled = false; scene.add(sky);
+}
+function skyHit(x, y, z) { for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return true; return false; }
+
 // ───────────────────────── instanced voxel layers
 // one cube = 8 shared corners instead of 24 vertices: flat shading derives the face normals in the fragment shader,
 // the corner normals only steer the shadow bias
@@ -126,17 +159,25 @@ const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0,
 const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.4, depthWrite: false, flatShading: true });
 function makeLayer(material, cap, shadows) {
   const m = new THREE.InstancedMesh(boxGeo, material, cap);
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // static usage on purpose: with a dynamic hint the D3D11 backend re-streams the whole instance buffer on every draw
+  // (22 ms a frame for 600k voxels against 3 ms); changed blocks are still patched in place by the upload loop
   m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-  m.instanceColor.setUsage(THREE.DynamicDrawUsage);
   const a = m.instanceMatrix.array; a.fill(0);
   for (let i = 0; i < cap; i++) a[i * 16] = a[i * 16 + 5] = a[i * 16 + 10] = a[i * 16 + 15] = 1;
   m.count = 0; m.frustumCulled = false; m.castShadow = shadows; m.receiveShadow = shadows;
   scene.add(m);
   return { m, cap, cell: new Int32Array(cap), dirty: false, blk: new Uint8Array((cap >> 10) + 1) };   // dirty flags per 1024 instances
 }
-const LS = makeLayer(solidMat, 300000, true), LG = makeLayer(glassMat, 36000, false), LAYERS = [LS, LG];
-let dX0 = NX, dX1 = -1, dZ0 = NZ, dZ1 = -1;   // footprint of every grid change since the last structural solve
+const LS = makeLayer(solidMat, 720000, true), LG = makeLayer(glassMat, 170000, false), LAYERS = [LS, LG];
+// Grid changes are tracked per 16 m tile, as the footprint of what changed inside it. The solver takes one dirty tile
+// at a time, so the cost of a change that touches the whole city is spread over frames instead of landing on one.
+const TILE = 80, TN = NX / TILE, TT = TN * TN, tX0 = new Int16Array(TT).fill(NX), tX1 = new Int16Array(TT).fill(-1), tZ0 = new Int16Array(TT).fill(NZ), tZ1 = new Int16Array(TT).fill(-1);
+let tNext = 0;
+function touch(x, z) {
+  const t = ((x / TILE) | 0) + ((z / TILE) | 0) * TN;
+  if (x < tX0[t]) tX0[t] = x; if (x > tX1[t]) tX1[t] = x; if (z < tZ0[t]) tZ0[t] = z; if (z > tZ1[t]) tZ1[t] = z;
+}
+function anyDirty() { for (let t = 0; t < TT; t++) if (tX1[t] >= 0) return true; return false; }
 
 function addVox(i, m, h, r, g, b) {
   const L = m === GLASS ? LG : LS, c = L.m.count;
@@ -145,14 +186,13 @@ function addVox(i, m, h, r, g, b) {
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
   a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
   const ca = L.m.instanceColor.array; ca[c * 3] = r; ca[c * 3 + 1] = g; ca[c * 3 + 2] = b;
-  if (m === RUB) sup[i] = 1;   // loose rubble lying where it fell cannot take support away from anything: no re-solve needed
-  else { if (x < dX0) dX0 = x; if (x > dX1) dX1 = x; if (z < dZ0) dZ0 = z; if (z > dZ1) dZ1 = z; }
+  sup[i] = 1;                  // counts as held until the solver has looked at its tile
+  if (m !== RUB) touch(x, z);  // loose rubble lying where it fell cannot take support away from anything: no re-solve needed
   L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
 }
 function delVox(i) {
   const L = mat[i] === GLASS ? LG : LS, c = inst[i], last = L.m.count - 1;
-  const x = i % NX, z = ((i / NX) | 0) % NZ;
-  if (x < dX0) dX0 = x; if (x > dX1) dX1 = x; if (z < dZ0) dZ0 = z; if (z > dZ1) dZ1 = z;
+  touch(i % NX, ((i / NX) | 0) % NZ);
   L.blk[c >> 10] = 1;
   if (c !== last) {
     const li = L.cell[last], a = L.m.instanceMatrix.array, ca = L.m.instanceColor.array;
@@ -294,13 +334,65 @@ function city() {
   for (const [z, xs] of [[103, [44, 150, 250]], [113, [70, 172]], [199, [36, 236]], [209, [62, 150, 262]]]) for (const x of xs) park(x, z, true);
   for (const [x, zs] of [[103, [42, 150]], [113, [66, 250]], [199, [60, 245]], [209, [150, 268]]]) for (const z of zs) park(x, z, false);
 }
+// high-rise: flat slabs on a column grid that thickens toward the ground, a concrete lift core, and a curtain wall of
+// spandrel panels, mullions and glass in the face material `fm`. `sets` lists [floor, inset] setbacks; the columns keep
+// one grid all the way up, so every one of them stands on the one below.
+function highrise(ox, oz, bx, bz, floors, step, fm, sets = []) {
+  PX = ox; PZ = oz;
+  let x0 = 0, z0 = 0, x1 = bx - 1, z1 = bz - 1, si = 0;
+  const kx = (bx >> 1) - 4, kz = (bz >> 1) - 4, gl = fm === STEEL;
+  for (let f = 0; f <= floors; f++) {
+    const y = f * H, roof = f === floors;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, CONC, roof ? .72 : 1);
+    if (roof) break;
+    while (si < sets.length && sets[si][0] === f) { const d = sets[si++][1]; x0 += d; z0 += d; x1 -= d; z1 -= d; }
+    const w = f * 3 < floors ? 3 : 2;
+    for (let yl = 1; yl < H; yl++) {
+      const yy = y + yl, band = yl >= (gl ? 3 : 5) && yl <= 12;
+      const skin = (x, z, u, front) => {
+        if (front && f === 0 && yl <= 11 && u >= 6 && u <= 11) return;                // entrance
+        put(x, yy, z, band && (gl ? u % 5 !== 0 : u % 6 >= 2 && u % 6 <= 4) ? GLASS : fm, band ? 1 : .86);
+      };
+      for (let x = x0; x <= x1; x++) { skin(x, z0, x - x0, true); skin(x, z1, x - x0, false); }
+      for (let z = z0 + 1; z < z1; z++) { skin(x0, z, z - z0, false); skin(x1, z, z - z0, false); }
+      for (let cz = 0; cz + 3 <= bz; cz += step) for (let cx = 0; cx + 3 <= bx; cx += step) {
+        if (cx < x0 || cx + w - 1 > x1 || cz < z0 || cz + w - 1 > z1) continue;
+        if (cx + w > kx && cx < kx + 9 && cz + w > kz && cz < kz + 9) continue;       // the core stands here
+        for (let a = 0; a < w; a++) for (let b = 0; b < w; b++) put(cx + a, yy, cz + b, CONC, .97);
+      }
+      for (let a = 0; a < 9; a++) { put(kx + a, yy, kz, CONC, .9); put(kx + a, yy, kz + 8, CONC, .9); if (a && a < 8) { put(kx, yy, kz + a, CONC, .9); put(kx + 8, yy, kz + a, CONC, .9); } }
+    }
+  }
+}
+function parkCars() {
+  let k = 0;
+  const park = (x, z, alongX) => car(x, z, alongX, CARS[k++ % CARS.length]);
+  for (const [z, xs] of [[103, [44, 150, 250]], [113, [70, 172]], [199, [36, 236]], [209, [62, 150, 262]]]) for (const x of xs) park(x, z, true);
+  for (const [x, zs] of [[103, [42, 150]], [113, [66, 250]], [199, [60, 245]], [209, [150, 268]]]) for (const z of zs) park(x, z, false);
+}
+// the same nine lots, built up: six high-rises to 57 m around a stepped central tower, mid-rises in between
+function metropolis() {
+  const [a, b, c] = LOT, B = BRICKS;
+  paint = [.2, .27, .36]; highrise(b + 9, b + 9, 51, 51, 19, 16, STEEL, [[11, 8], [16, 6]]);
+  for (let y = 19 * H + 1; y < 19 * H + 14; y++) put(25, y, 25, STEEL);                // mast
+  brick = B[4]; highrise(a + 12, a + 12, 45, 45, 14, 14, BRICK, [[10, 7]]);
+  paint = [.3, .34, .31]; highrise(c + 2, a + 6, 31, 31, 16, 14, STEEL); highrise(c + 37, a + 30, 31, 31, 13, 14, STEEL);
+  highrise(a + 9, c + 17, 51, 35, 15, 16, CONC);
+  paint = [.37, .28, .2]; highrise(c + 12, c + 12, 45, 45, 17, 14, STEEL, [[13, 7]]);
+  brick = B[2]; block(b + 12, a + 17, 46, 35, 6);
+  brick = B[0]; tower(a + 6, b + 8, 24, 24, 9); brick = B[3]; tower(a + 40, b + 38, 24, 24, 8);
+  brick = B[5]; tower(c + 6, b + 17, 24, 35, 8); brick = B[1]; tower(c + 48, b + 23, 13, 24, 6);
+  brick = B[1]; house(b + 2, c + 30); brick = B[0]; tower(b + 44, c + 6, 24, 24, 10);
+  parkCars();
+}
 // spawn: [player x, player z, look-at x, look-at z] in voxels
 const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
   { name: 'Domino row', build: () => { for (const ox of [40, 85, 130]) tower(OX + ox, OZ + 48, 13, 24, 6); }, spawn: [OX + 64, OZ + 10, OX + 92, OZ + 60] },
   { name: 'House', build: () => house(OX + 74, OZ + 44), spawn: [OX + 97.5, OZ + 18, OX + 97.5, OZ + 44] },
-  { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true },
+  { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true, ext: 48 },
+  { name: 'Metropolis', build: metropolis, spawn: [112, 132, 160, 160], city: true, ext: 70 },
 ];
 let level = 0;
 
@@ -435,23 +527,84 @@ function stepDust(dt) {
   dustGeo.attributes.position.needsUpdate = dustGeo.attributes.aSize.needsUpdate = dustGeo.attributes.aAlpha.needsUpdate = true;
 }
 
+// ───────────────────────── fire and smoke (one point cloud: heat runs from white-hot through orange down to soot)
+const MAXF = 6000, fPos = new Float32Array(MAXF * 3), fVel = new Float32Array(MAXF * 3), fSize = new Float32Array(MAXF), fHeat = new Float32Array(MAXF), fAl = new Float32Array(MAXF);
+const fLife = new Float32Array(MAXF), fMax = new Float32Array(MAXF).fill(1), fS0 = new Float32Array(MAXF), fH0 = new Float32Array(MAXF), fUp = new Float32Array(MAXF); let fHead = 0, fLive = false;
+const fxGeo = new THREE.BufferGeometry();
+fxGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage));
+fxGeo.setAttribute('aSize', new THREE.BufferAttribute(fSize, 1).setUsage(THREE.DynamicDrawUsage));
+fxGeo.setAttribute('aHeat', new THREE.BufferAttribute(fHeat, 1).setUsage(THREE.DynamicDrawUsage));
+fxGeo.setAttribute('aAlpha', new THREE.BufferAttribute(fAl, 1).setUsage(THREE.DynamicDrawUsage));
+const fxMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: dustMat.uniforms,
+  vertexShader: 'attribute float aSize;attribute float aHeat;attribute float aAlpha;uniform float uScale;varying float vA;varying float vH;void main(){vA=aAlpha;vH=aHeat;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=aSize*uScale/max(.1,-mv.z);gl_Position=projectionMatrix*mv;}',
+  fragmentShader: 'varying float vA;varying float vH;void main(){vec2 c=gl_PointCoord-.5;float a=smoothstep(1.,0.,dot(c,c)*4.);vec3 k=mix(vec3(.11,.1,.095),mix(vec3(2.6,.75,.08),vec3(3.2,2.8,2.),smoothstep(.55,1.,vH)),smoothstep(0.,.5,vH));gl_FragColor=vec4(k,a*a*vA);}'
+});
+const fxPts = new THREE.Points(fxGeo, fxMat); fxPts.frustumCulled = false; fxPts.renderOrder = 2; scene.add(fxPts);
+function fx(x, y, z, vx, vy, vz, size, life, heat, up) {
+  const i = fHead, o = i * 3; fHead = (fHead + 1) % MAXF; fLive = true;
+  fPos[o] = x; fPos[o + 1] = y; fPos[o + 2] = z; fVel[o] = vx; fVel[o + 1] = vy; fVel[o + 2] = vz;
+  fS0[i] = size; fMax[i] = fLife[i] = life; fH0[i] = heat; fUp[i] = up;
+}
+function burst(x, y, z, s) {   // a fireball that cools into a rising column of smoke
+  for (let k = 0, n = 14 + 10 * s; k < n; k++) {
+    const a = Math.random() * 6.28, e = Math.random() * 1.4 - .2, v = (2 + Math.random() * 5) * s, c = Math.cos(e);
+    fx(x, y, z, Math.cos(a) * c * v, Math.sin(e) * v + 1, Math.sin(a) * c * v, (1.6 + Math.random() * 2) * s, .5 + Math.random() * .7, 1, 2);
+    if (k & 1) fx(x + (Math.random() - .5) * s, y, z + (Math.random() - .5) * s, Math.cos(a) * v * .3, 1 + Math.random() * 2, Math.sin(a) * v * .3, (2.4 + Math.random() * 2.5) * s, 3 + Math.random() * 4, .25, 1.2);
+  }
+}
+function stepFx(dt) {
+  if (!fLive) return;
+  const k = Math.max(0, 1 - 1.8 * dt); let live = false;
+  for (let i = 0; i < MAXF; i++) {
+    if (fLife[i] <= 0) { fAl[i] = 0; continue; }
+    live = true; fLife[i] -= dt; const t = 1 - fLife[i] / fMax[i], o = i * 3;
+    fVel[o + 1] += fUp[i] * dt; fPos[o] += fVel[o] * dt; fPos[o + 1] += fVel[o + 1] * dt; fPos[o + 2] += fVel[o + 2] * dt;
+    fVel[o] *= k; fVel[o + 1] *= k; fVel[o + 2] *= k;
+    fHeat[i] = fH0[i] * (1 - t) * (1 - t); fSize[i] = fS0[i] * (.45 + 1.9 * t); fAl[i] = .75 * Math.max(0, 1 - t) * Math.min(1, t * 12);
+  }
+  fLive = live;
+  const A = fxGeo.attributes; A.position.needsUpdate = A.aSize.needsUpdate = A.aHeat.needsUpdate = A.aAlpha.needsUpdate = true;
+}
+const fires = [];   // what keeps burning after a blast: [x, y, z, seconds left, size]
+function stepFires(dt) {
+  for (let i = fires.length - 1; i >= 0; i--) {
+    const f = fires[i]; if ((f[3] -= dt) <= 0) { fires.splice(i, 1); continue; }
+    if (Math.random() < dt * 14) fx(f[0] + (Math.random() - .5) * f[4], f[1], f[2] + (Math.random() - .5) * f[4], Math.random() - .5, 1.5 + Math.random() * 2, Math.random() - .5, f[4] * (1 + Math.random()), 2.5 + Math.random() * 3, Math.random() < .4 ? .7 : .12, 1.6);
+  }
+}
+
 // ───────────────────────── audio (synthesised)
-let AC = null, noiseBuf = null, lastBoom = 0;
+let AC = null, OUT = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null;
 function audioInit() {
   if (AC) return;
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    OUT = AC.createDynamicsCompressor(); OUT.connect(AC.destination);
+    engG = noiseLoop(240, .6); humG = noiseLoop(1500, 8);
   } catch (e) { AC = null; }
+}
+function noiseLoop(freq, q) {   // a filtered noise bed whose gain the game drives (jet engine, beam)
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
+  s.connect(f); f.connect(g); g.connect(OUT); s.start(); return g.gain;
+}
+function tone(type, f0, f1, dur, vol) {
+  if (!AC) return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(OUT); o.start(t); o.stop(t + dur);
 }
 function boom(vol, cutoff, dur) {
   if (!AC) return;
   const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
-  s.buffer = noiseBuf; f.type = 'lowpass';
+  s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass';
   f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(Math.max(50, cutoff * .15), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t, Math.random(), dur);
+  s.connect(f); f.connect(g); g.connect(OUT); s.start(t, Math.random(), dur);
 }
 
 // ───────────────────────── structural solver
@@ -545,11 +698,16 @@ function analyse(x0, x1, z0, z1) {
     boom(Math.min(.5, .12 + kill.length / 300), 600, .3); crushT = .07;
   }
 }
-function solve() {
-  if (dX1 < 0) return;
+function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
+  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2;
+  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); }
+  else {
+    for (let k = 0; k < TT && t < 0; k++) { const q = (tNext + k) % TT; if (tX1[q] >= 0) t = q; }
+    if (t < 0) return false;
+    dX0 = tX0[t]; dX1 = tX1[t]; dZ0 = tZ0[t]; dZ1 = tZ1[t]; tX0[t] = NX; tX1[t] = -1; tZ0[t] = NZ; tZ1[t] = -1; tNext = t + 1;
+  }
   const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
   const tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1;
-  dX0 = NX; dX1 = -1; dZ0 = NZ; dZ1 = -1;
   for (let y = 0; y < NY; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
   for (let z = z0; z <= z1; z++) for (let x = x0, i = z * NX + x0; x <= x1; x++, i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
@@ -577,7 +735,7 @@ function solve() {
   // gather everything unsupported, label connected components, release them as rigid bodies
   const list = [];
   for (const L of LAYERS) { const cnt = L.m.count, cell = L.cell; for (let c = 0; c < cnt; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }
-  if (!list.length) return;
+  if (!list.length) return true;
   let released = 0;
   for (const i0 of list) {
     const m0 = mat[i0]; if (!m0 || sup[i0] < 0) continue;
@@ -592,10 +750,13 @@ function solve() {
     }
     const m = comp.length; released += m;
     if (m <= 4 || (chunks.length >= MAX_CHUNKS && m < 80)) { for (const v of comp) { shed(v, 1, 0, 0, 0, .7); delVox(v); } continue; }
-    releaseBody(comp, 1);
+    if (chunks.length >= MAX_CHUNKS * 2 && m < 4000) { pancake(comp); continue; }
+    const c = releaseBody(comp, 1); if (m > 5000) bigFall(c, m);
   }
   if (released > 150) boom(Math.min(.8, .15 + released / 4000), 240, 1.4);
+  return true;
 }
+function solveAll() { solve(true); const pk = peakLoad; for (let n = 0; n < 32 && solve(); n++); peakLoad = pk; }
 
 // ───────────────────────── rigid bodies (falling chunks)
 const chunks = [];
@@ -623,7 +784,7 @@ function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   mesh.quaternion.copy(q); mesh.position.set(mx, my, mz).applyQuaternion(q).add(o);
   scene.add(mesh);
   const c = { mesh, n, L, M, H: Hh, mass, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
-    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false };
+    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0 };
   chunks.push(c); return c;
 }
 function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
@@ -639,6 +800,16 @@ function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leav
   c.om.set((Math.random() - .5) * .3, (Math.random() - .5) * .1, (Math.random() - .5) * .3);
   if (blast) kick(c, shade < 1 ? 1.4 : .45);   // a car wreck is thrown mostly upward
   return c;
+}
+function pancake(comp) {   // far too much is already falling: this piece drops straight into a rubble pile
+  const SC = LS.m.instanceColor.array, n = comp.length, P = new Float32Array(n * 6);
+  for (let k = 0; k < n; k++) {
+    const v = comp[k], c = inst[v] * 3, o = k * 6;
+    P[o] = (v % NX + .5) * VS; P[o + 1] = (((v / NXZ) | 0) + .5) * VS; P[o + 2] = (((v / NX) | 0) % NZ + .5) * VS; P[o + 3] = SC[c] * .8; P[o + 4] = SC[c + 1] * .8; P[o + 5] = SC[c + 2] * .8;
+    delVox(v);
+  }
+  for (let o = 0; o < n * 6; o += 6) if (hash3(comp[o / 6], 1, 2) < .4) placeRubble(P[o], P[o + 1], P[o + 2], P[o + 3], P[o + 4], P[o + 5]);
+  puff(P[0], P[1], P[2], 8, 3, 4);
 }
 function removeChunk(c) { c.dead = true; scene.remove(c.mesh); c.mesh.dispose(); }
 function invInertiaMul(c, v) { tq.copy(c.mesh.quaternion).invert(); return v.applyQuaternion(tq).applyMatrix3(c.invI).applyQuaternion(c.mesh.quaternion); }
@@ -737,7 +908,8 @@ function stepChunk(c, dt) {
   const r00 = e[0], r10 = e[1], r20 = e[2], r01 = e[4], r11 = e[5], r21 = e[6], r02 = e[8], r12 = e[9], r22 = e[10];
   // contact sampling: every voxel of the body against the ground plane and the static grid
   let cn = 0, ax = 0, ay = 0, az = 0, nx = 0, ny = 0, nz = 0, gd = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
-  for (let k = 0, o = 0; k < n; k++, o += 3) {
+  const st = n < 600 ? 1 : cStride, k0 = (c.ph = (c.ph + 1) % st);
+  for (let k = k0, o = k0 * 3; k < n; k += st, o += 3 * st) {
     const lx = L[o], ly = L[o + 1], lz = L[o + 2];
     const wy = p.y + r10 * lx + r11 * ly + r12 * lz;
     if (wy >= YTOP) continue;
@@ -767,8 +939,8 @@ function stepChunk(c, dt) {
     // n nominal contacts (real surfaces meet at asperities). Slow settling contact carries no impact term.
     // Resting weight is scaled so that it crushes at the same load the standing-structure check allows (CAP is
     // the lower, dynamic strength): masonry that carried a tower while it stood still carries it as a hinge.
-    const ce = cn <= 4 ? cn : 2 * Math.sqrt(cn);
-    const F = c.mass * G * Math.max(tN.y, 0) / cn * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
+    const cnE = cn * st, ce = cnE <= 4 ? cnE : 2 * Math.sqrt(cnE);
+    const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
     // statically stable only if the centre of mass sits over the contact patch; otherwise it is still toppling
     const stable = p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
     let remaining = 0, resist = 0, nk = 0, broke = 0, keyed = 0;
@@ -794,7 +966,7 @@ function stepChunk(c, dt) {
         if (vt > 1e-4) {
           tT.multiplyScalar(1 / vt); tA.copy(tR).cross(tT); invInertiaMul(c, tA); tA.cross(tR);
           const mt = 1 / (1 / c.mass + Math.max(0, tA.dot(tT)));
-          tJ.addScaledVector(tT, -Math.min(keyed > 3 ? 1e9 : .7 * j, vt * mt * .9));
+          tJ.addScaledVector(tT, -Math.min(keyed * st > 3 ? 1e9 : .7 * j, vt * mt * .9));
         }
       }
       v.addScaledVector(tJ, 1 / c.mass); tA.copy(tR).cross(tJ); invInertiaMul(c, tA); w.add(tA);
@@ -810,7 +982,7 @@ function stepChunk(c, dt) {
     w.multiplyScalar(Math.max(0, 1 - (stable ? 6 : .25) * dt)); v.multiplyScalar(Math.max(0, 1 - .8 * dt));
     if (nk) { const ks = kills.subarray(0, nk).sort(); for (let j = nk - 1; j >= 0; j--) { chunkShed(c, ks[j], 2, .5); chunkRemove(c, ks[j]); } }
     if (c.n <= 3) { dissolve(c); return; }
-    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -FRACT_V && c.dv > .8) || (broke > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
+    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -FRACT_V && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
     if (stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }   // rocking forever on the spot counts as settled
   } else c.rest = 0;
@@ -819,20 +991,23 @@ function stepChunk(c, dt) {
   const hx = w.x * dt * .5, hy = w.y * dt * .5, hz = w.z * dt * .5, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
   q.set(qx + hx * qw + hy * qz - hz * qy, qy + hy * qw + hz * qx - hx * qz, qz + hz * qw + hx * qy - hy * qx, qw - hx * qx - hy * qy - hz * qz).normalize();
 }
+let cStride = 1;
 function stepChunks(dt) {
+  let tot = 0; for (const c of chunks) tot += c.n;
+  cStride = Math.max(1, Math.ceil(tot / 60000));
   for (let i = chunks.length - 1; i >= 0; i--) if (!chunks[i].dead) stepChunk(chunks[i], dt);
   let j = 0; for (let i = 0; i < chunks.length; i++) if (!chunks[i].dead) chunks[j++] = chunks[i];
   chunks.length = j;
 }
 
 // ───────────────────────── hammer
-function raycast(ox, oy, oz, dx, dy, dz, maxT) { // Amanatides–Woo voxel traversal; returns distance or -1
+function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
   let x = Math.floor(ox * INV), y = Math.floor(oy * INV), z = Math.floor(oz * INV);
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
   const tdx = dx ? Math.abs(VS / dx) : Infinity, tdy = dy ? Math.abs(VS / dy) : Infinity, tdz = dz ? Math.abs(VS / dz) : Infinity;
   let tmx = dx ? ((dx > 0 ? x + 1 : x) * VS - ox) / dx : Infinity, tmy = dy ? ((dy > 0 ? y + 1 : y) * VS - oy) / dy : Infinity, tmz = dz ? ((dz > 0 ? z + 1 : z) * VS - oz) / dz : Infinity;
   let t = 0;
-  for (let s = 0; s < 400; s++) {
+  for (let s = 0; s < lim; s++) {
     if (y < 0) { const tg = -oy / dy; return tg <= maxT ? tg : -1; }
     if (x >= 0 && x < NX && y < NY && z >= 0 && z < NZ && mat[(y * NZ + z) * NX + x]) return t;
     if (tmx < tmy && tmx < tmz) { t = tmx; tmx += tdx; x += sx; } else if (tmy < tmz) { t = tmy; tmy += tdy; y += sy; } else { t = tmz; tmz += tdz; z += sz; }
@@ -891,7 +1066,7 @@ const fireballs = [];
   }
 }
 function plantChargeAt(x, y, z) {
-  if (charges.length + detQueue.length >= 40) return;
+  if (charges.length + detQueue.length >= 90) return;
   const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.rotation.y = pl.yaw;
   scene.add(m); charges.push(m); boom(.12, 4000, .04);
 }
@@ -910,13 +1085,19 @@ function kick(c, lift = .45) {
 }
 function explode(x, y, z, s = 1) {
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
-  puff(x, y, z, 36, 2.4 * s, 3.2 * s);
+  titanHit(x, y, z, 1.8 * s);
+  puff(x, y, z, 36, 2.4 * s, 3.2 * s); burst(x, y, z, s);
+  if (s > 1.3 && fires.length < 40 && Math.random() < .6) fires.push([x, Math.max(.3, y), z, 5 + Math.random() * 9, s]);
   blast = new THREE.Vector3(x, y, z); blast.s = s; for (const c of chunks) if (!c.dead) kick(c);
-  flash.position.set(x, y, z); flash.intensity = 900 * s;
+  flash.position.set(x, y, z); flash.intensity = 900 * s; flash.distance = 30 * s;
   const fb = fireballs.find(f => !f.visible) || fireballs[0]; fb.position.set(x, y, z); fb.userData.t = 0; fb.userData.s = s; fb.visible = true;
-  const d = Math.hypot(x - pl.x, y - pl.camY, z - pl.z);
-  shake = Math.min(.12, shake + .25 / (1 + d * .35));
-  boom(Math.min(1, 2.2 / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 / (1 + d * .08)), 160, 1.8);
+  const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
+  shake = Math.min(.12, shake + .25 * s / (1 + d * .35));
+  boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s);
+  if (mode === 'foot') {   // the blast throws the player too
+    const pd = Math.hypot(x - pl.x, z - pl.z) + .5;
+    if (pd < 4 * s && Math.abs(y - pl.y) < 4 * s) { const j = 7 * s / (1 + pd); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .6; pl.ground = false; }
+  }
 }
 function wreck(x, y, z) {   // the steel still attached around a blown tank is torn loose, scorched, and thrown
   const cx = Math.floor(x * INV), cy = Math.floor(y * INV), cz = Math.floor(z * INV), R = 8;
@@ -961,6 +1142,14 @@ const hammer = new THREE.Group();
   hammer.add(handle, head, band);
 }
 hammer.position.set(.36, -.7, -.78); vmScene.add(hammer);
+const gun = new THREE.Group();
+{
+  const dark = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: .5, metalness: .4 });
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(.05, .16, .07), dark); grip.position.set(0, -.11, .12);
+  const sight = new THREE.Mesh(new THREE.BoxGeometry(.03, .05, .12), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); sight.position.set(0, .08, -.1);
+  gun.add(new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .9, 12).rotateX(Math.PI / 2), dark), grip, sight);
+}
+gun.position.set(.3, -.26, -.62); gun.visible = false; vmScene.add(gun);
 const ease = t => t * t * (3 - 2 * t), lerp = (a, b, t) => a + (b - a) * t;
 function updateSwing(dt) {
   let a = -.3;
@@ -972,6 +1161,7 @@ function updateSwing(dt) {
   }
   const bob = Math.sin(walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4);
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
+  hammer.visible = weapon === 0; gun.visible = weapon !== 0; gun.position.set(.3, -.26 + bob, -.62 + recoil * .12); gun.rotation.x = recoil * .14;
 }
 
 // ───────────────────────── player
@@ -1012,6 +1202,7 @@ function updatePlayer(dt) {
   else if (blocked(pl.x, ny, pl.z)) { if (pl.vy < 0) { pl.y = (Math.floor(ny * INV) + 1) * VS; pl.ground = true; } pl.vy = 0; }
   else { pl.y = ny; pl.ground = false; }
   if (pl.ground) walkT += dt * Math.hypot(pl.vx, pl.vz) / 4.3;
+  pl.x = clampv(pl.x, -14, NX * VS + 14); pl.z = clampv(pl.z, -14, NZ * VS + 14);
   pl.camY += (pl.y + 1.6 - pl.camY) * (1 - Math.exp(-18 * dt));
   shake *= Math.exp(-9 * dt);
   camera.position.set(pl.x, pl.camY, pl.z);
@@ -1030,26 +1221,47 @@ function grab() {
 startEl.addEventListener('click', grab);
 cv.addEventListener('click', grab);
 document.addEventListener('pointerlockerror', () => { freeLook = true; startEl.style.display = 'none'; });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) freeLook = false; startEl.style.display = active() ? 'none' : 'grid'; });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) freeLook = false; firing = false; startEl.style.display = active() ? 'none' : 'grid'; });
 document.addEventListener('mousemove', e => {
   if (!active()) return;
   pl.yaw -= e.movementX * .0022; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - e.movementY * .0022));
 });
 document.addEventListener('mousedown', e => {
-  if (!active() || swing || e.target !== cv) return;
-  if (e.button === 0) swing = { t: 0, dur: .28, heavy: false, hit: false };
-  else if (e.button === 2) swing = { t: 0, dur: .5, heavy: true, hit: false };
+  if (!active() || e.target !== cv) return;
+  if (replay) { toggleReplay(); return; }
+  if (cine) { endCine(); return; }
+  if (mode === 'jet') { if (e.button === 0) firing = true; else if (e.button === 2) jetNuke(); return; }
+  if (weapon === 0) {
+    if (swing) return;
+    if (e.button === 0) swing = { t: 0, dur: .28, heavy: false, hit: false };
+    else if (e.button === 2) swing = { t: 0, dur: .5, heavy: true, hit: false };
+  } else if (e.button === 0) { firing = true; fire(); }
 });
+document.addEventListener('mouseup', () => { firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => { power = Math.max(.5, Math.min(4, power * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: true });
 document.addEventListener('keydown', e => {
   keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'Escape' && freeLook) { freeLook = false; startEl.style.display = 'grid'; }
-  if (e.code === 'KeyR') reset(); else if (e.code === 'KeyE') plantCharge(); else if (e.code === 'KeyQ') detonate();
-  else if (/^Digit[1-9]$/.test(e.code) && +e.code[5] <= SCENES.length) setLevel(+e.code[5] - 1);
+  if (replay) { toggleReplay(); return; }
+  if (cine) endCine();
+  const c = e.code;
+  if (c === 'Escape' && freeLook) { freeLook = false; startEl.style.display = 'grid'; }
+  if (c === 'KeyR') reset(); else if (c === 'KeyE') { if (mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
+  else if (c === 'KeyF') boardJet(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
+  else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
+  else if (c === 'Space' && mode === 'jet') jetNuke();
+  else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
+  else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
+    const d = +c[5] - 1;
+    if (!active()) { if (d < SCENES.length) setLevel(d); } else if (d < WEAP.length) { weapon = d; firing = false; drawBar(); }
+  }
 });
+function drawBar() {
+  barEl.innerHTML = mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
+    : WEAP.map((w, i) => (i === weapon ? `<b>[${i + 1} ${w}]</b>` : `${i + 1} ${w}`) + (cool[i] > .5 ? ' ' + Math.ceil(cool[i]) + 's' : '')).join('   ');
+}
 const scenesEl = document.getElementById('scenes');
 SCENES.forEach((s, i) => {
   const b = document.createElement('button'); b.textContent = `${i + 1} · ${s.name}`;
@@ -1068,27 +1280,648 @@ addEventListener('resize', resize); resize();
 function reset() {
   for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
-  chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0); sup.fill(0); LS.m.count = 0; LG.m.count = 0; dLife.fill(0);
-  const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = wide ? 48 : 27, res = wide ? 4096 : 2048;
+  chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0); sup.fill(0); LS.m.count = 0; LG.m.count = 0; dLife.fill(0); tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1);
+  for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
+  shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
+  nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = 1.15;
+  titan.on = false; titan.root.visible = tBeam.visible = false;
+  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = false; mode = 'foot'; firing = false;
+  eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); cineCool = 0; timeScale = 1; cool.fill(0); solveWait = 0;
+  const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = SCENES[level].ext || 27, res = wide ? 4096 : 2048, sk = ext / 27;
+  sun.position.set(CX - 22 * sk, 5 + 33 * sk, CZ - 20 * sk); sc.far = 120 * sk;   // taller scenes need the light further back
   if (wide && !roads.material.map) paintRoads(LOT, LOTW);
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = 0; blast = null; brick = BRICKS[0];
-  SCENES[level].build(); structDirty = true; spawnPlayer();
+  SCENES[level].build(); solveAll(); spawnPlayer(); drawBar();
+}
+
+// ───────────────────────── announcements, timers, long-range aim
+const msgEl = document.getElementById('msg'), barEl = document.getElementById('bar'), crossEl = document.getElementById('cross'), flashEl = document.getElementById('flash'), lboxEl = document.getElementById('lbox');
+let msgT = 0;
+function say(s, t = 2.6) { msgEl.textContent = s; msgEl.style.opacity = 1; msgT = t; }
+const timers = [];
+const later = (t, f) => timers.push({ t, f });
+function runTimers(dt) { for (let i = timers.length - 1; i >= 0; i--) if ((timers[i].t -= dt) <= 0) timers.splice(i, 1)[0].f(); }
+const aimP = new THREE.Vector3(), aimD = new THREE.Vector3();
+function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
+  let t0 = 0, t1 = maxT;
+  if (dx) { const a = -ox / dx, b = (NX * VS - ox) / dx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (ox < 0 || ox > NX * VS) t1 = -1;
+  if (dz) { const a = -oz / dz, b = (NZ * VS - oz) / dz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (oz < 0 || oz > NZ * VS) t1 = -1;
+  if (dy > 0) t1 = Math.min(t1, (NY * VS - oy) / dy); else if (dy < 0 && oy > NY * VS) t0 = Math.max(t0, (NY * VS - oy) / dy);
+  if (t1 > t0) { t0 += 1e-4; const t = raycast(ox + dx * t0, oy + dy * t0, oz + dz * t0, dx, dy, dz, t1 - t0, 1400); if (t >= 0) return t0 + t; }
+  const tg = dy < 0 ? -oy / dy : -1;
+  return tg >= 0 && tg <= maxT ? tg : -1;
+}
+function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or -1 for open sky)
+  camera.getWorldDirection(aimD); const o = camera.position, t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
+  aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
+}
+
+// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3)
+const shots = [], rocketGeo = new THREE.CylinderGeometry(.11, .15, 1.3, 6).rotateX(Math.PI / 2), bombGeo = new THREE.CapsuleGeometry(.3, 1, 3, 8).rotateX(Math.PI / 2), rockGeo = new THREE.IcosahedronGeometry(1, 0);
+const shellMat = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: .5, metalness: .3 }), hotMat = new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false, fog: false });
+function shoot(k, x, y, z, vx, vy, vz, s, home) {
+  const m = new THREE.Mesh(k === 2 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : shellMat);
+  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4);
+  scene.add(m); shots.push({ k, m, v: new THREE.Vector3(vx, vy, vz), s, home, t: 0 });
+}
+function stepShots(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const S = shots[i], p = S.m.position, v = S.v; S.t += dt;
+    if (S.k === 1 || S.k === 3) { v.y -= G * dt; if (S.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }   // the nuke is retarded, so the aircraft that dropped it gets clear
+    else if (S.home) {   // steer toward the point that was under the crosshair
+      const sp = v.length(); tv.copy(S.home).sub(p); const d = tv.length();
+      if (d < 7) S.home = null; else v.lerp(tv.multiplyScalar(sp / d), 1 - Math.exp(-5 * dt)).setLength(sp);
+    }
+    const sp = v.length(), len = sp * dt, dx = v.x / sp, dy = v.y / sp, dz = v.z / sp;
+    let t = raycast(p.x, p.y, p.z, dx, dy, dz, len);
+    if (t < 0) { const x = p.x + dx * len, y = p.y + dy * len, z = p.z + dz * len; if (S.t > 14 || skyHit(x, y, z) || titanTouch(x, y, z)) t = len; }
+    if (t >= 0) {
+      const x = p.x + dx * (t - .1), y = Math.max(.3, p.y + dy * (t - .1)), z = p.z + dz * (t - .1);
+      scene.remove(S.m); shots.splice(i, 1);
+      if (S.k === 3) nukeDetonate(x, Math.max(y, 2), z);
+      else {
+        explode(x, y, z, S.s);
+        if (S.k === 2) { damageSphere(x + dx * 2 * S.s, Math.max(.3, y + dy * 2 * S.s), z + dz * 2 * S.s, 1.3 * S.s, 1100, dx, dy, dz, 3); if (fires.length < 40) fires.push([x, y, z, 8 + Math.random() * 8, 1.6]); }
+      }
+      continue;
+    }
+    p.x += dx * len; p.y += dy * len; p.z += dz * len; tv.copy(p).add(v); S.m.lookAt(tv);
+    if (S.k === 0) fx(p.x, p.y, p.z, -dx * 4, -dy * 4 + .3, -dz * 4, .8, .9, .8, .6);
+    else if (S.k === 2) fx(p.x, p.y, p.z, (Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 3, 1.5 * S.s, 1.1, 1, 1);
+  }
+}
+
+// ───────────────────────── weapons
+const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE'], CD = [0, .4, 6, 8, 0, 25], cool = [0, 0, 0, 0, 0, 0];
+let weapon = 0, firing = false, mode = 'foot', beamT = 0, recoil = 0;
+const beam = new THREE.Group(), beamLight = new THREE.PointLight(0x66c8ff, 0, 60, 2), flyby = [];
+function rayMesh(r, c, o) {   // a unit-length additive column, used for both beams
+  const m = new THREE.Mesh(rayMesh.g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+  m.scale.set(r, 1, r); return m;
+}
+rayMesh.g = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).translate(0, .5, 0);
+beam.add(rayMesh(.28, 0xffffff, 1), rayMesh(.8, 0x58c8ff, .5), rayMesh(1.7, 0x2a7dff, .18)); beam.scale.y = 500; beam.visible = false; scene.add(beam, beamLight);
+function fire() {
+  if (cool[weapon] > 0) return;
+  cool[weapon] = CD[weapon];
+  const t = aim(500), d = aimD, o = camera.position;
+  if (weapon === 1) {
+    tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    shoot(0, o.x + d.x * .9 + tv.x * .3, o.y + d.y * .9 - .22, o.z + d.z * .9 + tv.z * .3, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
+    boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); shake = Math.min(.06, shake + .02); recoil = 1;
+  } else if (t < 0) { cool[weapon] = 0; say('NO TARGET', 1); }
+  else if (weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
+  else if (weapon === 3) meteors(aimP.x, aimP.z);
+  else if (weapon === 5) nukeCall(aimP.x, aimP.z);
+}
+function airstrike(x, z, dx, dz) {   // a wingman crosses the target line and lays a stick of nine bombs along it
+  const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  say('AIRSTRIKE INBOUND', 2); tone('sawtooth', 90, 260, 2.2, .1);
+  const j = jetModel(); j.position.set(x - dx * 300, 62, z - dz * 300); j.rotation.y = Math.atan2(-dx, -dz); scene.add(j); flyby.push({ j, dx, dz, t: 0 });
+  later(1.7, () => boom(.6, 500, 2.4));
+  for (let k = 0; k < 9; k++) later(1.9 + k * .05, () => shoot(1, x + dx * (k * 4.2 - 20), 60, z + dz * (k * 4.2 - 20), dx * 8.06, -12, dz * 8.06, 2.3));
+}
+function meteors(x, z) {
+  say('METEOR SHOWER', 2);
+  for (let k = 0; k < 14; k++) later(.4 + k * .23 + Math.random() * .1, () => {
+    const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 12, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r;
+    const sx = tx - 70 + Math.random() * 20, sz = tz - 45 + Math.random() * 20, l = Math.hypot(tx - sx, 150, tz - sz);
+    shoot(2, sx, 150, sz, (tx - sx) / l * 80, -150 / l * 80, (tz - sz) / l * 80, 1.8 + Math.random() * 1.6);
+    tone('sine', 900, 200, 1.6, .03);
+  });
+}
+function nukeCall(x, z) {
+  say('NUCLEAR STRIKE INBOUND', 4);
+  for (let k = 0; k < 3; k++) later(k * .9, () => tone('square', 440, 660, .7, .06));
+  later(2.2, () => shoot(3, x, 190, z, 0, -40, 0, 1));
+}
+function updateWeapons(dt) {
+  for (let i = 0; i < 6; i++) if (cool[i] > 0) cool[i] -= dt;
+  recoil *= Math.exp(-9 * dt);
+  let on = false;
+  if (mode === 'foot' && firing && !cine) {
+    if (weapon === 1) fire();
+    else if (weapon === 4 && aim(500) >= 0) {   // the beam drills wherever it is pointed
+      on = true; beam.position.copy(aimP); beamLight.position.copy(aimP).y += 1.5;
+      if ((beamT += dt) > .045) {
+        beamT = 0; damageSphere(aimP.x, aimP.y - .4, aimP.z, 1.5, 380, 0, -1, 0, 1.6); titanHit(aimP.x, aimP.y, aimP.z, 1.9);
+        fx(aimP.x, aimP.y + .3, aimP.z, (Math.random() - .5) * 8, 3 + Math.random() * 6, (Math.random() - .5) * 8, 1.4, .5, 1, 0);
+        if (Math.random() < .3) fx(aimP.x, aimP.y + .5, aimP.z, 0, 3, 0, 2.5, 3, .15, 1.5);
+        shake = Math.min(.03, shake + .004);
+      }
+    }
+  }
+  beam.visible = on; beamLight.intensity = on ? 600 + Math.random() * 300 : 0;
+  if (AC) humG.setTargetAtTime(on ? .5 : 0, AC.currentTime, .05);
+  for (let i = flyby.length - 1; i >= 0; i--) { const f = flyby[i]; f.j.position.x += f.dx * 140 * dt; f.j.position.z += f.dz * 140 * dt; if ((f.t += dt) > 6) { scene.remove(f.j); flyby.splice(i, 1); } }
+}
+
+// ───────────────────────── the nuke: a vaporised core, then a shock front that tests every voxel it passes
+const NKR = 11, NKMAX = 62, NKB = Math.ceil((NKMAX - NKR) * 2), nkCell = new Int32Array(LS.cap + LG.cap), nkOff = new Int32Array(NKB + 1);
+const NKW = [0, .5, .9, 1.2, 9, 2, .4, 9];   // how readily each material goes as the front passes
+let nuke = null;
+const nkBall = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+const nkRing = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+nkBall.visible = nkRing.visible = false; scene.add(nkBall, nkRing);
+function nukeDetonate(x, y, z) {
+  if (nuke) { explode(x, y, z, 3); return; }
+  const cx = x * INV, cy = y * INV, cz = z * INV, R = NKR * INV, R2 = R * R;
+  const x0 = Math.max(1, Math.floor(cx - R)), x1 = Math.min(NX - 2, Math.ceil(cx + R)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(NY - 2, Math.ceil(cy + R)), z0 = Math.max(1, Math.floor(cz - R)), z1 = Math.min(NZ - 2, Math.ceil(cz + R));
+  for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0, i = (yy * NZ + zz) * NX + x0; xx <= x1; xx++, i++)
+    if (mat[i] && (xx + .5 - cx) ** 2 + (yy + .5 - cy) ** 2 + (zz + .5 - cz) ** 2 < R2) delVox(i);
+  // everything else is bucketed by distance from ground zero (a counting sort), so the front sweeps it in order
+  const bk = i => { const ex = (i % NX + .5) * VS - x, ez = (((i / NX) | 0) % NZ + .5) * VS - z, ey = (((i / NXZ) | 0) + .5) * VS - y, b = ((Math.sqrt(ex * ex + ey * ey + ez * ez) - NKR) * 2) | 0; return b < 0 ? 0 : b; };
+  nkOff.fill(0);
+  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) { const b = bk(L.cell[c]); if (b < NKB) nkOff[b + 1]++; }
+  for (let b = 0; b < NKB; b++) nkOff[b + 1] += nkOff[b];
+  const at = nkOff.slice(0, NKB);
+  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) { const i = L.cell[c], b = bk(i); if (b < NKB) nkCell[at[b]++] = i; }
+  nuke = { x, y, z, t: 0, rt: 0, b: 0, p: new THREE.Vector3(x, y, z) }; nuke.p.s = 45;
+  structDirty = true; blast = nuke.p; for (const c of chunks) if (!c.dead) kick(c);
+  titanHit(x, y, z, 26);
+  if (jet.on && jet.pos.distanceTo(nuke.p) < 38) jetCrash();
+  if (mode === 'foot') { const pd = Math.hypot(pl.x - x, pl.z - z) + 1; if (pd < 70) { const j = 500 / (pd + 12); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
+  for (let k = 0; k < 14 && fires.length < 40; k++) { const a = Math.random() * 6.28, r = 8 + Math.random() * 26; fires.push([x + Math.cos(a) * r, .5, z + Math.sin(a) * r, 14 + Math.random() * 16, 2.5]); }
+  nkBall.visible = nkRing.visible = true; nkRing.position.set(x, .35, z);
+  shake = .14; boom(1, 3000, .6); boom(1, 140, 8); later(.5, () => boom(1, 70, 9));
+  tv2.set(x, 22, z); shot(tv2.clone(), 150, 34, 6.5, .5);
+}
+function stepNuke(dt, rdt) {
+  const K = nuke; if (!K) return;
+  K.t += dt; K.rt += rdt;
+  const r = NKR + 42 * K.t, b1 = Math.min(NKB, ((r - NKR) * 2) | 0);
+  if (K.b < NKB) {
+    blast = K.p;
+    for (let b = K.b; b < b1; b++) {
+      const q = (1 - b / NKB) ** 2;
+      for (let j = nkOff[b], e = nkOff[b + 1]; j < e; j++) {
+        const i = nkCell[j], m = mat[i];
+        if (!m || hash3(i, 3, 1) >= NKW[m] * q) continue;
+        const px = (i % NX + .5) * VS - K.x, pz = (((i / NX) | 0) % NZ + .5) * VS - K.z, l = Math.hypot(px, pz) + .1, sp = 14 * q + 2;
+        shed(i, 4, px / l * sp, 2 + 5 * q, pz / l * sp, m === GLASS ? .2 : .05); delVox(i);
+      }
+    }
+    if (b1 > K.b) { K.b = b1; structDirty = true; }
+    for (let k = 0; k < 8; k++) { const a = Math.random() * 6.28; puff(K.x + Math.cos(a) * r, 1, K.z + Math.sin(a) * r, 1, 3, 7); }
+    nkRing.scale.setScalar(r); nkRing.material.opacity = .6 * (1 - K.b / NKB);
+  } else nkRing.visible = false;
+  // fireball, then the stem and the cap of the cloud
+  const top = K.y + 8 + Math.min(60, 13 * K.t);
+  nkBall.position.set(K.x, K.y + Math.min(30, 9 * K.t), K.z); nkBall.scale.setScalar(NKR + 7 * Math.sqrt(K.t)); nkBall.material.opacity = Math.max(0, 1 - K.t / 2.6); nkBall.visible = K.t < 2.6;
+  if (K.t < 6.5) for (let k = 0, n = Math.random() < dt * 260 ? 4 : 0; k < n; k++) {
+    const a = Math.random() * 6.28, hot = K.t < 1.3 ? .95 : .32;
+    fx(K.x + Math.cos(a) * 3 * Math.random(), K.y + Math.random() * (top - K.y), K.z + Math.sin(a) * 3 * Math.random(), Math.cos(a), 9 + Math.random() * 8, Math.sin(a), 7 + Math.random() * 5, 4 + Math.random() * 3, hot, 1.5);
+    const rr = 5 + 2.2 * K.t;
+    fx(K.x + Math.cos(a) * rr, top + (Math.random() - .5) * 6, K.z + Math.sin(a) * rr, Math.cos(a) * (5 + Math.random() * 4), 5 + Math.random() * 4, Math.sin(a) * (5 + Math.random() * 4), 10 + Math.random() * 7, 6 + Math.random() * 4, hot, .6);
+  }
+  flashEl.style.opacity = Math.max(0, 1 - K.rt / 2.4) ** 2;
+  hemi.intensity = 1.15 + 7 * Math.exp(-2.5 * K.t);
+  if (K.t < 3) shake = Math.max(shake, .1 * Math.exp(-K.t));
+  if (K.t > 10) { nuke = null; hemi.intensity = 1.15; flashEl.style.opacity = 0; }
+}
+
+// ───────────────────────── jet: it flies toward wherever you look, banking into the turn
+const JM = [0x8d959e, 0x2a2f36, 0x15324c].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .55, metalness: .35, flatShading: true }));
+function jetModel() {
+  const g = new THREE.Group();
+  const B = (w, h, d, x, y, z, m = 0, rz = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m === 3 ? hotMat : JM[m]); b.position.set(x, y, z); b.rotation.z = rz; g.add(b); };
+  B(1.3, 1.1, 7.6, 0, 0, 0); B(.8, .7, 2.4, 0, -.1, -4.9); B(.9, .55, 2.2, 0, .75, -1.9, 2);                  // fuselage, nose, canopy
+  B(9.4, .16, 2.6, 0, -.15, .7); B(4.4, .14, 1.5, 0, 0, 3.3);                                                   // wings, tailplane
+  B(.14, 1.7, 1.6, .75, .95, 3.1, 0, -.3); B(.14, 1.7, 1.6, -.75, .95, 3.1, 0, .3);                             // fins
+  B(.55, .7, 2.6, .92, -.25, -.9, 1); B(.55, .7, 2.6, -.92, -.25, -.9, 1); B(.8, .7, .3, 0, 0, 3.95, 3);       // intakes, exhaust
+  return g;
+}
+const jet = { g: jetModel(), on: false, pilot: false, pos: null, yaw: 0, pitch: 0, roll: 0, spd: 50, thr: 50, nukeT: 0, gunT: 0, side: 1 };
+jet.pos = jet.g.position; jet.g.rotation.order = 'YXZ'; jet.g.visible = false; scene.add(jet.g);
+const ccip = new THREE.Mesh(new THREE.RingGeometry(9, 10.5, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: .8, depthTest: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+ccip.visible = false; ccip.renderOrder = 3; scene.add(ccip);
+function leaveJet(x, y, z) {
+  mode = 'foot'; jet.pilot = false; ccip.visible = false; firing = false;
+  const near = x > -30 && x < NX * VS + 30 && z > -30 && z < NZ * VS + 30;
+  pl.x = clampv(x, 1, NX * VS - 1); pl.z = clampv(z, 1, NZ * VS - 1); pl.y = near ? Math.max(0, y) : 0; pl.vx = pl.vy = pl.vz = 0; pl.ground = false; pl.camY = pl.y + 1.6; drawBar();
+}
+function boardJet() {
+  if (cine) return;
+  if (mode === 'jet') { leaveJet(jet.pos.x, jet.pos.y, jet.pos.z); say('EJECTED', 1.5); return; }
+  mode = 'jet'; jet.on = jet.pilot = true; jet.g.visible = true; firing = false;
+  jet.pos.set(CX + Math.sin(pl.yaw) * 240, 60, CZ + Math.cos(pl.yaw) * 240); jet.yaw = pl.yaw; jet.pitch = jet.roll = 0; pl.pitch = -.08; jet.spd = jet.thr = 50;
+  say('JET SCRAMBLED', 2); drawBar();
+}
+function jetNuke() {
+  const J = jet, p = J.pos; if (!J.pilot) return;
+  if (J.nukeT > 0) { say('NUKE REARMING ' + Math.ceil(J.nukeT), 1); return; }
+  const c = Math.cos(J.pitch); J.nukeT = 20;
+  shoot(3, p.x, p.y - 1.8, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 1);
+  say('NUKE AWAY', 1.5); tone('square', 660, 330, .5, .07);
+}
+function jetCrash() {
+  const J = jet, p = J.pos; if (!J.on) return;
+  J.on = false; J.g.visible = false;
+  explode(p.x, Math.max(.5, p.y), p.z, 3); if (fires.length < 40) fires.push([p.x, Math.max(.5, p.y), p.z, 12, 3]);
+  if (J.pilot) { leaveJet(p.x, p.y, p.z); say('JET DOWN', 2); }
+}
+function updateJet(dt) {
+  const J = jet; if (!J.on) return;
+  J.nukeT -= dt; J.gunT -= dt;
+  if (J.pilot) {
+    pl.yaw += ((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0)) * 1.4 * dt;
+    pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.2, 1.2);
+    J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0)) * 30 * dt, 26, 85);
+    if (Math.hypot(J.pos.x - CX, J.pos.z - CZ) > 440) pl.yaw += clampv(wrapA(Math.atan2(J.pos.x - CX, J.pos.z - CZ) - pl.yaw), -1, 1) * 1.8 * dt;   // turned back at the edge of the map
+    if (J.pos.y > 240) pl.pitch = Math.min(pl.pitch, -.15);
+    const dy = wrapA(pl.yaw - J.yaw), dp = pl.pitch - J.pitch;
+    J.yaw += clampv(dy * 3.2, -1.5, 1.5) * dt; J.pitch += clampv(dp * 3.2, -1.2, 1.2) * dt;
+    J.roll += (clampv(dy * 2.4, -1.3, 1.3) - J.roll) * (1 - Math.exp(-5 * dt));
+  } else { J.pitch -= .12 * dt; J.roll += .5 * dt; }   // nobody on board: it noses over
+  J.spd += (J.thr - J.spd) * (1 - Math.exp(-1.2 * dt));
+  const c = Math.cos(J.pitch), fX = -Math.sin(J.yaw) * c, fY = Math.sin(J.pitch), fZ = -Math.cos(J.yaw) * c, p = J.pos;
+  p.x += fX * J.spd * dt; p.y += fY * J.spd * dt; p.z += fZ * J.spd * dt;
+  J.g.rotation.set(J.pitch, J.yaw, J.roll);
+  fx(p.x - fX * 4.4, p.y - fY * 4.4, p.z - fZ * 4.4, -fX * 8, -fY * 8, -fZ * 8, 1.1, .35, .95, 0);
+  if (!cine && (p.y < 1.3 || solidW(p.x, p.y, p.z) || skyHit(p.x, p.y, p.z) || titanTouch(p.x, p.y, p.z))) { jetCrash(); return; }
+  if (!J.pilot) { if (Math.hypot(p.x - CX, p.z - CZ) > 800) { J.on = false; J.g.visible = false; } return; }
+  if (firing && J.gunT <= 0 && !cine) {   // missiles leave alternate wings and home on the point under the crosshair
+    J.gunT = .2; J.side = -J.side; aim(1200);
+    tv.set(J.side * 2.9, -.5, 0).applyEuler(J.g.rotation);
+    shoot(0, p.x + tv.x, p.y + tv.y, p.z + tv.z, fX * (J.spd + 100), fY * (J.spd + 100), fZ * (J.spd + 100), 2.1, aimP.clone());
+    boom(.35, 1500, .35);
+  }
+  const vy = fY * J.spd, tf = (vy + Math.sqrt(vy * vy + 2 * G * p.y)) / G;   // where a bomb released now would land
+  const rg = J.spd * (1 - Math.exp(-1.1 * tf)) / 1.1; ccip.position.set(p.x + fX * rg, .4, p.z + fZ * rg); ccip.visible = true; ccip.material.opacity = J.nukeT <= 0 ? .85 : .2;
+  shake *= Math.exp(-9 * dt);
+  if (!cine) {
+    const c2 = Math.cos(pl.pitch), lx = -Math.sin(pl.yaw) * c2, ly = Math.sin(pl.pitch), lz = -Math.cos(pl.yaw) * c2;
+    camera.position.set(p.x - lx * 17, Math.max(1, p.y - ly * 17 + 3.6), p.z - lz * 17);
+    camera.rotation.set(pl.pitch + (Math.random() - .5) * shake, pl.yaw + (Math.random() - .5) * shake, J.roll * .22);
+  }
+}
+
+// ───────────────────────── titan: a 23 m golem of 0.8 m blocks that chooses its own targets
+// Brain: every 0.6 s it scores the skyline (height^1.2 over distance) and walks to the best target, flattening whatever
+// is in the way; a tall target it wades straight through, swinging overhead as it goes. Enough damage in a short
+// time and it turns on whoever did it: a ground slam for a player on foot, an eye beam that leads a jet.
+const MV = .8, TS = MV / VS, T_RISE = 0, T_SEEK = 1, T_SMASH = 2, T_ROAR = 3, T_DEAD = 4, T_NAME = ['RISING', 'HUNTING', 'SMASHING', 'ROARING', 'DYING'];
+const titan = { root: new THREE.Group(), parts: [], on: false, hp: 0, hp0: 1, state: 0, t: 0, yaw: 0, tx: 0, tz: 0, th: 0, th0: 0, ph: 0, pc: 1, amp: 0, anger: 0, think: 0, armT: 0, arm: 0, hit: false,
+  doze: 0, hunt: 0, beamT: -1, beamCd: 0, bz: 0, won: false, aim: new THREE.Vector3(), done: [] };
+const tt = new THREE.Vector3(), tt2 = new THREE.Vector3(), tt3 = new THREE.Vector3(), tc = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+const tBeam = new THREE.Group(); tBeam.add(rayMesh(.35, 0xffffff, 1), rayMesh(1, 0xff5a20, .5)); tBeam.visible = false; scene.add(tBeam);
+titan.root.visible = false; scene.add(titan.root);
+function titanPart(parent, w, h, d, px, py, pz, hang) {
+  const n = w * h * d, m = new THREE.InstancedMesh(boxGeo, solidMat, n), L = new Float32Array(n * 3), A = m.instanceMatrix.array, C = new Float32Array(n * 3);
+  let k = 0;
+  for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++, k++) {
+    const lx = (x - (w - 1) / 2) * MV, ly = (hang ? -1 : 1) * (y + .5) * MV, lz = (z - (d - 1) / 2) * MV, a = k * 16;
+    L[k * 3] = lx; L[k * 3 + 1] = ly; L[k * 3 + 2] = lz;
+    A[a] = A[a + 5] = A[a + 10] = TS; A[a + 15] = 1; A[a + 12] = lx; A[a + 13] = ly; A[a + 14] = lz;
+    const skin = x === 0 || x === w - 1 || y === 0 || y === h - 1 || z === 0 || z === d - 1, v = .75 + .5 * hash3(x, y + 9, z + w);
+    if (!skin) tc.setRGB(1.5 * v, .3 * v, .04); else if (hash3(x + w * 7, y + h * 3, z + d) < .07) tc.setRGB(2.4, .7, .1); else tc.setRGB(.2 * v, .19 * v, .22 * v);
+    C[k * 3] = tc.r; C[k * 3 + 1] = tc.g; C[k * 3 + 2] = tc.b;   // basalt skin with molten seams over a glowing core
+  }
+  m.instanceColor = new THREE.InstancedBufferAttribute(C, 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+  const g = new THREE.Group(); g.position.set(px, py, pz); g.add(m); parent.add(g);
+  const P = { g, m, L, n, n0: n, hx: w * MV / 2, hy: h * MV / 2, hz: d * MV / 2, cy: (hang ? -1 : 1) * h * MV / 2, inv: new THREE.Matrix4() };
+  titan.parts.push(P); return P;
+}
+function titanBuild() {
+  const T = titan, hip = 12 * MV; for (const P of T.parts) P.m.dispose(); T.root.clear(); T.parts.length = 0;
+  T.legL = titanPart(T.root, 4, 12, 4, -3 * MV, hip, 0, true); T.legR = titanPart(T.root, 4, 12, 4, 3 * MV, hip, 0, true);
+  T.torso = titanPart(T.root, 12, 12, 6, 0, hip, 0, false);
+  T.head = titanPart(T.torso.g, 5, 5, 5, 0, 12 * MV, -.4, false);
+  T.armL = titanPart(T.torso.g, 3, 13, 3, -7.5 * MV, 11 * MV, 0, true); T.armR = titanPart(T.torso.g, 3, 13, 3, 7.5 * MV, 11 * MV, 0, true);
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(chargeGeo, hotMat); e.scale.setScalar(5); e.position.set(s * MV, 3 * MV, -2.6 * MV); T.head.g.add(e); }
+  T.hp = 0; for (const P of T.parts) T.hp += P.n; T.hp0 = T.hp;
+}
+function roar(v = 1) { tone('sawtooth', 95, 38, 1.9, .28 * v); tone('square', 61, 30, 2.2, .12 * v); boom(.7 * v, 300, 1.8); }
+function titanSpawn() {
+  const T = titan;
+  if (T.on) { titanDie(); return; }
+  titanBuild();
+  let bx = 9, bz = 9, bd = -1;   // it comes up at the corner farthest from the player
+  for (const x of [9, NX * VS - 9]) for (const z of [9, NZ * VS - 9]) { const d = Math.hypot(x - pl.x, z - pl.z); if (d > bd) { bd = d; bx = x; bz = z; } }
+  T.root.position.set(bx, -24, bz); T.yaw = Math.atan2(bx - CX, bz - CZ); T.on = true; T.state = T_RISE; T.t = T.anger = T.ph = T.amp = T.armT = T.hunt = T.beamCd = 0; T.beamT = -1; T.think = 0; T.won = false; T.done.length = 0; T.root.visible = true;
+  say('THE TITAN WAKES', 3); roar();
+  shot(tt.set(bx, 12, bz).clone(), 46, 6, 3.6, .7);
+}
+function titanShed(P, k, spd) {   // one block leaves the body as debris
+  const L = P.L, A = P.m.instanceMatrix.array, C = P.m.instanceColor.array, last = P.n - 1, o = k * 3, l = last * 3;
+  tt2.set(L[o], L[o + 1], L[o + 2]).applyMatrix4(P.m.matrixWorld);
+  if (Math.random() < .7) emit(tt2.x, Math.max(.3, tt2.y), tt2.z, (Math.random() - .5) * spd, Math.random() * spd, (Math.random() - .5) * spd, C[o], C[o + 1], C[o + 2], 1.6 + Math.random() * 1.8, Math.random() < .5);
+  if (k !== last) {
+    L[o] = L[l]; L[o + 1] = L[l + 1]; L[o + 2] = L[l + 2]; C[o] = C[l]; C[o + 1] = C[l + 1]; C[o + 2] = C[l + 2];
+    A[k * 16 + 12] = A[last * 16 + 12]; A[k * 16 + 13] = A[last * 16 + 13]; A[k * 16 + 14] = A[last * 16 + 14];
+  }
+  P.n = last;
+}
+function titanHit(x, y, z, R) {   // blast damage: blocks inside the radius come off; lose a leg, the head, the torso or most of the body and it dies
+  const T = titan; if (!T.on || T.state === T_DEAD) return 0;
+  let hit = 0; const R2 = R * R, seed = ++hitSeed;
+  for (const P of T.parts) {
+    if (!P.n) continue;
+    tt.set(x, y, z).applyMatrix4(P.inv);
+    if (Math.abs(tt.x) > P.hx + R || Math.abs(tt.y - P.cy) > P.hy + R || Math.abs(tt.z) > P.hz + R) continue;
+    const L = P.L, n0 = P.n;
+    for (let k = P.n - 1; k >= 0; k--) {
+      const dx = L[k * 3] - tt.x, dy = L[k * 3 + 1] - tt.y, dz = L[k * 3 + 2] - tt.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < R2 && hash3(k, seed, 7) < 1.25 - d2 / R2) titanShed(P, k, 6);
+    }
+    if (P.n < P.n0 * .3) while (P.n) titanShed(P, P.n - 1, 4);   // what is left of the limb falls away
+    if (P.n !== n0) { hit += n0 - P.n; P.m.count = P.n; P.m.instanceMatrix.needsUpdate = P.m.instanceColor.needsUpdate = true; }
+  }
+  if (hit) { T.hp -= hit; T.anger += hit; if (!T.torso.n || !T.head.n || !T.legL.n || !T.legR.n || T.hp < T.hp0 * .42) titanDie(); }
+  return hit;
+}
+function titanTouch(x, y, z) {
+  const T = titan; if (!T.on || T.state === T_DEAD) return false;
+  for (const P of T.parts) { if (!P.n) continue; tt.set(x, y, z).applyMatrix4(P.inv); if (Math.abs(tt.x) < P.hx + .4 && Math.abs(tt.y - P.cy) < P.hy + .4 && Math.abs(tt.z) < P.hz + .4) return true; }
+  return false;
+}
+function titanDie() {
+  const T = titan; if (!T.on || T.state === T_DEAD) return;
+  T.state = T_DEAD; T.t = 0; T.beamT = -1; tBeam.visible = false; say('TITAN DESTROYED', 3); roar(.7);
+  shot(tt.copy(T.root.position).setY(12).clone(), 44, 8, 4, .45);
+}
+function colTop(x, z) {   // height in voxels of the highest structure in a column
+  for (let y = NY - 2, i = (y * NZ + z) * NX + x; y > 0; y--, i -= NXZ) if (mat[i] && mat[i] !== RUB) return y;
+  return 0;
+}
+function titanThink() {
+  const T = titan, p = T.root.position;
+  if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; tone('sawtooth', 200, 900, .9, .1); } }
+  if (T.hunt > 0) { const q = mode === 'jet' ? jet.pos : pl; T.tx = clampv(q.x, 6, NX * VS - 6); T.tz = clampv(q.z, 6, NZ * VS - 6); T.th = 0; if (T.state === T_SMASH && (T.th0 || Math.hypot(T.tx - p.x, T.tz - p.z) > 11)) T.state = T_SEEK; return; }
+  for (let i = T.done.length - 1; i >= 0; i--) if ((T.done[i][2] -= .6) <= 0) T.done.splice(i, 1);
+  if (T.state !== T_SEEK) return;
+  let best = 0, bx = -1, bz = 0, bh = 0;
+  for (let gz = 12; gz < NZ; gz += 16) for (let gx = 12; gx < NX; gx += 16) {
+    const h = colTop(gx, gz); if (h < 18) continue;
+    let s = Math.pow(h, 1.2) / (1 + Math.hypot(gx * VS - p.x, gz * VS - p.z) / 25);
+    for (const d of T.done) if (Math.abs(d[0] - gx * VS) + Math.abs(d[1] - gz * VS) < 9) s *= .1;   // been there
+    if (s > best) { best = s; bx = gx; bz = gz; bh = h; }
+  }
+  if (bx < 0) { T.tx = CX; T.tz = CZ; T.th = 0; if (!T.won) { T.won = true; T.state = T_ROAR; T.t = 0; roar(); say('NOTHING LEFT STANDING', 3); } return; }
+  T.tx = bx * VS; T.tz = bz * VS; T.th = bh;
+}
+function titanBlow(x, y, z, R, P, fX, fY, fZ) {   // a fist or a foot lands
+  damageSphere(x, y, z, R, P, fX, fY, fZ, 3); puff(x, y, z, 18, R * 1.4, R * 1.2);
+  const d = Math.hypot(x - camera.position.x, z - camera.position.z);
+  shake = Math.min(.1, shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9);
+  if (mode === 'foot') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < R + 3 && pl.y < y + 4) { pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
+}
+function updateTitan(dt) {
+  const T = titan; if (!T.on) return;
+  const p = T.root.position; T.t += dt; shadowDirty = true;
+  if (T.state === T_RISE) {
+    p.y = Math.min(0, -24 + T.t * 7.5); shake = Math.max(shake, .05 / (1 + Math.hypot(p.x - camera.position.x, p.z - camera.position.z) * .03));
+    if (Math.random() < dt * 30) puff(p.x + (Math.random() - .5) * 9, .5, p.z + (Math.random() - .5) * 6, 3, 3, 5);
+    if (p.y >= 0) { T.state = T_SEEK; T.think = 0; }
+  } else if (T.state === T_DEAD) {
+    T.torso.g.rotation.x = Math.min(.5, T.t * .35); p.y = -T.t * 1.2;
+    if (Math.random() < dt * 9) { T.torso.g.getWorldPosition(tt3); burst(tt3.x + (Math.random() - .5) * 8, tt3.y + Math.random() * 10, tt3.z + (Math.random() - .5) * 5, 1.6); boom(.5, 500, .4); }
+    if (T.t > 1.7) {
+      T.torso.g.getWorldPosition(tt3);
+      for (const P of T.parts) { while (P.n) titanShed(P, P.n - 1, 11); P.m.count = 0; }
+      burst(tt3.x, tt3.y + 5, tt3.z, 4); puff(tt3.x, tt3.y, tt3.z, 40, 9, 7); boom(1, 200, 3); shake = .12; fires.push([tt3.x, 1, tt3.z, 14, 3]);
+      T.on = false; T.root.visible = false;
+    }
+  } else {
+    T.anger = Math.max(0, T.anger - 6 * dt); T.hunt -= dt; T.beamCd -= dt;
+    if ((T.think -= dt) <= 0) { T.think = .6; titanThink(); }
+    const dx = T.tx - p.x, dz = T.tz - p.z, dist = Math.hypot(dx, dz), err = wrapA(Math.atan2(-dx, -dz) - T.yaw), fX = -Math.sin(T.yaw), fZ = -Math.cos(T.yaw);
+    const reach = T.hunt > 0 ? 8.5 : T.th > 60 ? 10 : 1.5;   // low buildings are simply walked through
+    let walk = 0;
+    if (T.state === T_ROAR) { if (T.t > 1.9) { T.state = T_SEEK; T.think = 0; } }
+    else {
+      if (dist > .5) T.yaw += clampv(err * 3, -1, 1) * dt;
+      if (T.state === T_SEEK) {
+        if (dist > reach) { if (Math.abs(err) < .7) walk = T.hunt > 0 ? 6.5 : 4.4; }
+        else if (T.hunt > 0) { if (mode === 'foot') { T.state = T_SMASH; T.t = 0; T.th0 = 0; T.armT = 0; T.hit = false; } }
+        else if (T.th > 60) { T.state = T_SMASH; T.t = 0; T.th0 = T.th; T.armT = 0; T.hit = false; }
+        else { T.done.push([T.tx, T.tz, 45]); T.think = 0; }
+      } else if (T.th0) {   // wading on through the target while the arms come down
+        if (dist > 2 && T.t < 18) { if (Math.abs(err) < .7) walk = 1.4; }
+        else { T.done.push([T.tx, T.tz, 45]); T.state = T_ROAR; T.t = 0; roar(); }
+      }
+    }
+    p.x = clampv(p.x + fX * walk * dt, 5, NX * VS - 5); p.z = clampv(p.z + fZ * walk * dt, 5, NZ * VS - 5);
+    T.amp += ((walk ? .5 : 0) - T.amp) * (1 - Math.exp(-6 * dt)); T.ph += walk * dt * .34;
+    const sw = T.amp * Math.sin(T.ph), cw = Math.cos(T.ph), up = T.state === T_ROAR ? Math.sin(Math.min(1, T.t / 1.9) * Math.PI) : 0;
+    T.legL.g.rotation.x = sw; T.legR.g.rotation.x = -sw; p.y = -12 * MV * (1 - Math.cos(sw));
+    T.root.rotation.y = T.yaw; T.head.g.rotation.x = up * .5; T.torso.g.rotation.x = up * .12;
+    T.armL.g.rotation.set(-sw * .6, 0, -up * 1.3); T.armR.g.rotation.set(sw * .6, 0, up * 1.3);
+    if (walk && cw * T.pc < 0) { const P = cw < 0 ? T.legL : T.legR; tt3.set(0, -12 * MV, 0).applyMatrix4(P.g.matrixWorld); titanBlow(tt3.x, 1.2, tt3.z, 2.8, 900, fX, -.4, fZ); }   // footfall
+    T.pc = cw;
+    if (T.state === T_SMASH) {   // overhead wind-up, then the fist comes down forward; arms alternate
+      const u = (T.armT += dt) / 1.5; let A = T.arm ? T.armR : T.armL; if (!A.n) A = T.arm ? T.armL : T.armR;
+      if (A.n) A.g.rotation.x = u < .55 ? 2.9 * ease(u / .55) : u < .7 ? lerp(2.9, 1, ((u - .55) / .15) ** 2) : lerp(1, 0, ease(Math.min(1, (u - .7) / .3)));
+      T.torso.g.rotation.x = u < .55 ? .15 * ease(u / .55) : u < .7 ? lerp(.15, -.4, (u - .55) / .15) : lerp(-.4, 0, ease(Math.min(1, (u - .7) / .3)));
+      if (!T.hit && u >= .7) {
+        T.hit = true;
+        if (A.n) { tt3.set(0, -13 * MV, 0).applyMatrix4(A.g.matrixWorld); const hx = tt3.x, hy = tt3.y, hz = tt3.z; titanBlow(hx, hy, hz, 4.6, 1600, fX, -.7, fZ); damageSphere(hx + fX * 2, Math.max(1.5, hy * .45), hz + fZ * 2, 3.6, 1300, fX, -.3, fZ, 3); }
+        else titanBlow(p.x + fX * 4, 1.5, p.z + fZ * 4, 4, 1500, fX, 0, fZ);
+      }
+      if (u >= 1) { T.armT = 0; T.arm ^= 1; T.hit = false; if (!T.th0 && (T.hunt <= 0 || dist > 11)) T.state = T_SEEK; }
+    }
+    if ((T.doze -= dt) <= 0 && (walk || T.state === T_SMASH)) {   // whatever the legs and chest pass through is wrecked
+      T.doze = .12;
+      for (const P of [T.legL, T.legR]) { tt3.set(0, -6 * MV, 0).applyMatrix4(P.g.matrixWorld); const lx = tt3.x, ly = tt3.y, lz = tt3.z; damageSphere(lx, ly, lz, 2.6, 700, fX, 0, fZ, 2); damageSphere(lx, 1.8, lz, 2.4, 700, fX, 0, fZ, 2); }
+      damageSphere(p.x + fX * 2, 12 * MV + 5, p.z + fZ * 2, 4.6, 700, fX, 0, fZ, 2); damageSphere(p.x + fX * 2, 12 * MV + 11, p.z + fZ * 2, 3.4, 700, fX, 0, fZ, 2);
+    }
+    if (T.beamT >= 0) {   // eye beam: 0.9 s of charge locked on the target, then 1.3 s of fire that lags behind it
+      T.beamT += dt; const q = mode === 'jet' ? jet.pos : camera.position;
+      T.head.g.getWorldPosition(tt3); const ox = tt3.x, oy = tt3.y + 2.2, oz = tt3.z;
+      if (T.beamT < .9) T.aim.copy(q);
+      else {
+        T.aim.lerp(q, 1 - Math.exp(-2.4 * dt));
+        tt3.copy(T.aim).sub(tBeam.position.set(ox, oy, oz)); const far = tt3.length(); tt3.multiplyScalar(1 / far);
+        const bx = tt3.x, by = tt3.y, bz = tt3.z, t = rayLong(ox, oy, oz, bx, by, bz, 700), len = t < 0 ? 700 : t;
+        tBeam.quaternion.setFromUnitVectors(UP, tt3); tBeam.scale.set(1, len, 1); tBeam.visible = true;
+        if (t >= 0 && (T.bz -= dt) <= 0) { T.bz = .05; damageSphere(ox + bx * len, oy + by * len, oz + bz * len, 1.7, 500, bx, by, bz, 2); fx(ox + bx * len, oy + by * len, oz + bz * len, 0, 4, 0, 2, .6, 1, 0); }
+        const wx = q.x - ox, wy = q.y - oy, wz = q.z - oz, s = wx * bx + wy * by + wz * bz;
+        if (s > 0 && s < len && Math.hypot(wx - bx * s, wy - by * s, wz - bz * s) < (mode === 'jet' ? 5 : 2)) {
+          if (mode === 'jet') { say('SHOT DOWN', 2); jetCrash(); } else { pl.vx += bx * 14; pl.vz += bz * 14; pl.vy = 9; pl.ground = false; }
+          T.beamT = 9;
+        }
+      }
+      if (T.beamT > 2.2) { T.beamT = -1; tBeam.visible = false; }
+    }
+  }
+  T.root.updateMatrixWorld(true);
+  for (const P of T.parts) P.inv.copy(P.m.matrixWorld).invert();
+}
+
+// ───────────────────────── AI demolition engineer
+// Reads the structure under the crosshair, splits the bearing section of its ground storey into piers, and searches
+// wedge cuts (sixteen fall lines, every depth) against the same eccentric-load model the solver uses. Floors can only
+// cantilever about three piers' width, so mass that a cut leaves out of reach of any pier is taken to drop off rather
+// than load what remains. Each candidate is scored on charges spent, on how much standing structure lies where the
+// building would land, and on falling away from the player; the winner is planted fall side first and fired in
+// sequence. A building wider than it is tall will not topple, so every pier is cut from the middle outward instead: an
+// implosion. Once the debris has settled it checks the result, and if the building still stands it plans another cut.
+const eng = { plan: null, msg: '' };
+const engArrow = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -.12, .74, 0, -.12, .74, 0, .12, 0, 0, -.12, .74, 0, .12, 0, 0, .12, .74, 0, -.32, 1, 0, 0, .74, 0, .32], 3)),
+  new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: .6, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+engArrow.visible = false; scene.add(engArrow);
+function engineer(seed, tries = 0) {
+  if (eng.plan || cine || mode !== 'foot') return;
+  let i0 = seed;
+  if (seed === undefined) {
+    if (aim(150) < 0) { say('AIM AT A BUILDING', 1.4); return; }
+    const hx = Math.floor((aimP.x + aimD.x * HALF) * INV), hy = Math.floor((aimP.y + aimD.y * HALF) * INV), hz = Math.floor((aimP.z + aimD.z * HALF) * INV);
+    i0 = hx > 0 && hx < NX - 1 && hz > 0 && hz < NZ - 1 && hy >= 0 && hy < NY - 1 ? idx(hx, hy, hz) : -1;
+  }
+  if (i0 < 0 || !mat[i0] || mat[i0] === RUB || sup[i0] <= 0) { say('AIM AT A BUILDING', 1.4); return; }
+  const comp = [i0]; seen[i0] = 1;
+  for (let h = 0; h < comp.length; h++) for (let k = 0; k < 6; k++) {
+    const n = comp[h] + NB[k]; if (n < 0 || n >= N || seen[n]) continue;
+    const mn = mat[n]; if (mn && mn !== RUB && sup[n] > 0) { seen[n] = 1; comp.push(n); }
+  }
+  let y0 = NY, y1 = 0; for (const v of comp) { seen[v] = 0; const y = (v / NXZ) | 0; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const yc = y0 + 7, hgt = (y1 - y0) * VS;
+  const LW = Math.ceil(NX / 7), cM = new Float64Array(LW * LW), cX = new Float64Array(LW * LW), cZ = new Float64Array(LW * LW), cover = new Int16Array(LW * LW);
+  let M0 = 0, nb = 0;   // the mass above the cut, binned on the pier lattice; the bearing voxels at the cut
+  for (const v of comp) {
+    const y = (v / NXZ) | 0, x = v % NX, z = ((v / NX) | 0) % NZ;
+    if (y > yc) { const m = DENS[mat[v]], c = ((x / 7) | 0) + ((z / 7) | 0) * LW; M0 += m; cM[c] += m; cX[c] += m * (x + .5); cZ[c] += m * (z + .5); }
+    else if (y === yc && BEAR[mat[v]] && mat[v - NXZ] && sup[v - NXZ] >= sup[v]) bearV[nb++] = v;
+  }
+  if (nb < 6 || M0 < 300) { say('NOTHING THERE TO BRING DOWN', 1.6); return; }
+  const piers = new Map();
+  let ext = 0, gx = 0, gz = 0;
+  for (let j = 0; j < nb; j++) {
+    const v = bearV[j], x = v % NX, z = ((v / NX) | 0) % NZ, c = ((x / 7) | 0) + ((z / 7) | 0) * LW;
+    let P = piers.get(c); if (!P) piers.set(c, P = { x: 0, z: 0, n: 0, c, v: [] });
+    P.x += x + .5; P.z += z + .5; P.n++; P.v.push(v); gx += x + .5; gz += z + .5;
+  }
+  gx /= nb; gz /= nb;
+  const PL = [...piers.values()]; for (const P of PL) { P.x /= P.n; P.z /= P.n; ext = Math.max(ext, Math.hypot(P.x - gx, P.z - gz)); }
+  const al = Math.hypot(aimD.x, aimD.z) || 1, ax = aimD.x / al, az = aimD.z / al;
+  let evals = 0, best = null;
+  for (let j = 0; j < 16 && hgt > 1.6 * ext * VS; j++) {   // a wedge only works on something taller than it is wide
+    const a = j * Math.PI / 8, dx = Math.cos(a), dz = Math.sin(a);
+    let col = 0;   // metres of other structure along the fall line
+    for (let r = ext + 8; r < ext + hgt * INV; r += 10) { const qx = Math.round(gx + dx * r), qz = Math.round(gz + dz * r); if (qx > 0 && qx < NX - 1 && qz > 0 && qz < NZ - 1) col += colTop(qx, qz) * VS; }
+    PL.sort((p, q) => (q.x - p.x) * dx + (q.z - p.z) * dz);   // fall side first
+    cover.fill(0);
+    for (const P of PL) for (let b = -3; b <= 3; b++) for (let c = Math.abs(b) - 3; c <= 3 - Math.abs(b); c++) { const i = P.c + c + b * LW; if (i >= 0 && i < LW * LW) cover[i]++; }
+    let M = 0, SX = 0, SZ = 0, k = 1, r = 0, fail = false;
+    for (let i = 0; i < LW * LW; i++) if (cover[i] && cM[i]) { M += cM[i]; SX += cX[i]; SZ += cZ[i]; }
+    for (; k < PL.length && k <= 80; k++) {
+      for (let b = -3, pc = PL[k - 1].c; b <= 3; b++) for (let c = Math.abs(b) - 3; c <= 3 - Math.abs(b); c++) { const i = pc + c + b * LW; if (i >= 0 && i < LW * LW && --cover[i] === 0 && cM[i]) { M -= cM[i]; SX -= cX[i]; SZ -= cZ[i]; } }
+      if (M < M0 * .3) break;                                             // it would only come off in pieces
+      const cx = SX / M, cz = SZ / M;
+      let n = 0, pmax = -1e9;
+      for (let q = k; q < PL.length; q++) for (const v of PL[q].v) { bearV[nb + n++] = v; const pr = (v % NX + .5 - cx) * dx + (((v / NX) | 0) % NZ + .5 - cz) * dz; if (pr > pmax) pmax = pr; }
+      evals++;
+      if (pmax < -TIP_TOL) { fail = true; r = 9; break; }                 // the centre of gravity is past the last support: it overturns
+      r = sectionStress(nb, nb + n, M, cx, cz); if (r > 1.3) { fail = true; break; }   // what is left is overloaded and crushes toward the cut
+    }
+    if (!fail) continue;
+    const score = col / 6 - k + 2.5 * (dx * ax + dz * az);
+    if (!best || score > best.score) best = { score, k, dx, dz, col, r, q: PL.slice(0, k) };
+  }
+  let how;
+  if (best) how = `fall line ${['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'][Math.round(Math.atan2(best.dz, best.dx) / (Math.PI / 4)) & 7]}${best.col > 12 ? ' onto its neighbour' : ''}, predicted ${best.r > 8 ? 'overturn' : 'load ' + Math.round(best.r * 100) + '%'}`;
+  else if (PL.length <= 88) { PL.sort((p, q) => Math.hypot(p.x - gx, p.z - gz) - Math.hypot(q.x - gx, q.z - gz)); best = { k: PL.length, dx: 0, dz: 0, q: PL }; how = 'too squat to topple: implosion, centre first'; }
+  else { say('TOO BIG FOR 88 CHARGES', 2); eng.msg = `AI ENGINEER · ${evals} cut plans tested · none brings it down`; return; }
+  const { dx, dz } = best;
+  eng.plan = { q: best.q.map(P => [P.x * VS, (yc + .5) * VS, P.z * VS]), i: 0, t: 0, n: 9, stage: 0, dx, dz, x: gx * VS, z: gz * VS, hgt, gx: Math.round(gx), gz: Math.round(gz), top: y1, tries };
+  eng.msg = `AI ENGINEER · ${comp.length} voxels, ${hgt.toFixed(0)} m, ${Math.round(M0 * .008)} t · ${PL.length} piers · ${evals} cut plans tested\nplan: ${best.k} charges, ${how}`;
+  if (dx || dz) { engArrow.position.set((gx + dx * ext) * VS, .15, (gz + dz * ext) * VS); engArrow.rotation.y = -Math.atan2(dz, dx); engArrow.scale.set(hgt, 1, hgt * .5); engArrow.visible = true; }
+  say('AI ENGINEER: PLAN READY', 2);
+}
+function stepEngineer(dt) {
+  const P = eng.plan; if (!P) return;
+  P.t += dt;
+  if (P.stage === 0) {
+    while (P.i < P.q.length && P.t > P.i * .08) { const c = P.q[P.i++]; plantChargeAt(c[0], c[1], c[2]); }
+    if (P.i >= P.q.length && P.t > P.i * .08 + .4) { P.stage = 1; P.t = 0; }
+  } else if (P.stage === 1) {
+    const n = 3 - Math.floor(P.t);
+    if (n !== P.n && n > 0) { P.n = n; say(String(n), .8); tone('square', 880, 880, .12, .08); }
+    if (P.t >= 3) {
+      P.stage = 2; P.t = 0; detonate(); say('FIRE IN THE HOLE', 1.6);
+      shot(new THREE.Vector3(P.x, P.hgt * .45, P.z), clampv(P.hgt * 1.5, 26, 80), P.hgt * .2 + 4, 6.5, .4, P.dx || P.dz ? Math.atan2(P.dx, -P.dz) : undefined);   // side-on to the fall
+    }
+  } else if (!P.chk && (P.t > 16 || (P.t > 6 && chunks.length < 3))) {   // did it work? once things have settled, look for what still stands there
+    P.chk = true; let top = 0, seed = -1;
+    for (let b = -14; b <= 14; b += 7) for (let a = -14; a <= 14; a += 7) { const x = clampv(P.gx + a, 1, NX - 2), z = clampv(P.gz + b, 1, NZ - 2), h = colTop(x, z); if (h > top && sup[idx(x, h, z)] > 0) { top = h; seed = idx(x, h, z); } }
+    if (top > P.top * .55 && P.tries < 2 && !cine) { eng.plan = null; engArrow.visible = false; say('STILL STANDING: SECOND CUT', 2); engineer(seed, P.tries + 1); }
+  } else if (P.chk && P.t > 11) { eng.plan = null; eng.msg = ''; engArrow.visible = false; }
+}
+
+// ───────────────────────── director: picks a clear vantage, slows time and follows the action
+let timeScale = 1, cine = null, autoCine = true, cineCool = 0;
+function shot(sub, dist, up, dur, slow, pref) {   // sub: a Vector3 that is followed live (a falling body's position)
+  if (!autoCine || cine || cineCool > 0 || replay) return;
+  const a0 = pref === undefined ? Math.atan2(camera.position.z - sub.z, camera.position.x - sub.x) : pref, sy = Math.max(2, sub.y);
+  let best = -1, bx = 0, bz = 0;
+  for (let k = 0; k < 10; k++) {   // ten azimuths, starting from the preferred one; keep the one with the longest clear sight line
+    const a = a0 + (k & 1 ? -1 : 1) * ((k + 1) >> 1) * .628, cx = Math.cos(a), cz = Math.sin(a), l = Math.hypot(dist, up);
+    const t = rayLong(sub.x, sy + 1, sub.z, cx * dist / l, up / l, cz * dist / l, l), free = t < 0 ? l : t;
+    if (skyHit(sub.x + cx * dist, sy + up, sub.z + cz * dist)) continue;
+    const s = free - k * .02 * l; if (s > best) { best = s; bx = cx * Math.min(dist, free * dist / l - 1); bz = cz * Math.min(dist, free * dist / l - 1); }
+  }
+  if (best < 6) return;
+  cine = { sub, pos: new THREE.Vector3(sub.x + bx, sy + up, sub.z + bz), look: sub.clone(), t: 0, dur, slow };
+  lboxEl.style.borderWidth = '9vh 0'; crossEl.style.display = 'none';
+}
+function bigFall(c, m) { const d = clampv(14 + Math.cbrt(m) * 1.1, 26, 80); shot(c.mesh.position, d, 5 + d * .14, 4.6, .32); }
+function endCine() { if (!cine) return; cine = null; cineCool = 7; camera.fov = 72; camera.updateProjectionMatrix(); lboxEl.style.borderWidth = '0'; crossEl.style.display = ''; }
+function stepCine(rdt) {
+  cineCool -= rdt;
+  if (!cine) { timeScale += (1 - timeScale) * Math.min(1, rdt * 5); return; }
+  const C = cine; C.t += rdt;
+  timeScale += (C.slow - timeScale) * Math.min(1, rdt * 6);
+  C.look.lerp(C.sub, 1 - Math.exp(-4 * rdt));
+  camera.position.copy(C.pos); camera.lookAt(C.look); camera.rotation.z += (Math.random() - .5) * shake;
+  camera.fov = lerp(54, 44, C.t / C.dur); camera.updateProjectionMatrix();
+  if (C.t > C.dur) endCine();
+}
+
+// ───────────────────────── instant replay: the last five seconds of action, kept as a ring of small frames
+const RW = 400, RH = 225, RN = 160, RCOL = 16, repC = document.createElement('canvas'), repEl = document.getElementById('rep'), repLab = document.getElementById('replab');
+repC.width = RW * RCOL; repC.height = RH * (RN / RCOL); repEl.width = RW; repEl.height = RH;
+const repG = repC.getContext('2d', { alpha: false }), repO = repEl.getContext('2d', { alpha: false });
+let recI = 0, recN = 0, recT = 0, hot = 0, replay = null;
+function record(rdt) {   // called straight after the frame is drawn, while the canvas still holds it
+  if (chunks.length || shots.length || nuke || titan.on || mode === 'jet') hot = 1.2;
+  if ((hot -= rdt) <= 0 || (recT += rdt) < 1 / 30) return;
+  recT = 0; repG.drawImage(cv, (recI % RCOL) * RW, ((recI / RCOL) | 0) * RH, RW, RH); recI = (recI + 1) % RN; if (recN < RN) recN++;
+}
+function toggleReplay() {
+  if (replay) { replay = null; repEl.style.display = repLab.style.display = 'none'; return; }
+  if (recN < 20) { say('NOTHING TO REPLAY YET', 1.4); return; }
+  replay = { f: 0 }; repEl.style.display = repLab.style.display = 'block';
+}
+function stepReplay(rdt) {
+  const R = replay; R.f += rdt * 15;   // half speed
+  if (R.f >= recN) { toggleReplay(); return; }
+  const i = (recI - recN + (R.f | 0) + RN) % RN;
+  repO.drawImage(repC, (i % RCOL) * RW, ((i / RCOL) | 0) * RH, RW, RH, 0, 0, RW, RH);
 }
 
 // ───────────────────────── main loop
-let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 0, solveMs = 0, shadowDirty = true;
-function tick(dt) {
-  updatePlayer(dt); updateSwing(dt); updateCharges(dt);
+let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 0, solveMs = 0, shadowDirty = true, solveWait = 0, frameN = 0, slowN = 0, pxr = Math.min(devicePixelRatio, 2);
+function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
+  const dt = rdt * timeScale;
+  runTimers(dt);
+  if (mode === 'foot') updatePlayer(dt);
+  updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepNuke(dt, rdt); updateTitan(dt); stepEngineer(dt);
+  stepCine(rdt);
+  if (AC) engG.setTargetAtTime(mode === 'jet' ? .2 + jet.spd / 250 : 0, AC.currentTime, .15);
   acc += dt; let steps = 0;
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
   if (steps === 4) acc = 0;
   if (crushT > 0 && (crushT -= dt) <= 0) structDirty = true;
-  if (structDirty) { structDirty = false; const t0 = performance.now(); solve(); solveMs = performance.now() - t0; }
-  blast = null;
-  stepDust(dt);
+  solveWait -= rdt;
+  if (structDirty && solveWait <= 0) {   // a slow solve buys itself a pause, so a mass collapse cannot eat every frame
+    const t0 = performance.now(); solve(); solveMs = performance.now() - t0; solveWait = Math.min(.45, solveMs * .003);
+    structDirty = anyDirty(); if (!structDirty) blast = null;   // more tiles waiting: carry on next frame
+  } else if (!structDirty) blast = null;
+  stepDust(dt); stepFx(dt); stepFires(dt);
+  if (msgT > 0 && (msgT -= rdt) <= 0) msgEl.style.opacity = 0;
   for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed
     L.dirty = false;
     const M = L.m.instanceMatrix, C = L.m.instanceColor, nb = (L.m.count + 1023) >> 10, B = L.blk;
@@ -1105,22 +1938,34 @@ function tick(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
+  if (replay) { stepReplay(dt); return; }
   tick(dt);
-  if (shadowDirty) renderer.shadowMap.needsUpdate = true;
-  shadowDirty = chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
-  renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(vmScene, vmCam);
+  const skip = LS.m.count > 300000 && (frameN & 1);   // in the big scenes the shadow map is redrawn every other frame at most
+  if (shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
+  shadowDirty = (shadowDirty && skip) || chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
+  renderer.clear(); renderer.render(scene, camera);
+  if (mode === 'foot' && !cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+  record(dt);
   fpsN++; if ((fpsT += dt) > .5) {
     fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
-    hudEl.textContent = `${SCENES[level].name} · ${fps} fps · ${LS.m.count + LG.m.count} voxels · ${chunks.length} bodies · ${pc} fragments · solver ${solveMs.toFixed(1)} ms\nhammer power ×${power.toFixed(1)} · charges planted ${charges.length} · structure load ${Math.round(peakLoad * 100)}%`;
+    if (fps < 26 && pxr > .7) { if (++slowN >= 4) { slowN = 0; pxr *= .8; renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;   // struggling: render fewer pixels
+    const T = titan, hb = Math.max(0, Math.round((T.hp / T.hp0 - .42) / .58 * 12));
+    hudEl.textContent = `${SCENES[level].name} · ${fps} fps · ${LS.m.count + LG.m.count} voxels · ${chunks.length} bodies · ${pc} fragments · solver ${solveMs.toFixed(1)} ms · structure load ${Math.round(peakLoad * 100)}%`
+      + `\nhammer power ×${power.toFixed(1)} · charges planted ${charges.length} · cinematic ${autoCine ? 'on' : 'off'}${timeScale < .95 ? ' · slow motion' : ''}`
+      + (T.on ? `\nTITAN ${'█'.repeat(hb)}${'░'.repeat(12 - hb)} ${T_NAME[T.state]}${T.hunt > 0 ? ' · ANGRY' : ''}` : '') + (eng.msg ? '\n' + eng.msg : '');
+    drawBar();
   }
 }
 setLevel(0);
 requestAnimationFrame(frame);
 
 // console / test hooks
-window.DEMO = { pl, chunks, charges, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, mat,
-  stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad }) };
+window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
+  stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
+    mode, weapon, shots: shots.length, nuke: !!nuke, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>
 </body>
 </html>
