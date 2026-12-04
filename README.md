@@ -38,6 +38,19 @@ The HUD shows the structure load: how close the most stressed level of any build
 
 If the page cannot capture the mouse (for example inside an embedded frame), it falls back to a free cursor plus the arrow keys.
 
+### Touch screens
+
+On a phone or tablet the page switches to touch controls (add `?touch` to the address to force them). Landscape works best.
+
+- **Left thumb:** a move stick appears wherever it lands. A half push walks, a full push runs.
+- **Right thumb:** drag to look.
+- **FIRE:** hold to shoot, and drag from the button to aim with the same thumb. SMASH is the heavy hammer blow and JUMP jumps.
+- **Bottom row:** the six weapons.
+- **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, MENU, RESET, REPLAY and CAM.
+- **In the jet:** the left thumb is throttle and turn, the right thumb steers, FIRE launches missiles and NUKE drops one.
+
+Hammer power has no touch control yet. Touch support has been tested with emulated touches, not yet across real devices, and the larger scenes may be too heavy for a phone.
+
 ## The AI parts
 
 There is no network model and no API key. Both run in the page, against the same physics the player uses.

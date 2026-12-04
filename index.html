@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Demolition</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#b9cbd9;font:13px/1.45 ui-monospace,Consolas,monospace;color:#fff}
@@ -22,18 +24,46 @@
   #lbox{position:fixed;inset:0;box-sizing:border-box;border:0 solid #000;transition:border-width .35s;pointer-events:none}
   #rep{position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none}
   #replab{position:fixed;right:26px;top:9vh;font-size:22px;letter-spacing:.2em;color:#ff5a3c;display:none;text-shadow:0 1px 3px #000}
+  /* touch controls: only shown on phones and tablets (body.touch) */
+  #touch,#start p.tc{display:none}
+  html:has(body.touch),body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  body.touch #touch,body.touch #start p.tc{display:block}
+  body.touch #start p.kb{display:none}
+  body.touch #start h1{font-size:30px}
+  body.touch #hud{left:max(12px,env(safe-area-inset-left));font-size:11px}
+  body.touch #msg{font-size:18px;letter-spacing:.15em}
+  body.touch #bar{bottom:max(8px,env(safe-area-inset-bottom));white-space:normal}
+  body.touch #bar span{display:inline-block;margin:2px;padding:8px 9px;border:1px solid rgba(255,255,255,.35);border-radius:5px;background:rgba(0,0,0,.32);pointer-events:auto}
+  body.touch #bar span.on{border-color:#ffb14a;color:#ffb14a}
+  #touch button{position:fixed;font:inherit;font-size:11px;color:#fff;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.45);border-radius:50%;padding:0;touch-action:none}
+  #tact{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:330px}
+  #touch #tact button{position:static;border-radius:5px;padding:9px 8px;min-width:56px}
+  #touch #tfire{width:78px;height:78px;right:calc(20px + env(safe-area-inset-right));bottom:calc(58px + env(safe-area-inset-bottom));background:rgba(232,99,44,.5)}
+  #talt{width:56px;height:56px;right:calc(114px + env(safe-area-inset-right));bottom:calc(46px + env(safe-area-inset-bottom))}
+  #tjump{width:56px;height:56px;right:calc(31px + env(safe-area-inset-right));bottom:calc(152px + env(safe-area-inset-bottom))}
+  body.jet #tjump{display:none}
+  #tstick{position:fixed;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;box-sizing:border-box;border:1.5px solid rgba(255,255,255,.45);border-radius:50%;pointer-events:none}
+  #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(255,255,255,.4)}
+  @media (orientation:portrait){body.touch #hud{top:100px}}
 </style>
 </head>
 <body>
 <div id="hud"></div><div id="cross"></div><div id="bar"></div><div id="lbox"></div><canvas id="rep"></canvas><div id="replab">&#9664;&#9664; REPLAY</div><div id="flash"></div><div id="msg"></div>
+<div id="touch"><div id="tstick"><div id="tknob"></div></div>
+  <div id="tact"><button data-k="KeyE">CHARGE</button><button data-k="KeyQ">BLOW</button><button data-k="KeyT">AI</button><button data-k="KeyG">TITAN</button><button data-k="KeyF">JET</button><button data-k="Escape">MENU</button><button data-k="KeyR">RESET</button><button data-k="KeyV">REPLAY</button><button data-k="KeyC">CAM</button></div>
+  <button id="tjump">JUMP</button><button id="talt">SMASH</button><button id="tfire">FIRE</button>
+</div>
 <div id="start"><div>
   <h1>DEMOLITION</h1>
   <div id="scenes"></div>
-  <p>pick a scene, then click anywhere to start</p>
-  <p>WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
-  <p>1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · LMB fire · RMB heavy smash · Wheel hammer power</p>
-  <p>E plant charge · Q detonate · T AI demolition engineer · G wake the titan · F fly the jet (LMB missiles, RMB nuke)</p>
-  <p>C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
+  <p class="kb">pick a scene, then click anywhere to start</p>
+  <p class="kb">WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
+  <p class="kb">1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · LMB fire · RMB heavy smash · Wheel hammer power</p>
+  <p class="kb">E plant charge · Q detonate · T AI demolition engineer · G wake the titan · F fly the jet (LMB missiles, RMB nuke)</p>
+  <p class="kb">C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
+  <p class="tc">pick a scene, then tap anywhere to start · best in landscape</p>
+  <p class="tc">left thumb moves (push to the edge to run) · right thumb looks · hold FIRE to shoot and aim at once</p>
+  <p class="tc">CHARGE plants and BLOW detonates · AI sends the demolition engineer · in the JET the left thumb is throttle and turn</p>
 </div></div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -1166,6 +1196,8 @@ function updateSwing(dt) {
 
 // ───────────────────────── player
 const keys = {};
+const touchUI = matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search);   // phones and tablets (or ?touch to force it)
+let tF = 0, tS = 0, tHold = false;   // touch: move stick forward and strafe (−1..1), FIRE held down
 const pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0, ground: true, camY: 1.6 };
 const PW = .28, PH = 1.75; let walkT = 0;
 function spawnPlayer() {
@@ -1190,9 +1222,9 @@ function updatePlayer(dt) {
   let t = 0; while (blocked(pl.x, pl.y, pl.z) && t++ < 60) pl.y += VS;   // never stay buried
   pl.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
   pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.6 * dt));
-  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-  const sp = (keys.ShiftLeft || keys.ShiftRight) ? 7.5 : 4.3, sn = Math.sin(pl.yaw), cs = Math.cos(pl.yaw);
-  let wx = -sn * f + cs * s, wz = -cs * f - sn * s; const l = Math.hypot(wx, wz); if (l > 0) { wx *= sp / l; wz *= sp / l; }
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + tF, s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + tS;
+  const sp = (keys.ShiftLeft || keys.ShiftRight || tF * tF + tS * tS > .9) ? 7.5 : 4.3, sn = Math.sin(pl.yaw), cs = Math.cos(pl.yaw);
+  let wx = -sn * f + cs * s, wz = -cs * f - sn * s; const l = Math.hypot(wx, wz); if (l > 0) { const m = sp * Math.min(1, l) / l; wx *= m; wz *= m; }   // a half-pushed stick walks slowly
   const k = 1 - Math.exp(-(pl.ground ? 12 : 2.5) * dt); pl.vx += (wx - pl.vx) * k; pl.vz += (wz - pl.vz) * k;
   if (keys.Space && pl.ground) { pl.vy = 6.2; pl.ground = false; }
   if (!move(pl.vx * dt, 0)) pl.vx = 0;
@@ -1215,6 +1247,7 @@ let freeLook = false;   // fallback when the page may not capture the mouse (emb
 const active = () => freeLook || document.pointerLockElement === cv;
 function grab() {
   audioInit(); if (active()) return;
+  if (touchUI) { freeLook = true; startEl.style.display = 'none'; return; }   // nothing to capture on a touch screen
   const fail = () => { freeLook = true; startEl.style.display = 'none'; };
   try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(fail); } catch (e) { fail(); }
 }
@@ -1226,16 +1259,19 @@ document.addEventListener('mousemove', e => {
   if (!active()) return;
   pl.yaw -= e.movementX * .0022; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - e.movementY * .0022));
 });
+function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
+  if (mode === 'jet') { if (btn === 0) firing = true; else if (btn === 2) jetNuke(); return; }
+  if (weapon === 0) {
+    if (swing) return;
+    if (btn === 0) swing = { t: 0, dur: .28, heavy: false, hit: false };
+    else if (btn === 2) swing = { t: 0, dur: .5, heavy: true, hit: false };
+  } else if (btn === 0) { firing = true; fire(); }
+}
 document.addEventListener('mousedown', e => {
   if (!active() || e.target !== cv) return;
   if (replay) { toggleReplay(); return; }
   if (cine) { endCine(); return; }
-  if (mode === 'jet') { if (e.button === 0) firing = true; else if (e.button === 2) jetNuke(); return; }
-  if (weapon === 0) {
-    if (swing) return;
-    if (e.button === 0) swing = { t: 0, dur: .28, heavy: false, hit: false };
-    else if (e.button === 2) swing = { t: 0, dur: .5, heavy: true, hit: false };
-  } else if (e.button === 0) { firing = true; fire(); }
+  press(e.button);
 });
 document.addEventListener('mouseup', () => { firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -1244,9 +1280,11 @@ document.addEventListener('keydown', e => {
   keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
+  command(e.code);
+});
+function command(c) {   // one key press, from the keyboard or a touch button
   if (replay) { toggleReplay(); return; }
   if (cine) endCine();
-  const c = e.code;
   if (c === 'Escape' && freeLook) { freeLook = false; startEl.style.display = 'grid'; }
   if (c === 'KeyR') reset(); else if (c === 'KeyE') { if (mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
   else if (c === 'KeyF') boardJet(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
@@ -1257,8 +1295,16 @@ document.addEventListener('keydown', e => {
     const d = +c[5] - 1;
     if (!active()) { if (d < SCENES.length) setLevel(d); } else if (d < WEAP.length) { weapon = d; firing = false; drawBar(); }
   }
-});
+}
+const WEAPT = ['HAMMER', 'ROCKETS', 'STRIKE', 'METEORS', 'BEAM', 'NUKE'], altEl = document.getElementById('talt');
 function drawBar() {
+  if (touchUI) {   // tappable weapon buttons instead of the key legend
+    const jetOn = mode === 'jet';
+    document.body.classList.toggle('jet', jetOn); altEl.textContent = jetOn ? 'NUKE' : 'SMASH'; altEl.style.display = jetOn || weapon === 0 ? '' : 'none';
+    barEl.innerHTML = jetOn ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}`
+      : WEAPT.map((w, i) => `<span data-k="Digit${i + 1}"${i === weapon ? ' class="on"' : ''}>${w}${cool[i] > .5 ? ' ' + Math.ceil(cool[i]) : ''}</span>`).join('');
+    return;
+  }
   barEl.innerHTML = mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
     : WEAP.map((w, i) => (i === weapon ? `<b>[${i + 1} ${w}]</b>` : `${i + 1} ${w}`) + (cool[i] > .5 ? ' ' + Math.ceil(cool[i]) + 's' : '')).join('   ');
 }
@@ -1270,6 +1316,58 @@ SCENES.forEach((s, i) => {
 });
 function setLevel(i) { level = i; [...scenesEl.children].forEach((b, j) => b.classList.toggle('on', j === i)); reset(); }
 document.addEventListener('keyup', e => { keys[e.code] = false; });
+// touch controls: the left thumb is a move stick that appears where it lands, the right thumb drags to look, and
+// buttons stand in for the keys. A touch that starts on FIRE also looks, so one thumb can shoot and aim together.
+if (touchUI) {
+  document.body.classList.add('touch');
+  const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), fireEl = document.getElementById('tfire'), SR = 52;
+  let moveId = -1, lookId = -1, fireId = -1, mx = 0, my = 0, lx = 0, ly = 0;
+  const down = e => {
+    e.preventDefault();
+    if (replay) { toggleReplay(); return; }
+    if (cine) { endCine(); return; }
+    for (const t of e.changedTouches) {
+      const onFire = t.target === fireEl;
+      if (onFire) { fireId = t.identifier; tHold = true; press(0); }
+      if (!onFire && moveId < 0 && t.clientX < innerWidth * .42) {
+        moveId = t.identifier; mx = t.clientX; my = t.clientY;
+        stickEl.style.display = 'block'; stickEl.style.left = mx + 'px'; stickEl.style.top = my + 'px'; knobEl.style.transform = '';
+      } else if (lookId < 0) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+    }
+  };
+  const moved = e => {
+    if (moveId < 0 && lookId < 0) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === moveId) {
+        let dx = t.clientX - mx, dy = t.clientY - my; const l = Math.hypot(dx, dy);
+        if (l > SR) { dx *= SR / l; dy *= SR / l; }
+        tS = dx / SR; tF = -dy / SR; knobEl.style.transform = `translate(${dx}px,${dy}px)`;
+      } else if (t.identifier === lookId) {
+        pl.yaw -= (t.clientX - lx) * .0052; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - (t.clientY - ly) * .0052)); lx = t.clientX; ly = t.clientY;
+      }
+    }
+  };
+  const up = e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === moveId) { moveId = -1; tF = tS = 0; stickEl.style.display = 'none'; }
+      if (t.identifier === lookId) lookId = -1;
+      if (t.identifier === fireId) { fireId = -1; tHold = firing = false; }
+    }
+  };
+  cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
+  document.addEventListener('touchmove', moved, { passive: false });
+  document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
+  const jumpEl = document.getElementById('tjump'), jumpUp = () => { keys.Space = false; };
+  jumpEl.addEventListener('touchend', jumpUp); jumpEl.addEventListener('touchcancel', jumpUp);
+  document.getElementById('touch').addEventListener('touchstart', e => {   // every other button: a key, the jump, or the secondary fire
+    const b = e.target;
+    if (b === fireEl || b.tagName !== 'BUTTON') return;
+    e.preventDefault();
+    if (b.dataset.k) command(b.dataset.k); else if (b === jumpEl) keys.Space = true; else press(2);
+  }, { passive: false });
+  document.getElementById('bar').addEventListener('touchstart', e => { const k = e.target.dataset.k; if (k) { e.preventDefault(); command(k); } }, { passive: false });
+}
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = vmCam.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
@@ -1402,6 +1500,7 @@ function updateWeapons(dt) {
   for (let i = 0; i < 6; i++) if (cool[i] > 0) cool[i] -= dt;
   recoil *= Math.exp(-9 * dt);
   let on = false;
+  if (tHold && weapon === 0 && mode === 'foot' && !cine) press(0);   // touch: holding FIRE keeps the hammer swinging
   if (mode === 'foot' && firing && !cine) {
     if (weapon === 1) fire();
     else if (weapon === 4 && aim(500) >= 0) {   // the beam drills wherever it is pointed
@@ -1527,9 +1626,9 @@ function updateJet(dt) {
   const J = jet; if (!J.on) return;
   J.nukeT -= dt; J.gunT -= dt;
   if (J.pilot) {
-    pl.yaw += ((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0)) * 1.4 * dt;
+    pl.yaw += ((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0) - tS) * 1.4 * dt;
     pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.2, 1.2);
-    J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0)) * 30 * dt, 26, 85);
+    J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + tF) * 30 * dt, 26, 85);
     if (Math.hypot(J.pos.x - CX, J.pos.z - CZ) > 440) pl.yaw += clampv(wrapA(Math.atan2(J.pos.x - CX, J.pos.z - CZ) - pl.yaw), -1, 1) * 1.8 * dt;   // turned back at the edge of the map
     if (J.pos.y > 240) pl.pitch = Math.min(pl.pitch, -.15);
     const dy = wrapA(pl.yaw - J.yaw), dp = pl.pitch - J.pitch;
