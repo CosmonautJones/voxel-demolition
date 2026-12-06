@@ -17,7 +17,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | WASD | Move |
 | Mouse or arrow keys | Look |
 | Shift / Space | Run / jump |
-| 1–6 | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke |
+| 1–8 | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke, black hole, hand beams |
 | Left click | Fire the selected weapon (hold for rockets and the beam) |
 | Right click | Heavy hammer smash |
 | Mouse wheel | Hammer power (×0.5 to ×4) |
@@ -33,7 +33,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 
 In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
 
-As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
+As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
 Scenes: office block, tower, domino row, house, city (nine lots, 239,000 voxels) and Metropolis (614,000 voxels, towers up to 57 m).
 
@@ -48,10 +48,10 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **Left thumb:** a move stick appears wherever it lands. A half push walks, a full push runs.
 - **Right thumb:** drag to look.
 - **FIRE:** hold to shoot, and drag from the button to aim with the same thumb. SMASH is the heavy hammer blow and JUMP jumps.
-- **Bottom row:** the six weapons.
+- **Bottom row:** the eight weapons.
 - **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, BRUTE, MENU, RESET, REPLAY and CAM.
 - **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, FIRE launches missiles and NUKE drops one.
-- **As the brute:** FIRE becomes PUNCH, SMASH becomes SLAM (a dive when you are in the air) and JUMP is the leap.
+- **As the brute:** FIRE becomes PUNCH, SMASH becomes SLAM (a dive when you are in the air), JUMP is the leap and a BEAM button appears: hold it to fire.
 - **Hammer power:** tap HAMMER again to step it through ×1, ×2, ×4 and ×0.5.
 
 Touch support has been played on one recent iPhone, where the City scene ran at about 36 fps with the titan loose. Other devices are untested, and the larger scenes may be too heavy for a phone.
@@ -77,12 +77,14 @@ There is no network model and no API key. Both run in the page, against the same
 - **Bearing stress:** the same cross-section is checked for load, with the eccentric-load formula σ = W/A + W·eᵀI⁻¹d. Masonry cannot pull, so voxels in tension are dropped and the section is solved again. Voxels loaded past their strength crush, the load shifts to their neighbours, and a tower with one side cut away fails from the cut edge inward and then goes over.
 - **Rigid bodies:** released sections fall with their exact mass and inertia tensor. They crush what they land on when the load per contact exceeds the material's capacity. A hard impact shatters only the part of the body near the contact, along Voronoi cells, so a toppling tower stays in one piece until it hits something. When more than 60,000 voxels are in the air, large bodies test a rotating sample of their voxels each step.
 - **Rubble:** bodies that come to rest are written back into the grid, and loose fragments settle into piles with a 45° angle of repose, so debris can be walked on and broken again.
+- **Black hole:** the weapon fires a seed that opens where it lands and feeds for five seconds. Voxels are torn loose by random probes inside a reach that grows from 5 to 14 m, likelier near the middle and for weak materials. Fragments and falling bodies spiral in and are swallowed, the solver brings down whatever was standing on the missing structure, and at the end the hole collapses and throws the rest back out. A typical one swallows about 11,000 blocks.
+- **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
 - **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
 - **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer, blast or falling debris) explodes a moment later and throws the wreck.
 
 ## Performance
 
-Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet and 59 with the brute running through it. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
+Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet, 59 with the brute running through it and 59 with a black hole open. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 ## Known limits
 

@@ -45,6 +45,8 @@
   #talt{width:56px;height:56px;right:calc(114px + env(safe-area-inset-right));bottom:calc(46px + env(safe-area-inset-bottom))}
   #tjump{width:56px;height:56px;right:calc(31px + env(safe-area-inset-right));bottom:calc(152px + env(safe-area-inset-bottom))}
   body.jet #tjump{display:none}
+  #touch #tbeam{width:56px;height:56px;right:calc(108px + env(safe-area-inset-right));bottom:calc(116px + env(safe-area-inset-bottom));display:none}
+  body.brute #touch #tbeam{display:block}
   #tstick{position:fixed;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;box-sizing:border-box;border:1.5px solid rgba(255,255,255,.45);border-radius:50%;pointer-events:none}
   #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(255,255,255,.4)}
   @media (orientation:portrait){body.touch #hud{top:100px}}
@@ -57,18 +59,18 @@
   <div id="scenes"></div>
   <p class="kb">pick a scene, then click anywhere to start</p>
   <p class="kb">WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
-  <p class="kb">1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · LMB fire · RMB heavy smash · Wheel hammer power</p>
+  <p class="kb">1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · 7 black hole · 8 hand beams · LMB fire · RMB heavy smash · Wheel hammer power</p>
   <p class="kb">E plant charge · Q detonate · T AI demolition engineer · G wake the titan · F fly the jet (LMB missiles, RMB nuke)</p>
-  <p class="kb">H become the brute: an 8 m giant (LMB punch, RMB slam or dive, Space leap)</p>
+  <p class="kb">H become the brute: an 8 m giant (LMB punch, RMB slam or dive, B hand beams, Space leap)</p>
   <p class="kb">C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
   <p class="tc">pick a scene, then tap anywhere to start · best in landscape</p>
   <p class="tc">left thumb moves (push to the edge to run) · right thumb looks · hold FIRE to shoot and aim at once</p>
   <p class="tc">CHARGE plants and BLOW detonates · AI sends the demolition engineer · in the JET the left stick turns and sets the speed: forward fast, back slow</p>
-  <p class="tc">BRUTE makes you a giant: PUNCH, SLAM (in the air it becomes a dive) and JUMP to leap · tap HAMMER again for more power</p>
+  <p class="tc">BRUTE makes you a giant: PUNCH, SLAM (in the air it becomes a dive), hold BEAM, and JUMP to leap · tap HAMMER again for more power</p>
 </div></div>
 <div id="touch"><div id="tstick"><div id="tknob"></div></div>
   <div id="tact"><button data-k="KeyE">CHARGE</button><button data-k="KeyQ">BLOW</button><button data-k="KeyT">AI</button><button data-k="KeyG">TITAN</button><button data-k="KeyF">JET</button><button data-k="KeyH">BRUTE</button><button data-k="Escape">MENU</button><button data-k="KeyR">RESET</button><button data-k="KeyV">REPLAY</button><button data-k="KeyC">CAM</button></div>
-  <button id="tjump">JUMP</button><button id="talt">SMASH</button><button id="tfire">FIRE</button>
+  <button id="tbeam" data-h="KeyB">BEAM</button><button id="tjump" data-h="Space">JUMP</button><button id="talt">SMASH</button><button id="tfire">FIRE</button>
 </div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -511,6 +513,15 @@ function stepParticles(dt) {
   const C = PM.instanceColor.array;
   for (let i = pc - 1; i >= 0; i--) {
     const o = i * STR, s = PA[o + 11];
+    if (hole.r2) {   // a black hole is open: fragments in reach wake up and spiral into it
+      const ex = hole.x - PA[o], ey = hole.y - PA[o + 1], ez = hole.z - PA[o + 2], d2 = ex * ex + ey * ey + ez * ez;
+      if (d2 < hole.c2) { killP(i); continue; }
+      if (d2 < hole.r2) {
+        const d = Math.sqrt(d2), vin = (9 + 20 * (1 - d / (hole.r + 4))) / d, k = 1 - Math.exp(-5 * dt);
+        PA[o + 3] += (ex * vin - ez / d * 7 - PA[o + 3]) * k; PA[o + 4] += (ey * vin - PA[o + 4]) * k + G * dt; PA[o + 5] += (ez * vin + ex / d * 7 - PA[o + 5]) * k;
+        PA[o + 13] = 0; PA[o + 15] = 0;
+      }
+    }
     if (PA[o + 13]) { // settled: either becomes a rubble voxel or shrinks away
       PA[o + 12] -= dt;
       if (PA[o + 12] <= 0) { if (PA[o + 14]) placeRubble(PA[o], PA[o + 1], PA[o + 2], C[i * 3] * .85, C[i * 3 + 1] * .85, C[i * 3 + 2] * .85); killP(i); }
@@ -1223,6 +1234,19 @@ const gun = new THREE.Group();
   gun.add(new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .9, 12).rotateX(Math.PI / 2), dark), grip, sight);
 }
 gun.position.set(.3, -.26, -.62); gun.visible = false; vmScene.add(gun);
+const hands = new THREE.Group(), palmMat = new THREE.MeshBasicMaterial({ color: 0x1c5d78 }), orb = new THREE.Group();
+{
+  const glove = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: .6, metalness: .2 });
+  for (const s of [-1, 1]) {   // the palms sit where the beams start on screen
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(.075, .075, .42), glove); arm.position.set(s * .245, -.3, -.4); arm.rotation.set(.3, s * .16, 0);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(.09, .09, .05), glove); palm.position.set(s * .21, -.238, -.6);
+    const core = new THREE.Mesh(new THREE.BoxGeometry(.045, .045, .02), palmMat); core.position.set(s * .21, -.238, -.63);
+    hands.add(arm, palm, core);
+  }
+  orb.add(new THREE.Mesh(new THREE.SphereGeometry(.045, 16, 12), new THREE.MeshBasicMaterial({ color: 0x000000 })), new THREE.Mesh(new THREE.TorusGeometry(.062, .006, 6, 28), new THREE.MeshBasicMaterial({ color: 0xffb060 })));
+  orb.position.set(0, -.2, -.6); hands.add(orb);
+}
+hands.visible = false; vmScene.add(hands);
 const ease = t => t * t * (3 - 2 * t), lerp = (a, b, t) => a + (b - a) * t;
 function updateSwing(dt) {
   let a = -.3;
@@ -1234,7 +1258,8 @@ function updateSwing(dt) {
   }
   const bob = Math.sin(walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4);
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
-  hammer.visible = weapon === 0; gun.visible = weapon !== 0; gun.position.set(.3, -.26 + bob, -.62 + recoil * .12); gun.rotation.x = recoil * .14;
+  hammer.visible = weapon === 0; gun.visible = weapon > 0 && weapon < 6; gun.position.set(.3, -.26 + bob, -.62 + recoil * .12); gun.rotation.x = recoil * .14;
+  hands.visible = weapon >= 6; hands.position.set(0, bob, recoil * .1); orb.visible = weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, walkT, performance.now() * .004);
 }
 
 // ───────────────────────── player
@@ -1341,18 +1366,18 @@ function command(c) {   // one key press, from the keyboard or a touch button
     else if (d < WEAP.length) { if (touchUI && !d && !weapon) power = power >= 4 ? .5 : power * 2; weapon = d; firing = false; drawBar(); }   // touch: HAMMER again steps its power
   }
 }
-const WEAPT = ['HAMMER', 'ROCKETS', 'STRIKE', 'METEORS', 'BEAM', 'NUKE'], altEl = document.getElementById('talt'), fireEl = document.getElementById('tfire');
+const WEAPT = ['HAMMER', 'ROCKET', 'STRIKE', 'METEOR', 'ORBIT', 'NUKE', 'HOLE', 'BEAMS'], altEl = document.getElementById('talt'), fireEl = document.getElementById('tfire');
 function drawBar() {
   if (touchUI) {   // tappable weapon buttons instead of the key legend
     const jetOn = mode === 'jet', big = mode === 'brute';
-    document.body.classList.toggle('jet', jetOn); altEl.textContent = jetOn ? 'NUKE' : big ? 'SLAM' : 'SMASH'; altEl.style.display = jetOn || big || weapon === 0 ? '' : 'none';
+    document.body.classList.toggle('jet', jetOn); document.body.classList.toggle('brute', big); altEl.textContent = jetOn ? 'NUKE' : big ? 'SLAM' : 'SMASH'; altEl.style.display = jetOn || big || weapon === 0 ? '' : 'none';
     fireEl.textContent = big ? 'PUNCH' : 'FIRE';
     barEl.innerHTML = jetOn ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}`
-      : big ? '<b>BRUTE</b>   walk through anything   SLAM in the air to dive'
+      : big ? '<b>BRUTE</b>   walk through anything   SLAM in the air to dive   hold BEAM'
       : WEAPT.map((w, i) => `<span data-k="Digit${i + 1}"${i === weapon ? ' class="on"' : ''}>${w}${i ? '' : ' ×' + power}${cool[i] > .5 ? ' ' + Math.ceil(cool[i]) : ''}</span>`).join('');
     return;
   }
-  barEl.innerHTML = mode === 'brute' ? '<b>BRUTE</b>   LMB punch   RMB slam (in the air: dive)   Space leap   H human again' : mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
+  barEl.innerHTML = mode === 'brute' ? '<b>BRUTE</b>   LMB punch   RMB slam (in the air: dive)   B hand beams   Space leap   H human again' : mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
     : WEAP.map((w, i) => (i === weapon ? `<b>[${i + 1} ${w}]</b>` : `${i + 1} ${w}`) + (cool[i] > .5 ? ' ' + Math.ceil(cool[i]) + 's' : '')).join('   ');
 }
 const scenesEl = document.getElementById('scenes');
@@ -1405,13 +1430,13 @@ if (touchUI) {
   cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
   document.addEventListener('touchmove', moved, { passive: false });
   document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
-  const jumpEl = document.getElementById('tjump'), jumpUp = () => { keys.Space = false; };
-  jumpEl.addEventListener('touchend', jumpUp); jumpEl.addEventListener('touchcancel', jumpUp);
-  document.getElementById('touch').addEventListener('touchstart', e => {   // every other button: a key, the jump, or the secondary fire
+  const tc = document.getElementById('touch'), holdUp = e => { const h = e.target.dataset && e.target.dataset.h; if (h) keys[h] = false; };
+  tc.addEventListener('touchend', holdUp); tc.addEventListener('touchcancel', holdUp);
+  tc.addEventListener('touchstart', e => {   // every other button: a key press (data-k), a key held down (data-h), or the secondary fire
     const b = e.target;
     if (b === fireEl || b.tagName !== 'BUTTON') return;
     e.preventDefault();
-    if (b.dataset.k) command(b.dataset.k); else if (b === jumpEl) keys.Space = true; else press(2);
+    if (b.dataset.k) command(b.dataset.k); else if (b.dataset.h) keys[b.dataset.h] = true; else press(2);
   }, { passive: false });
   document.getElementById('bar').addEventListener('touchstart', e => { const k = e.target.dataset.k; if (k) { e.preventDefault(); command(k); } }, { passive: false });
 }
@@ -1428,6 +1453,7 @@ function reset() {
   chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0, 0, yUse * NXZ); sup.fill(0, 0, yUse * NXZ); yUse = 0; ihReset(); for (const L of LAYERS) { L.m.count = 0; resizeLayer(L, 65536); } dLife.fill(0); tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1);
   for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
+  hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = 1.15;
   titan.on = false; titan.root.visible = tBeam.visible = false;
   jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = false; mode = 'foot'; firing = false;
@@ -1465,12 +1491,12 @@ function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or 
   aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
 }
 
-// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3)
+// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3), a black hole seed (4)
 const shots = [], rocketGeo = new THREE.CylinderGeometry(.11, .15, 1.3, 6).rotateX(Math.PI / 2), bombGeo = new THREE.CapsuleGeometry(.3, 1, 3, 8).rotateX(Math.PI / 2), rockGeo = new THREE.IcosahedronGeometry(1, 0);
 const shellMat = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: .5, metalness: .3 }), hotMat = new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false, fog: false });
 function shoot(k, x, y, z, vx, vy, vz, s, home) {
-  const m = new THREE.Mesh(k === 2 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : shellMat);
-  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4);
+  const m = new THREE.Mesh(k === 2 || k === 4 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : k === 4 ? hole.core.material : shellMat);
+  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36);
   scene.add(m); shots.push({ k, m, v: new THREE.Vector3(vx, vy, vz), s, home, t: 0 });
 }
 function stepShots(dt) {
@@ -1488,6 +1514,7 @@ function stepShots(dt) {
       const x = p.x + dx * (t - .1), y = Math.max(.3, p.y + dy * (t - .1)), z = p.z + dz * (t - .1);
       scene.remove(S.m); shots.splice(i, 1);
       if (S.k === 3) nukeDetonate(x, Math.max(y, 2), z);
+      else if (S.k === 4) holeOpen(x - dx * 1.4, Math.max(3, y - dy * 1.4), z - dz * 1.4);
       else {
         explode(x, y, z, S.s);
         if (S.k === 2) { damageSphere(x + dx * 2 * S.s, Math.max(.3, y + dy * 2 * S.s), z + dz * 2 * S.s, 1.3 * S.s, 1100, dx, dy, dz, 3); if (fires.length < 40) fires.push([x, y, z, 8 + Math.random() * 8, 1.6]); }
@@ -1497,11 +1524,12 @@ function stepShots(dt) {
     p.x += dx * len; p.y += dy * len; p.z += dz * len; tv.copy(p).add(v); S.m.lookAt(tv);
     if (S.k === 0) fx(p.x, p.y, p.z, -dx * 4, -dy * 4 + .3, -dz * 4, .8, .9, .8, .6);
     else if (S.k === 2) fx(p.x, p.y, p.z, (Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 3, 1.5 * S.s, 1.1, 1, 1);
+    else if (S.k === 4) fx(p.x, p.y, p.z, 0, 0, 0, 1.2, .3, .95, 0);
   }
 }
 
 // ───────────────────────── weapons
-const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE'], CD = [0, .4, 6, 8, 0, 25], cool = [0, 0, 0, 0, 0, 0];
+const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE', 'BLACK HOLE', 'HAND BEAMS'], CD = [0, .4, 6, 8, 0, 25, 12, 0], cool = [0, 0, 0, 0, 0, 0, 0, 0];
 let weapon = 0, firing = false, mode = 'foot', beamT = 0, recoil = 0;
 const beam = new THREE.Group(), beamLight = new THREE.PointLight(0x66c8ff, 0, 60, 2), flyby = [];
 function rayMesh(r, c, o) {   // a unit-length additive column, used for both beams
@@ -1511,7 +1539,7 @@ function rayMesh(r, c, o) {   // a unit-length additive column, used for both be
 rayMesh.g = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).translate(0, .5, 0);
 beam.add(rayMesh(.28, 0xffffff, 1), rayMesh(.8, 0x58c8ff, .5), rayMesh(1.7, 0x2a7dff, .18)); beam.scale.y = 500; beam.visible = false; scene.add(beam, beamLight);
 function fire() {
-  if (cool[weapon] > 0) return;
+  if (cool[weapon] > 0 || weapon === 7) return;
   cool[weapon] = CD[weapon];
   const t = aim(500), d = aimD, o = camera.position;
   if (weapon === 1) {
@@ -1522,6 +1550,10 @@ function fire() {
   else if (weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
   else if (weapon === 3) meteors(aimP.x, aimP.z);
   else if (weapon === 5) nukeCall(aimP.x, aimP.z);
+  else if (weapon === 6) {
+    if (hole.on) { cool[6] = 0; say('SINGULARITY STILL OPEN', 1); }
+    else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); recoil = 1; }
+  }
 }
 function airstrike(x, z, dx, dz) {   // a wingman crosses the target line and lays a stick of nine bombs along it
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
@@ -1545,7 +1577,7 @@ function nukeCall(x, z) {
   later(2.2, () => shoot(3, x, 190, z, 0, -40, 0, 1));
 }
 function updateWeapons(dt) {
-  for (let i = 0; i < 6; i++) if (cool[i] > 0) cool[i] -= dt;
+  for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
   recoil *= Math.exp(-9 * dt);
   let on = false;
   if (tHold && weapon === 0 && mode === 'foot' && !cine) press(0);   // touch: holding FIRE keeps the hammer swinging
@@ -1559,11 +1591,133 @@ function updateWeapons(dt) {
         if (Math.random() < .3) fx(aimP.x, aimP.y + .5, aimP.z, 0, 3, 0, 2.5, 3, .15, 1.5);
         shake = Math.min(.03, shake + .004);
       }
+    } else if (weapon === 7) {   // hand beams: from just ahead of the two palms of the view model
+      const o = camera.position; camera.getWorldDirection(aimD);
+      tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      for (let k = 0; k < 2; k++) hbO[k].copy(o).addScaledVector(aimD, .55).addScaledVector(tv, k ? .27 : -.27).addScaledVector(tv2, -.3);
+      handBeams(dt, 1, 1.05, 520, 0);
     }
   }
   beam.visible = on; beamLight.intensity = on ? 600 + Math.random() * 300 : 0;
-  if (AC) humG.setTargetAtTime(on ? .5 : 0, AC.currentTime, .05);
+  if (AC) humG.setTargetAtTime(on || hbOn ? .5 : 0, AC.currentTime, .05);
+  if (!hbOn) { hb[0].visible = hb[1].visible = false; hbLight.intensity = 0; }
+  palmMat.color.setHex(hbOn ? 0xbdf6ff : 0x1c5d78); hbOn = false;
   for (let i = flyby.length - 1; i >= 0; i--) { const f = flyby[i]; f.j.position.x += f.dx * 140 * dt; f.j.position.z += f.dz * 140 * dt; if ((f.t += dt) > 6) { scene.remove(f.j); flyby.splice(i, 1); } }
+}
+
+// ───────────────────────── hand beams: one from each hand, meeting where the crosshair lands
+const hb = [0, 1].map(() => { const g = new THREE.Group(); g.add(rayMesh(.045, 0xffffff, 1), rayMesh(.12, 0x9af3ff, .55), rayMesh(.3, 0x2f9dff, .2)); g.visible = false; scene.add(g); return g; });
+const hbLight = new THREE.PointLight(0x7fe0ff, 0, 45, 2), hbO = [new THREE.Vector3(), new THREE.Vector3()], hbD = new THREE.Vector3();
+scene.add(hbLight); let hbOn = false, hbT = 0, hbN = 0;
+const hbTaper = new THREE.CylinderGeometry(1, .1, 1, 12, 1, true).translate(0, .5, 0);   // thin at the hand, full width at the target
+function handBeams(dt, w, R, P, skip) {   // hbO: the two hands; w: beam width; skip: metres of the sight line to ignore (the brute stands in it)
+  camera.getWorldDirection(aimD); const d = aimD, o = camera.position, ox = o.x + d.x * skip, oy = o.y + d.y * skip, oz = o.z + d.z * skip;
+  let t = rayLong(ox, oy, oz, d.x, d.y, d.z, 180);
+  if (titan.on) for (let r = 1, far = t < 0 ? 180 : t; r < far; r += 1.5) if (titanTouch(ox + d.x * r, oy + d.y * r, oz + d.z * r)) { t = r + .8; break; }
+  const far = t < 0 ? 180 : t; aimP.set(ox + d.x * far, oy + d.y * far, oz + d.z * far); hbOn = true;
+  for (let k = 0; k < 2; k++) {
+    const g = hb[k]; hbD.copy(aimP).sub(hbO[k]); const len = hbD.length();
+    g.position.copy(hbO[k]); g.quaternion.setFromUnitVectors(UP, hbD.multiplyScalar(1 / len)); g.scale.set(w, len, w); g.visible = true;
+    for (const m of g.children) m.geometry = skip ? rayMesh.g : hbTaper;
+  }
+  hbLight.position.copy(aimP).addScaledVector(d, -.6); hbLight.intensity = t < 0 ? 0 : (260 + Math.random() * 160) * w;
+  if (t >= 0 && (hbT += dt) > .04) {
+    hbT = 0; const x = aimP.x, y = aimP.y, z = aimP.z;
+    damageSphere(x + d.x * .35, y + d.y * .35, z + d.z * .35, R, P, d.x, d.y, d.z, 2); if (!(++hbN & 3)) for (let r = 1.1, th = 0, need = w > 2 ? 8 : 4; r <= 3.6 && th < need; r += .6) th += titanHit(x, y, z, r);   // reaches deeper once the spot is hollowed out
+    fx(x, y, z, -d.x * 5 + (Math.random() - .5) * 7, -d.y * 5 + 2 + Math.random() * 4, -d.z * 5 + (Math.random() - .5) * 7, 1.1 * w, .4, 1, 0);
+    if (Math.random() < .25) fx(x, y, z, 0, 2, 0, 2 * w, 2.2, .15, 1.2);
+    shake = Math.min(.025, shake + .003);
+  }
+}
+
+// ───────────────────────── black hole: it feeds on everything in reach for five seconds, then collapses
+// Voxels are torn loose by random probes inside a growing reach (likelier near the middle and for weak materials),
+// fragments and falling bodies spiral in and are swallowed, and whatever is left is thrown back out at the end.
+const HOLE_T = 5, HOLE_W = [0, .5, .8, 1, 1, 1, .55, 1];
+const hole = { on: false, t: 0, x: 0, y: 0, z: 0, r: 0, r2: 0, c2: 0, ate: 0, tick: 0, g: new THREE.Group(), light: new THREE.PointLight(0xffb489, 0, 45, 2) };
+{
+  const H = hole, add = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  const ring = (r0, r1, cols, streak) => {   // a ring shaded from its inner edge outward, optionally streaked around the circle
+    const g = new THREE.RingGeometry(r0, r1, 96, cols.length - 1), n = g.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const k = cols[(i / 97) | 0], f = streak ? .35 + .65 * hash3(i % 96, 5, 1) ** 2 : 1; c[i * 3] = k[0] * f; c[i * 3 + 1] = k[1] * f; c[i * 3 + 2] = k[2] * f; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return new THREE.Mesh(g, add());
+  };
+  H.core = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+  H.rim = ring(.98, 1.1, [[1.5, 1.25, .95], [.9, .4, .1]]);                              // the bright edge and its glow always face the camera
+  H.halo = ring(1.1, 2.1, [[.38, .14, .03], [.1, .02, .1], [0, 0, 0]]);
+  H.disc = ring(1.25, 3, [[1.3, .95, .6], [.85, .32, .05], [.22, .03, .3], [0, 0, 0]], true);   // the accretion disc is tilted and spins
+  H.wave = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: 0xb9a4ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+  H.wave.visible = false; H.wt = -1;
+  H.rim.add(H.halo); H.g.add(H.core, H.rim, H.disc); H.g.visible = false; scene.add(H.g, H.light, H.wave);
+}
+function holeOpen(x, y, z) {
+  const H = hole; if (H.on) return;
+  H.on = true; H.t = H.ate = H.tick = 0; H.x = x; H.y = y; H.z = z; H.g.position.set(x, y, z); H.g.scale.setScalar(.01); H.g.visible = true; H.light.position.set(x, y, z);
+  say('SINGULARITY', 2); tone('sawtooth', 70, 34, HOLE_T, .16); tone('sine', 140, 420, HOLE_T + .4, .05); boom(.7, 140, 1.2);
+}
+function stepHole(dt) {
+  const H = hole;
+  if (H.wt >= 0) {   // the shock ring left by a collapse
+    const k = (H.wt += dt) / .55; H.wave.scale.setScalar(1 + 26 * Math.sqrt(k)); H.wave.material.opacity = .55 * Math.max(0, 1 - k) ** 2;
+    if (k >= 1) { H.wt = -1; H.wave.visible = false; H.light.intensity = 0; } else H.light.intensity = 2600 * (1 - k) ** 2;
+  }
+  if (!H.on) return;
+  H.t += dt; shadowDirty = true;
+  const u = Math.min(1, H.t / HOLE_T), fin = H.t - HOLE_T, x = H.x, y = H.y, z = H.z, cr = .7 + 1.6 * u;
+  H.rim.quaternion.copy(camera.quaternion); H.disc.rotation.set(1.3, .25, H.t * 3.2); H.light.intensity = 70 + 150 * u;
+  if (fin < 0) {
+    const R = H.r = 5 + 9 * u, grow = Math.min(1, H.t * 3); H.r2 = (R + 4) * (R + 4); H.c2 = cr * cr; H.g.scale.setScalar(cr * grow);
+    for (let k = 0; k < 1400; k++) {   // tear voxels loose
+      const a = Math.random() * 6.283, h = Math.random() * 2 - 1, sr = Math.sqrt(1 - h * h), d = R * Math.cbrt(Math.random());
+      const ex = Math.cos(a) * sr * d, ey = h * d, ez = Math.sin(a) * sr * d;
+      const cx = Math.floor((x + ex) * INV), cy = Math.floor((y + ey) * INV), cz = Math.floor((z + ez) * INV);
+      if (cx < 1 || cx > NX - 2 || cz < 1 || cz > NZ - 2 || cy < 0 || cy >= yUse) continue;
+      const i = (cy * NZ + cz) * NX + cx, m = mat[i]; if (!m || Math.random() > HOLE_W[m] * (1.15 - d / R)) continue;
+      const v = 5 + 9 * (1 - d / R), l = d + .01;
+      shed(i, 1.2, -ex / l * v - ez / l * 5, -ey / l * v + 2, -ez / l * v + ex / l * 5, .6); delVox(i); H.ate++; structDirty = true;
+    }
+    const c0 = cr + .5, c02 = c0 * c0 * INV * INV, gx = x * INV, gy = y * INV, gz = z * INV, q = Math.ceil(c0 * INV);   // nothing survives inside the horizon
+    for (let yy = Math.max(0, Math.floor(gy) - q), y1 = Math.min(yUse - 1, Math.floor(gy) + q); yy <= y1; yy++) for (let zz = Math.max(1, Math.floor(gz) - q), z1 = Math.min(NZ - 2, Math.floor(gz) + q); zz <= z1; zz++)
+      for (let xx = Math.max(1, Math.floor(gx) - q), x1 = Math.min(NX - 2, Math.floor(gx) + q), i = (yy * NZ + zz) * NX + xx; xx <= x1; xx++, i++)
+        if (mat[i] && (xx + .5 - gx) ** 2 + (yy + .5 - gy) ** 2 + (zz + .5 - gz) ** 2 < c02) { delVox(i); H.ate++; structDirty = true; }
+    for (const c of chunks.slice()) {   // falling bodies are dragged in, broken up at the horizon and swallowed
+      if (c.dead) continue;
+      const p = c.mesh.position, ex = x - p.x, ey = y - p.y, ez = z - p.z, d = Math.hypot(ex, ey, ez);
+      if (d > R + 8) continue;
+      if (d < cr + 1.2 && (c.n < 700 || d < cr * .8)) { H.ate += c.n; removeChunk(c); continue; }
+      if (d < cr + 3 && c.n >= 700 && c.gen < 5 && chunks.length < MAX_CHUNKS && (c.hf = (c.hf || 0) - dt) <= 0) { c.hf = .3; fracture(c, tv2.set(x, y, z), 14); continue; }
+      const a = (30 + 30 * u) * dt / (d + .5), e = Math.exp(-.8 * dt);
+      c.vel.multiplyScalar(e); c.vel.x += ex * a; c.vel.y += ey * a + G * dt * .9; c.vel.z += ez * a; c.rest = 0;
+    }
+    if (mode !== 'jet') {   // and so is whoever stands too close
+      const ex = x - pl.x, ez = z - pl.z, d = Math.hypot(ex, y - pl.y - 1, ez);
+      if (d < R + 6 && d > 1) { const a = 28 * (1 - d / (R + 6)) * dt / d; pl.vx += ex * a; pl.vz += ez * a; }
+    }
+    if ((H.tick -= dt) <= 0) { H.tick = .2; titanHit(x, y, z, R * .5); }
+    if (Math.random() < .6) {   // a spark falling in along the disc
+      const a = Math.random() * 6.283, r = cr * (1.5 + Math.random()), cs = Math.cos(a), sn = Math.sin(a);
+      fx(x + cs * r, y + (Math.random() - .5) * cr * .3, z + sn * r, -sn * 6 - cs * 5, 0, cs * 6 - sn * 5, .22 + .1 * u, .3, 1, 0);
+    }
+    const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    if (cd < 60) shake = Math.max(shake, (.01 + .025 * u) / (1 + cd * .05));
+  } else {
+    const k = Math.max(0, 1 - fin / .4); H.g.scale.setScalar(2.3 * k * k + .02); H.light.intensity = 220 + 900 * (1 - k);
+    if (fin >= .4) {   // collapse: a cold shock, not a fireball; whatever it did not swallow is thrown back out
+      H.on = false; H.g.visible = false; H.r2 = 0; H.wt = 0; H.wave.position.set(x, y, z); H.wave.visible = true;
+      damageSphere(x, y, z, 5.2, 2600, 0, .3, 0, 3); titanHit(x, y, z, 6); puff(x, y, z, 40, 6, 5);
+      blast = new THREE.Vector3(x, y, z); blast.s = 3.2; for (const c of chunks) if (!c.dead) kick(c);
+      const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+      shake = Math.min(.12, shake + .8 / (1 + cd * .3)); boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2); tone('sine', 900, 40, .9, .12);
+      if (mode !== 'jet') { const pd = Math.hypot(x - pl.x, z - pl.z) + .5; if (pd < 14) { const j = 16 / (1 + pd * .3); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
+      later(.08, () => { for (let q = 0; q < 10; q++) { const a = q / 10 * 6.283, ox = Math.cos(a), oz = Math.sin(a); damageSphere(x + ox * 7, y, z + oz * 7, 3, 1300, ox, .4, oz, 3); } });
+      for (let i = 0; i < pc; i++) {
+        const o = i * STR, ex = PA[o] - x, ey = PA[o + 1] - y, ez = PA[o + 2] - z, d = Math.hypot(ex, ey, ez) + .3;
+        if (d < 16) { const v = 26 / (1 + d * .15); PA[o + 3] = ex / d * v; PA[o + 4] = ey / d * v + 6; PA[o + 5] = ez / d * v; PA[o + 13] = 0; }
+      }
+      say(H.ate.toLocaleString('en-US') + ' BLOCKS SWALLOWED', 2.6);
+      shot(new THREE.Vector3(x, y, z), 38, 10, 3, .4);
+    }
+  }
 }
 
 // ───────────────────────── the nuke: a vaporised core, then a shock front that tests every voxel it passes
@@ -1714,7 +1868,7 @@ function updateJet(dt) {
 // stands on whatever is under its feet, leaps 16 m, punches where the crosshair points and slams the ground; a slam in
 // the air becomes a dive that goes down through the floors of a building.
 const BM = [0x3f6f9e, 0x23272e, 0x2c4d70].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .8, flatShading: true }));
-const brute = { g: new THREE.Group(), ph: 0, pc: 1, amp: 0, act: 0, t: 0, arm: 0, hit: false, dive: 0, camD: 14, cy: 0, lean: 0 };
+const brute = { g: new THREE.Group(), ph: 0, pc: 1, amp: 0, act: 0, t: 0, arm: 0, hit: false, dive: 0, camD: 14, cy: 0, lean: 0, spread: 0, side: 2.6 };
 {
   const B = brute, box = (par, w, h, d, x, y, z, m = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m === 3 ? hotMat : BM[m]); b.position.set(x, y, z); b.castShadow = m !== 3; par.add(b); return b; };
   const pivot = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; };
@@ -1839,16 +1993,21 @@ function updateBrute(dt) {
     aL = aR = u < .5 ? 3 * ease(u / .5) : u < .62 ? lerp(3, .7, ((u - .5) / .12) ** 2) : lerp(.7, 0, ease((u - .62) / .38));
     bend = u < .5 ? .25 * ease(u / .5) : u < .62 ? lerp(.25, -.7, (u - .5) / .12) : lerp(-.7, 0, ease((u - .62) / .38));
   } else if (B.dive) aL = aR = 2.6;
-  B.armL.rotation.x = aL; B.armR.rotation.x = aR; B.body.rotation.set(bend, twist, 0);
+  const beams = keys.KeyB && !B.act && !B.dive && !cine;
+  if (beams) aL = aR = 1.5 + pl.pitch * .9;   // both arms out along the line of sight
+  B.spread += ((beams ? .5 : 0) - B.spread) * (1 - Math.exp(-12 * dt));
+  B.armL.rotation.set(aL, 0, -B.spread); B.armR.rotation.set(aR, 0, B.spread); B.body.rotation.set(bend, twist, 0);
   shake *= Math.exp(-9 * dt);
   if (!cine) {   // over the right shoulder, pulled in when something is in the way
     const c2 = Math.cos(pl.pitch), lx = -sn * c2, ly = Math.sin(pl.pitch), lz = -cs * c2, hx = pl.x, hy = B.cy + 7, hz = pl.z;
-    let dx = -lx * 14 + cs * 2.6, dy = -ly * 14 + 1.6, dz = -lz * 14 - sn * 2.6; const len = Math.hypot(dx, dy, dz); dx /= len; dy /= len; dz /= len;
+    B.side += ((beams ? 7 : 2.6) - B.side) * (1 - Math.exp(-5 * dt));   // firing: slide out to the side, so the beams are seen from an angle and not end-on
+    let dx = -lx * 14 + cs * B.side, dy = -ly * 14 + 1.6 + (B.side - 2.6) * .35, dz = -lz * 14 - sn * B.side; const len = Math.hypot(dx, dy, dz); dx /= len; dy /= len; dz /= len;
     const t = raycast(hx, hy, hz, dx, dy, dz, len), d = t < 0 ? len : Math.max(7, t - .7);
     B.camD += (d - B.camD) * (1 - Math.exp(-(d < B.camD ? 22 : 3) * dt));
     camera.position.set(hx + dx * B.camD, Math.max(.6, hy + dy * B.camD), hz + dz * B.camD);
     camera.rotation.set(pl.pitch + (Math.random() - .5) * shake, pl.yaw + (Math.random() - .5) * shake, 0);
   }
+  if (beams) { B.g.updateMatrixWorld(true); B.armL.localToWorld(hbO[0].set(0, -4.2, 0)); B.armR.localToWorld(hbO[1].set(0, -4.2, 0)); handBeams(dt, 3.2, 1.7, 900, B.camD + 3); }
 }
 
 // ───────────────────────── titan: a 23 m golem of 0.8 m blocks that chooses its own targets
@@ -2178,7 +2337,7 @@ repC.width = RW * RCOL; repC.height = RH * (RN / RCOL); repEl.width = RW; repEl.
 const repG = repC.getContext('2d', { alpha: false }), repO = repEl.getContext('2d', { alpha: false });
 let recI = 0, recN = 0, recT = 0, hot = 0, replay = null;
 function record(rdt) {   // called straight after the frame is drawn, while the canvas still holds it
-  if (chunks.length || shots.length || nuke || titan.on || mode !== 'foot') hot = 1.2;
+  if (chunks.length || shots.length || nuke || hole.on || titan.on || mode !== 'foot') hot = 1.2;
   if ((hot -= rdt) <= 0 || (recT += rdt) < 1 / 30 || !cv.width || !cv.height) return;   // nothing to copy while the page has no size
   recT = 0; repG.drawImage(cv, (recI % RCOL) * RW, ((recI / RCOL) | 0) * RH, RW, RH); recI = (recI + 1) % RN; if (recN < RN) recN++;
 }
@@ -2200,7 +2359,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   const dt = rdt * timeScale;
   runTimers(dt);
   if (mode === 'foot') updatePlayer(dt); else if (mode === 'brute') updateBrute(dt);
-  updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepNuke(dt, rdt); updateTitan(dt); stepEngineer(dt);
+  updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepEngineer(dt);
   stepCine(rdt);
   if (AC) engG.setTargetAtTime(mode === 'jet' ? .2 + jet.spd / 250 : 0, AC.currentTime, .15);
   acc += dt; let steps = 0;
@@ -2254,11 +2413,11 @@ requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, hole, holeOpen, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
-    mode, weapon, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
+    mode, weapon, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>
 </body>
 </html>
