@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Demolition</title>
+<link rel="icon" href="data:,">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#b9cbd9;font:13px/1.45 ui-monospace,Consolas,monospace;color:#fff}
   canvas{display:block}
@@ -28,6 +29,7 @@
   #touch,#start p.tc{display:none}
   html:has(body.touch),body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   body.touch #touch,body.touch #start p.tc{display:block}
+  body.touch #start:not([style*="none"])~#touch{display:none}   /* nothing to press while the menu is up */
   body.touch #start p.kb{display:none}
   body.touch #start h1{font-size:30px}
   body.touch #hud{left:max(12px,env(safe-area-inset-left));font-size:11px;white-space:pre-wrap}
@@ -50,10 +52,6 @@
 </head>
 <body>
 <div id="hud"></div><div id="cross"></div><div id="bar"></div><div id="lbox"></div><canvas id="rep"></canvas><div id="replab">&#9664;&#9664; REPLAY</div><div id="flash"></div><div id="msg"></div>
-<div id="touch"><div id="tstick"><div id="tknob"></div></div>
-  <div id="tact"><button data-k="KeyE">CHARGE</button><button data-k="KeyQ">BLOW</button><button data-k="KeyT">AI</button><button data-k="KeyG">TITAN</button><button data-k="KeyF">JET</button><button data-k="Escape">MENU</button><button data-k="KeyR">RESET</button><button data-k="KeyV">REPLAY</button><button data-k="KeyC">CAM</button></div>
-  <button id="tjump">JUMP</button><button id="talt">SMASH</button><button id="tfire">FIRE</button>
-</div>
 <div id="start"><div>
   <h1>DEMOLITION</h1>
   <div id="scenes"></div>
@@ -61,11 +59,17 @@
   <p class="kb">WASD move · Mouse or arrow keys look · Shift run · Space jump</p>
   <p class="kb">1 hammer · 2 rockets · 3 airstrike · 4 meteors · 5 orbital beam · 6 nuke · LMB fire · RMB heavy smash · Wheel hammer power</p>
   <p class="kb">E plant charge · Q detonate · T AI demolition engineer · G wake the titan · F fly the jet (LMB missiles, RMB nuke)</p>
+  <p class="kb">H become the brute: an 8 m giant (LMB punch, RMB slam or dive, Space leap)</p>
   <p class="kb">C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
   <p class="tc">pick a scene, then tap anywhere to start · best in landscape</p>
   <p class="tc">left thumb moves (push to the edge to run) · right thumb looks · hold FIRE to shoot and aim at once</p>
   <p class="tc">CHARGE plants and BLOW detonates · AI sends the demolition engineer · in the JET the left stick turns and sets the speed: forward fast, back slow</p>
+  <p class="tc">BRUTE makes you a giant: PUNCH, SLAM (in the air it becomes a dive) and JUMP to leap · tap HAMMER again for more power</p>
 </div></div>
+<div id="touch"><div id="tstick"><div id="tknob"></div></div>
+  <div id="tact"><button data-k="KeyE">CHARGE</button><button data-k="KeyQ">BLOW</button><button data-k="KeyT">AI</button><button data-k="KeyG">TITAN</button><button data-k="KeyF">JET</button><button data-k="KeyH">BRUTE</button><button data-k="Escape">MENU</button><button data-k="KeyR">RESET</button><button data-k="KeyV">REPLAY</button><button data-k="KeyC">CAM</button></div>
+  <button id="tjump">JUMP</button><button id="talt">SMASH</button><button id="tfire">FIRE</button>
+</div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -1261,6 +1265,7 @@ document.addEventListener('mousemove', e => {
   pl.yaw -= e.movementX * .0022; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - e.movementY * .0022));
 });
 function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
+  if (mode === 'brute') { brutePress(btn); return; }
   if (mode === 'jet') { if (btn === 0) firing = true; else if (btn === 2) jetNuke(); return; }
   if (weapon === 0) {
     if (swing) return;
@@ -1288,25 +1293,28 @@ function command(c) {   // one key press, from the keyboard or a touch button
   if (cine) endCine();
   if (c === 'Escape' && freeLook) { freeLook = false; startEl.style.display = 'grid'; }
   if (c === 'KeyR') reset(); else if (c === 'KeyE') { if (mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
-  else if (c === 'KeyF') boardJet(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
+  else if (c === 'KeyF') boardJet(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Space' && mode === 'jet') jetNuke();
   else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
     const d = +c[5] - 1;
-    if (!active()) { if (d < SCENES.length) setLevel(d); } else if (d < WEAP.length) { weapon = d; firing = false; drawBar(); }
+    if (!active()) { if (d < SCENES.length) setLevel(d); }
+    else if (d < WEAP.length) { if (touchUI && !d && !weapon) power = power >= 4 ? .5 : power * 2; weapon = d; firing = false; drawBar(); }   // touch: HAMMER again steps its power
   }
 }
-const WEAPT = ['HAMMER', 'ROCKETS', 'STRIKE', 'METEORS', 'BEAM', 'NUKE'], altEl = document.getElementById('talt');
+const WEAPT = ['HAMMER', 'ROCKETS', 'STRIKE', 'METEORS', 'BEAM', 'NUKE'], altEl = document.getElementById('talt'), fireEl = document.getElementById('tfire');
 function drawBar() {
   if (touchUI) {   // tappable weapon buttons instead of the key legend
-    const jetOn = mode === 'jet';
-    document.body.classList.toggle('jet', jetOn); altEl.textContent = jetOn ? 'NUKE' : 'SMASH'; altEl.style.display = jetOn || weapon === 0 ? '' : 'none';
+    const jetOn = mode === 'jet', big = mode === 'brute';
+    document.body.classList.toggle('jet', jetOn); altEl.textContent = jetOn ? 'NUKE' : big ? 'SLAM' : 'SMASH'; altEl.style.display = jetOn || big || weapon === 0 ? '' : 'none';
+    fireEl.textContent = big ? 'PUNCH' : 'FIRE';
     barEl.innerHTML = jetOn ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}`
-      : WEAPT.map((w, i) => `<span data-k="Digit${i + 1}"${i === weapon ? ' class="on"' : ''}>${w}${cool[i] > .5 ? ' ' + Math.ceil(cool[i]) : ''}</span>`).join('');
+      : big ? '<b>BRUTE</b>   walk through anything   SLAM in the air to dive'
+      : WEAPT.map((w, i) => `<span data-k="Digit${i + 1}"${i === weapon ? ' class="on"' : ''}>${w}${i ? '' : ' ×' + power}${cool[i] > .5 ? ' ' + Math.ceil(cool[i]) : ''}</span>`).join('');
     return;
   }
-  barEl.innerHTML = mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
+  barEl.innerHTML = mode === 'brute' ? '<b>BRUTE</b>   LMB punch   RMB slam (in the air: dive)   Space leap   H human again' : mode === 'jet' ? `<b>JET</b>   ${jet.spd | 0} m/s   alt ${jet.pos.y | 0} m   W/S throttle   LMB missiles   RMB nuke ${jet.nukeT > 0 ? Math.ceil(jet.nukeT) + ' s' : '<b>READY</b>'}   F eject`
     : WEAP.map((w, i) => (i === weapon ? `<b>[${i + 1} ${w}]</b>` : `${i + 1} ${w}`) + (cool[i] > .5 ? ' ' + Math.ceil(cool[i]) + 's' : '')).join('   ');
 }
 const scenesEl = document.getElementById('scenes');
@@ -1321,7 +1329,7 @@ document.addEventListener('keyup', e => { keys[e.code] = false; });
 // buttons stand in for the keys. A touch that starts on FIRE also looks, so one thumb can shoot and aim together.
 if (touchUI) {
   document.body.classList.add('touch');
-  const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), fireEl = document.getElementById('tfire'), SR = 52;
+  const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), SR = 52;
   let moveId = -1, lookId = -1, fireId = -1, mx = 0, my = 0, lx = 0, ly = 0;
   const down = e => {
     e.preventDefault();
@@ -1384,7 +1392,7 @@ function reset() {
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = 1.15;
   titan.on = false; titan.root.visible = tBeam.visible = false;
-  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = false; mode = 'foot'; firing = false;
+  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = false; mode = 'foot'; firing = false;
   eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); cineCool = 0; timeScale = 1; cool.fill(0); solveWait = 0;
   const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = SCENES[level].ext || 27, res = wide ? 4096 : 2048, sk = ext / 27;
   sun.position.set(CX - 22 * sk, 5 + 33 * sk, CZ - 20 * sk); sc.far = 120 * sk;   // taller scenes need the light further back
@@ -1605,6 +1613,7 @@ function leaveJet(x, y, z) {
 }
 function boardJet() {
   if (cine) return;
+  if (mode === 'brute') bruteToggle();
   if (mode === 'jet') { leaveJet(jet.pos.x, jet.pos.y, jet.pos.z); say('EJECTED', 1.5); return; }
   mode = 'jet'; jet.on = jet.pilot = true; jet.g.visible = true; firing = false;
   jet.pos.set(CX + Math.sin(pl.yaw) * 240, 60, CZ + Math.cos(pl.yaw) * 240); jet.yaw = pl.yaw; jet.pitch = jet.roll = 0; pl.pitch = -.08; jet.spd = jet.thr = 50;
@@ -1658,6 +1667,148 @@ function updateJet(dt) {
     const c2 = Math.cos(pl.pitch), lx = -Math.sin(pl.yaw) * c2, ly = Math.sin(pl.pitch), lz = -Math.cos(pl.yaw) * c2;
     camera.position.set(p.x - lx * 17, Math.max(1, p.y - ly * 17 + 3.6), p.z - lz * 17);
     camera.rotation.set(pl.pitch + (Math.random() - .5) * shake, pl.yaw + (Math.random() - .5) * shake, J.roll * .22);
+  }
+}
+
+// ───────────────────────── brute: the player as an 8 m giant, seen from behind
+// It does not collide with the world: whatever its silhouette overlaps is knocked out, so it walks through walls. It
+// stands on whatever is under its feet, leaps 16 m, punches where the crosshair points and slams the ground; a slam in
+// the air becomes a dive that goes down through the floors of a building.
+const BM = [0x3f6f9e, 0x23272e, 0x2c4d70].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .8, flatShading: true }));
+const brute = { g: new THREE.Group(), ph: 0, pc: 1, amp: 0, act: 0, t: 0, arm: 0, hit: false, dive: 0, camD: 14, cy: 0, lean: 0 };
+{
+  const B = brute, box = (par, w, h, d, x, y, z, m = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m === 3 ? hotMat : BM[m]); b.position.set(x, y, z); b.castShadow = m !== 3; par.add(b); return b; };
+  const pivot = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; };
+  B.body = pivot(B.g, 0, 3.3, 0);                                                       // hips: the torso leans and twists from here
+  box(B.body, 2.7, 1.5, 1.75, 0, .55, 0, 1); box(B.body, 3.5, 2, 2, 0, 2.2, 0); box(B.body, 4.7, 1.15, 2.25, 0, 3.45, .1, 2);   // trunks, chest, shoulders
+  B.head = box(B.body, 1.3, 1.3, 1.35, 0, 4.6, -.35); box(B.head, .24, .13, .1, -.3, .12, -.7, 3); box(B.head, .24, .13, .1, .3, .12, -.7, 3);
+  for (const s of [-1, 1]) {
+    const L = pivot(B.g, s * .85, 3.3, 0); box(L, 1.25, 2.6, 1.45, 0, -1.3, 0); box(L, 1.45, .75, 2, 0, -2.93, -.25, 1);          // leg, boot
+    const A = pivot(B.body, s * 2.8, 3.5, 0); box(A, 1.15, 2.2, 1.2, 0, -.9, 0); box(A, 1.65, 2.3, 1.7, 0, -3, 0, 1);            // arm, iron gauntlet
+    if (s < 0) { B.legL = L; B.armL = A; } else { B.legR = L; B.armR = A; }
+  }
+  B.g.visible = false; scene.add(B.g);
+}
+function bruteToggle() {
+  const B = brute; if (mode === 'jet') return;
+  firing = false; puff(pl.x, pl.y + 3.5, pl.z, 30, 4, 6);
+  if (mode === 'brute') { mode = 'foot'; B.g.visible = false; pl.vx = pl.vz = 0; pl.camY = pl.y + 1.6; say('HUMAN AGAIN', 1.4); drawBar(); return; }
+  mode = 'brute'; B.g.visible = true; B.act = B.dive = B.amp = B.lean = 0; B.cy = pl.y; B.camD = 6; pl.pitch = clampv(pl.pitch, -.5, .25);
+  roar(.6); shake = .08; say('YOU ARE THE BRUTE', 2.2); drawBar();
+}
+function bruteCarve(cx, cy, cz, ux, uz) {   // clears the body's silhouette from foot level up; the floor underfoot is left alone
+  const x0 = Math.max(1, Math.floor((cx - 2.5) * INV)), x1 = Math.min(NX - 2, Math.floor((cx + 2.5) * INV));
+  const z0 = Math.max(1, Math.floor((cz - 2.5) * INV)), z1 = Math.min(NZ - 2, Math.floor((cz + 2.5) * INV));
+  const y0 = Math.max(0, Math.floor((cy + .01) * INV)), y1 = Math.min(NY - 2, Math.floor((cy + 8.4) * INV));
+  let broken = 0;
+  for (let y = y0; y <= y1; y++) {
+    const h = (y + .5) * VS - cy, r = h < 4.7 ? 1.5 : h < 7.1 ? 2.5 : 1.1, r2 = r * r;   // legs, shoulders, head
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const i = (y * NZ + z) * NX + x, m = mat[i]; if (!m) continue;
+      const ex = (x + .5) * VS - cx, ez = (z + .5) * VS - cz; if (ex * ex + ez * ez >= r2) continue;
+      shed(i, 2.5, ux * 7 + ex * 2.5, 1 + Math.random() * 3, uz * 7 + ez * 2.5, m === GLASS ? 1 : .5); delVox(i); broken++;
+    }
+  }
+  if (broken) structDirty = true;
+  return broken;
+}
+function bruteFloor(x, y, z) {   // something to stand on just under the feet
+  return solidW(x, y - .02, z) || solidW(x + .9, y - .02, z) || solidW(x - .9, y - .02, z) || solidW(x, y - .02, z + .9) || solidW(x, y - .02, z - .9);
+}
+function bruteBlow(x, y, z, R, P, dx, dy, dz, tR) {   // a fist or the feet land
+  let n = damageSphere(x, y, z, R, P, dx, dy, dz, 3), th = 0;
+  for (let r = tR; r <= tR + 3 && th < 7; r += .75) th += titanHit(x, y, z, r);   // reaches deeper where earlier blows already hollowed the titan out
+  n += th;
+  puff(x, y, z, 10 + Math.min(20, n >> 3), R, R); shake = Math.min(.12, shake + .02 + R * .012);
+  boom(.5 + R * .1, 260, .25 + R * .12); if (n) boom(.5, 1800, .14);
+  return n;
+}
+function brutePress(btn) {
+  const B = brute; if (B.act) return;
+  if (btn === 0) { B.act = 1; B.arm ^= 1; firing = true; }
+  else if (btn === 2) { if (pl.ground) B.act = 2; else if (!B.dive) { B.dive = 1; pl.vy = -42; pl.vx *= .3; pl.vz *= .3; tone('sawtooth', 300, 70, .5, .08); } }
+  B.t = 0; B.hit = false;
+}
+function updateBrute(dt) {
+  const B = brute, sn = Math.sin(pl.yaw), cs = Math.cos(pl.yaw); shadowDirty = true;
+  pl.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
+  pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.6 * dt, -1.2, 1.2);
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + tF, s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + tS;
+  let wx = -sn * f + cs * s, wz = -cs * f - sn * s; const l = Math.hypot(wx, wz); if (l > 0) { const m = (B.act === 2 ? 3 : 12) * Math.min(1, l) / l; wx *= m; wz *= m; }
+  const k = 1 - Math.exp(-(pl.ground ? 7 : .9) * dt); pl.vx += (wx - pl.vx) * k; pl.vz += (wz - pl.vz) * k;
+  if (keys.Space && pl.ground && B.act !== 2) {   // the leap: about 16 m up and 40 m along
+    pl.vy = 25; pl.ground = false; pl.vx *= 1.7; pl.vz *= 1.7; puff(pl.x, pl.y + .5, pl.z, 16, 3, 4); boom(.6, 180, .5); shake = Math.min(.1, shake + .03);
+  }
+  pl.x = clampv(pl.x + pl.vx * dt, 1, NX * VS - 1); pl.z = clampv(pl.z + pl.vz * dt, 1, NZ * VS - 1);   // it stays inside the destructible city
+  const sp = Math.hypot(pl.vx, pl.vz), ux = sp > .5 ? pl.vx / sp : -sn, uz = sp > .5 ? pl.vz / sp : -cs;
+  const smashed = bruteCarve(pl.x, pl.y, pl.z, ux, uz);
+  if (smashed > 40) { shake = Math.min(.08, shake + .01); if (Math.random() < .25) boom(.35, 700, .2); }
+  // gravity, and landing on the ground or on whatever is still there
+  pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
+  if (pl.vy <= 0) for (let yy = pl.y; ; yy = Math.max(ny, yy - VS)) {
+    if (yy <= 0) { ny = 0; land = true; break; }
+    if (bruteFloor(pl.x, yy, pl.z)) { ny = (Math.floor((yy - .02) * INV) + 1) * VS; land = true; break; }
+    if (yy <= ny) break;
+  }
+  pl.y = ny;
+  if (land) {
+    const v = -pl.vy;
+    if (!pl.ground && (v > 16 || B.dive)) bruteBlow(pl.x, pl.y - .3, pl.z, Math.min(5.5, 1.8 + v * .09), 1700, 0, -1, 0, 2.2);   // a hard landing goes through what it lands on
+    else if (!pl.ground && v > 6) { puff(pl.x, pl.y + .3, pl.z, 12, 2.5, 3); boom(.45, 150, .4); shake = Math.min(.08, shake + .025); }
+    if (B.dive && pl.y > .3 && B.dive++ < 12) { pl.vy = -30; pl.ground = false; }   // the dive carries on down through the next floor
+    else { B.dive = 0; pl.vy = 0; pl.ground = true; }
+  } else pl.ground = false;
+  // punches and the slam
+  if (firing && !B.act && !cine) brutePress(0);
+  if (B.act) {
+    const u = (B.t += dt / (B.act === 1 ? .3 : .6));
+    if (!B.hit && u >= (B.act === 1 ? .45 : .62)) {
+      B.hit = true;
+      const c2 = Math.cos(pl.pitch), lx = -sn * c2, ly = Math.sin(pl.pitch), lz = -cs * c2;
+      if (B.act === 1) {   // at the titan if it is in the way, else at the crosshair when that is within reach, else straight ahead
+        let hx = pl.x + lx * 5, hy = pl.y + 5.6 + ly * 5, hz = pl.z + lz * 5, r = 3;
+        for (; r <= 7.5; r += .75) if (titanTouch(pl.x + lx * r, pl.y + 5.6 + ly * r, pl.z + lz * r)) break;
+        if (r <= 7.5) { r += .8; hx = pl.x + lx * r; hy = pl.y + 5.6 + ly * r; hz = pl.z + lz * r; }
+        else if (aim(60) >= 0 && Math.hypot(aimP.x - pl.x, aimP.y - pl.y - 5, aimP.z - pl.z) < 8) { hx = aimP.x + lx * .6; hy = aimP.y + ly * .6; hz = aimP.z + lz * .6; }
+        bruteBlow(hx, Math.max(.6, hy), hz, 3, 1600, lx, ly, lz, 1.5);
+      } else {             // the ground jumps under both fists and a ring of force runs outward
+        const x = pl.x - sn * 3, y = pl.y + .9, z = pl.z - cs * 3;
+        bruteBlow(x, y, z, 3.6, 1800, -sn, -.5, -cs, 2.4); shake = .12; boom(1, 110, 1.1);
+        for (const [rad, R, P, n, t] of [[5.6, 2.6, 1400, 8, .07], [9.5, 2.3, 1000, 12, .16]]) later(t, () => {
+          for (let q = 0; q < n; q++) { const a = q / n * 6.283, ox = Math.cos(a), oz = Math.sin(a); damageSphere(x + ox * rad, y, z + oz * rad, R, P, ox, .6, oz, 3); puff(x + ox * rad, y, z + oz * rad, 5, R, R); }
+          titanHit(x, y + 2, z, rad * .35);
+        });
+      }
+    }
+    if (u >= 1) B.act = 0;
+  }
+  // pose
+  B.amp += ((pl.ground ? Math.min(.75, sp * .07) : 0) - B.amp) * (1 - Math.exp(-8 * dt)); B.ph += sp * dt * .42;
+  const sw = B.amp * Math.sin(B.ph), cw = Math.cos(B.ph), air = pl.ground ? 0 : 1, u = B.act ? Math.min(1, B.t) : 0;
+  if (pl.ground && sp > 2 && cw * B.pc < 0) { boom(.3, 120, .28); shake = Math.min(.06, shake + .012); puff(pl.x, pl.y + .3, pl.z, 4, 1.6, 2); }   // footfall
+  B.pc = cw;
+  B.lean += ((B.dive ? 1.1 : Math.min(.3, sp * .02) + air * .25) - B.lean) * (1 - Math.exp(-9 * dt));
+  B.cy += (pl.y - B.cy) * (1 - Math.exp(-14 * dt));
+  B.g.position.set(pl.x, pl.y + Math.abs(sw) * .25, pl.z); B.g.rotation.y = pl.yaw;
+  B.legL.rotation.x = sw + air * .5; B.legR.rotation.x = -sw - air * .35;
+  let aL = -sw * .7 - air * .6, aR = sw * .7 - air * .6, twist = 0, bend = -B.lean;
+  if (B.act === 1) {     // wind back, drive the fist out along the line of sight, recover
+    const a = u < .25 ? lerp(0, -.8, ease(u / .25)) : u < .45 ? lerp(-.8, 1.55 + pl.pitch, (u - .25) / .2) : lerp(1.55 + pl.pitch, 0, ease((u - .45) / .55));
+    twist = (B.arm ? -1 : 1) * (u < .25 ? -.3 * ease(u / .25) : u < .45 ? lerp(-.3, .45, (u - .25) / .2) : lerp(.45, 0, ease((u - .45) / .55)));
+    if (B.arm) aR = a; else aL = a;
+  } else if (B.act === 2) {
+    aL = aR = u < .5 ? 3 * ease(u / .5) : u < .62 ? lerp(3, .7, ((u - .5) / .12) ** 2) : lerp(.7, 0, ease((u - .62) / .38));
+    bend = u < .5 ? .25 * ease(u / .5) : u < .62 ? lerp(.25, -.7, (u - .5) / .12) : lerp(-.7, 0, ease((u - .62) / .38));
+  } else if (B.dive) aL = aR = 2.6;
+  B.armL.rotation.x = aL; B.armR.rotation.x = aR; B.body.rotation.set(bend, twist, 0);
+  shake *= Math.exp(-9 * dt);
+  if (!cine) {   // over the right shoulder, pulled in when something is in the way
+    const c2 = Math.cos(pl.pitch), lx = -sn * c2, ly = Math.sin(pl.pitch), lz = -cs * c2, hx = pl.x, hy = B.cy + 7, hz = pl.z;
+    let dx = -lx * 14 + cs * 2.6, dy = -ly * 14 + 1.6, dz = -lz * 14 - sn * 2.6; const len = Math.hypot(dx, dy, dz); dx /= len; dy /= len; dz /= len;
+    const t = raycast(hx, hy, hz, dx, dy, dz, len), d = t < 0 ? len : Math.max(7, t - .7);
+    B.camD += (d - B.camD) * (1 - Math.exp(-(d < B.camD ? 22 : 3) * dt));
+    camera.position.set(hx + dx * B.camD, Math.max(.6, hy + dy * B.camD), hz + dz * B.camD);
+    camera.rotation.set(pl.pitch + (Math.random() - .5) * shake, pl.yaw + (Math.random() - .5) * shake, 0);
   }
 }
 
@@ -1769,7 +1920,7 @@ function titanBlow(x, y, z, R, P, fX, fY, fZ) {   // a fist or a foot lands
   damageSphere(x, y, z, R, P, fX, fY, fZ, 3); puff(x, y, z, 18, R * 1.4, R * 1.2);
   const d = Math.hypot(x - camera.position.x, z - camera.position.z);
   shake = Math.min(.1, shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9);
-  if (mode === 'foot') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < R + 3 && pl.y < y + 4) { pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
+  if (mode !== 'jet') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < R + 3 && pl.y < y + 4) { pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
 }
 function updateTitan(dt) {
   const T = titan; if (!T.on) return;
@@ -1798,7 +1949,7 @@ function updateTitan(dt) {
       if (dist > .5) T.yaw += clampv(err * 3, -1, 1) * dt;
       if (T.state === T_SEEK) {
         if (dist > reach) { if (Math.abs(err) < .7) walk = T.hunt > 0 ? 6.5 : 4.4; }
-        else if (T.hunt > 0) { if (mode === 'foot') { T.state = T_SMASH; T.t = 0; T.th0 = 0; T.armT = 0; T.hit = false; } }
+        else if (T.hunt > 0) { if (mode !== 'jet') { T.state = T_SMASH; T.t = 0; T.th0 = 0; T.armT = 0; T.hit = false; } }
         else if (T.th > 60) { T.state = T_SMASH; T.t = 0; T.th0 = T.th; T.armT = 0; T.hit = false; }
         else { T.done.push([T.tx, T.tz, 45]); T.think = 0; }
       } else if (T.th0) {   // wading on through the target while the arms come down
@@ -1988,8 +2139,8 @@ repC.width = RW * RCOL; repC.height = RH * (RN / RCOL); repEl.width = RW; repEl.
 const repG = repC.getContext('2d', { alpha: false }), repO = repEl.getContext('2d', { alpha: false });
 let recI = 0, recN = 0, recT = 0, hot = 0, replay = null;
 function record(rdt) {   // called straight after the frame is drawn, while the canvas still holds it
-  if (chunks.length || shots.length || nuke || titan.on || mode === 'jet') hot = 1.2;
-  if ((hot -= rdt) <= 0 || (recT += rdt) < 1 / 30) return;
+  if (chunks.length || shots.length || nuke || titan.on || mode !== 'foot') hot = 1.2;
+  if ((hot -= rdt) <= 0 || (recT += rdt) < 1 / 30 || !cv.width || !cv.height) return;   // nothing to copy while the page has no size
   recT = 0; repG.drawImage(cv, (recI % RCOL) * RW, ((recI / RCOL) | 0) * RH, RW, RH); recI = (recI + 1) % RN; if (recN < RN) recN++;
 }
 function toggleReplay() {
@@ -2009,7 +2160,7 @@ let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, fps = 0, solveMs = 0,
 function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
   const dt = rdt * timeScale;
   runTimers(dt);
-  if (mode === 'foot') updatePlayer(dt);
+  if (mode === 'foot') updatePlayer(dt); else if (mode === 'brute') updateBrute(dt);
   updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepNuke(dt, rdt); updateTitan(dt); stepEngineer(dt);
   stepCine(rdt);
   if (AC) engG.setTargetAtTime(mode === 'jet' ? .2 + jet.spd / 250 : 0, AC.currentTime, .15);
@@ -2064,7 +2215,7 @@ requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
     mode, weapon, shots: shots.length, nuke: !!nuke, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };

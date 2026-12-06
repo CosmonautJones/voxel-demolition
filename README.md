@@ -1,6 +1,6 @@
 # Voxel Demolition
 
-A first-person demolition sandbox in a single HTML file. Walk a voxel city with a sledgehammer, call in an airstrike, fly a jet over it, wake a titan, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
+A first-person demolition sandbox in a single HTML file. Walk a voxel city with a sledgehammer, call in an airstrike, fly a jet over it, wake a titan, become an 8 m giant yourself, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
@@ -25,12 +25,15 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
+| H | Become the brute, or turn back |
 | C | Cinematic camera on or off |
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
 
 In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
+
+As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
 Scenes: office block, tower, domino row, house, city (nine lots, 239,000 voxels) and Metropolis (614,000 voxels, towers up to 57 m).
 
@@ -46,10 +49,16 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **Right thumb:** drag to look.
 - **FIRE:** hold to shoot, and drag from the button to aim with the same thumb. SMASH is the heavy hammer blow and JUMP jumps.
 - **Bottom row:** the six weapons.
-- **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, MENU, RESET, REPLAY and CAM.
+- **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, BRUTE, MENU, RESET, REPLAY and CAM.
 - **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, FIRE launches missiles and NUKE drops one.
+- **As the brute:** FIRE becomes PUNCH, SMASH becomes SLAM (a dive when you are in the air) and JUMP is the leap.
+- **Hammer power:** tap HAMMER again to step it through ×1, ×2, ×4 and ×0.5.
 
-Hammer power has no touch control yet. Touch support has been tested with emulated touches, not yet across real devices, and the larger scenes may be too heavy for a phone.
+Touch support has been played on one recent iPhone, where the City scene ran at about 36 fps with the titan loose. Other devices are untested, and the larger scenes may be too heavy for a phone.
+
+## The brute
+
+The brute is the player as a giant, seen over the shoulder. It does not collide with the world: whatever its silhouette overlaps is knocked out, from foot level up, so it wades through walls and leaves a brute-shaped tunnel. It stands on whatever is still under its feet, so it can leap onto a roof and stay there, and a landing faster than 16 m/s goes through what it lands on. The titan fights it the way it fights a player on foot, and its punches take blocks off the titan: about ten on one leg bring it down.
 
 ## The AI parts
 
@@ -72,7 +81,7 @@ There is no network model and no API key. Both run in the page, against the same
 
 ## Performance
 
-Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 53 during a titan rampage, 42 for the first seconds of a nuke and 58 in the jet. The city holds 60 throughout. The page uses about 350 MB of memory. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
+Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 53 during a titan rampage, 42 for the first seconds of a nuke, 58 in the jet and 60 with the brute running through it. The city holds 60 throughout. The page uses about 350 MB of memory. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 ## Known limits
 
@@ -83,6 +92,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
 - The titan is tough: about 20 seconds of sustained rockets, or one nuke.
+- The brute cannot be hurt, cannot climb (it leaps instead) and stays inside the destructible grid. Falling debris passes through it.
 - The engineer's load model over-predicts on wide, low buildings, so those may need a second cut.
 
 ## Running locally
@@ -95,4 +105,4 @@ python -m http.server 8765
 
 Then open http://localhost:8765. Opening `index.html` directly from disk should also work in most browsers.
 
-`window.DEMO` exposes a small console API (`DEMO.explode(x, y, z)`, `DEMO.setLevel(n)`, `DEMO.nukeCall()`, `DEMO.titanSpawn()`, `DEMO.stats()`) for experiments.
+`window.DEMO` exposes a small console API (`DEMO.explode(x, y, z)`, `DEMO.setLevel(n)`, `DEMO.nukeCall()`, `DEMO.titanSpawn()`, `DEMO.bruteToggle()`, `DEMO.stats()`) for experiments.
