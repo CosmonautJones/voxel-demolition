@@ -47,7 +47,7 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **FIRE:** hold to shoot, and drag from the button to aim with the same thumb. SMASH is the heavy hammer blow and JUMP jumps.
 - **Bottom row:** the six weapons.
 - **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, MENU, RESET, REPLAY and CAM.
-- **In the jet:** the left thumb is throttle and turn, the right thumb steers, FIRE launches missiles and NUKE drops one.
+- **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, FIRE launches missiles and NUKE drops one.
 
 Hammer power has no touch control yet. Touch support has been tested with emulated touches, not yet across real devices, and the larger scenes may be too heavy for a phone.
 

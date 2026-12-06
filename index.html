@@ -30,7 +30,8 @@
   body.touch #touch,body.touch #start p.tc{display:block}
   body.touch #start p.kb{display:none}
   body.touch #start h1{font-size:30px}
-  body.touch #hud{left:max(12px,env(safe-area-inset-left));font-size:11px}
+  body.touch #hud{left:max(12px,env(safe-area-inset-left));font-size:11px;white-space:pre-wrap}
+  @media (orientation:landscape){body.touch #hud{max-width:calc(100vw - 362px - env(safe-area-inset-left) - env(safe-area-inset-right))}}
   body.touch #msg{font-size:18px;letter-spacing:.15em}
   body.touch #bar{bottom:max(8px,env(safe-area-inset-bottom));white-space:normal}
   body.touch #bar span{display:inline-block;margin:2px;padding:8px 9px;border:1px solid rgba(255,255,255,.35);border-radius:5px;background:rgba(0,0,0,.32);pointer-events:auto}
@@ -63,7 +64,7 @@
   <p class="kb">C cinematic camera · V instant replay · [ ] switch scene · R rebuild</p>
   <p class="tc">pick a scene, then tap anywhere to start · best in landscape</p>
   <p class="tc">left thumb moves (push to the edge to run) · right thumb looks · hold FIRE to shoot and aim at once</p>
-  <p class="tc">CHARGE plants and BLOW detonates · AI sends the demolition engineer · in the JET the left thumb is throttle and turn</p>
+  <p class="tc">CHARGE plants and BLOW detonates · AI sends the demolition engineer · in the JET the left stick turns and sets the speed: forward fast, back slow</p>
 </div></div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -1626,13 +1627,15 @@ function updateJet(dt) {
   const J = jet; if (!J.on) return;
   J.nukeT -= dt; J.gunT -= dt;
   if (J.pilot) {
-    pl.yaw += ((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0) - tS) * 1.4 * dt;
+    pl.yaw += (((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0)) * 1.4 - tS * 2) * dt;
     pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.2, 1.2);
-    J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + tF) * 30 * dt, 26, 85);
+    if (touchUI) J.thr = 50 + tF * (tF > 0 ? 35 : 24);   // touch: the stick sets the speed outright (forward fast, back slow) and lets go to cruise
+    else J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0)) * 30 * dt, 26, 85);
     if (Math.hypot(J.pos.x - CX, J.pos.z - CZ) > 440) pl.yaw += clampv(wrapA(Math.atan2(J.pos.x - CX, J.pos.z - CZ) - pl.yaw), -1, 1) * 1.8 * dt;   // turned back at the edge of the map
     if (J.pos.y > 240) pl.pitch = Math.min(pl.pitch, -.15);
     const dy = wrapA(pl.yaw - J.yaw), dp = pl.pitch - J.pitch;
-    J.yaw += clampv(dy * 3.2, -1.5, 1.5) * dt; J.pitch += clampv(dp * 3.2, -1.2, 1.2) * dt;
+    const yr = touchUI ? 2.2 : 1.5;   // the stick turns harder than the keys, so the airframe has to keep up with it
+    J.yaw += clampv(dy * 3.2, -yr, yr) * dt; J.pitch += clampv(dp * 3.2, -1.2, 1.2) * dt;
     J.roll += (clampv(dy * 2.4, -1.3, 1.3) - J.roll) * (1 - Math.exp(-5 * dt));
   } else { J.pitch -= .12 * dt; J.roll += .5 * dt; }   // nobody on board: it noses over
   J.spd += (J.thr - J.spd) * (1 - Math.exp(-1.2 * dt));
