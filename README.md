@@ -71,6 +71,7 @@ There is no network model and no API key. Both run in the page, against the same
 ## How it works
 
 - **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
+- **Memory:** the grid arrays span the whole volume, but the game tracks the highest layer in use and never clears, scans or casts rays above it, so the empty sky is never paged in. The cell-to-instance index is a hash table that holds solid cells only, and the instance buffers start small, double as a scene builds and are fitted to it afterwards.
 - **Support solver:** after every change, support is propagated up from the ground with a bucketed shortest-path pass. Load paths going straight up are free, spanning sideways costs support, hanging costs double. Whatever is not reached is no longer held up. The grid is split into sixteen 16 m tiles and one changed tile is re-solved per frame.
 - **Overturning check:** for each connected structure and each height, the centre of gravity of the mass above must sit over the cross-section carrying it. If it does not, everything above that level is released and topples.
 - **Bearing stress:** the same cross-section is checked for load, with the eccentric-load formula σ = W/A + W·eᵀI⁻¹d. Masonry cannot pull, so voxels in tension are dropped and the section is solved again. Voxels loaded past their strength crush, the load shifts to their neighbours, and a tower with one side cut away fails from the cut edge inward and then goes over.
@@ -81,7 +82,7 @@ There is no network model and no API key. Both run in the page, against the same
 
 ## Performance
 
-Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 53 during a titan rampage, 42 for the first seconds of a nuke, 58 in the jet and 60 with the brute running through it. The city holds 60 throughout. The page uses about 350 MB of memory. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
+Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet and 59 with the brute running through it. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 ## Known limits
 
