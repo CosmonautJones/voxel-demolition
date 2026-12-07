@@ -30,6 +30,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
+| ` | Show or hide frame rate and block counts |
 
 In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
 
@@ -37,7 +38,7 @@ As the brute: you walk straight through buildings. Left click punches where the 
 
 Scenes: office block, tower, domino row, house, city (nine lots, 239,000 voxels) and Metropolis (614,000 voxels, towers up to 57 m).
 
-The HUD shows the structure load: how close the most stressed level of any building is to crushing. Past 100% it starts to fail.
+The pill in the top-left corner shows the site and its structure load: how close the most stressed level of any building is to crushing. Past 100% it starts to fail. Weapons sit in an icon bar along the bottom, and the titan gets a health bar while it is awake.
 
 If the page cannot capture the mouse (for example inside an embedded frame), it falls back to a free cursor plus the arrow keys.
 
@@ -47,12 +48,12 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 
 - **Left thumb:** a move stick appears wherever it lands. A half push walks, a full push runs.
 - **Right thumb:** drag to look.
-- **FIRE:** hold to shoot, and drag from the button to aim with the same thumb. SMASH is the heavy hammer blow and JUMP jumps.
-- **Bottom row:** the eight weapons.
-- **Top right:** CHARGE and BLOW (plant and detonate), AI (the engineer), TITAN, JET, BRUTE, MENU, RESET, REPLAY and CAM.
-- **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, FIRE launches missiles and NUKE drops one.
-- **As the brute:** FIRE becomes PUNCH, SMASH becomes SLAM (a dive when you are in the air), JUMP is the leap and a BEAM button appears: hold it to fire.
-- **Hammer power:** tap HAMMER again to step it through ×1, ×2, ×4 and ×0.5.
+- **Fire:** hold to shoot, and drag from the button to aim with the same thumb. Smash is the heavy hammer blow and Jump jumps.
+- **Bottom row:** the eight weapons, as icons. The name shows for a moment when you switch.
+- **Top right:** Charge, Blow (appears once charges are set), Engineer, Titan, Jet, Brute, Replay and Menu. Rebuilding the site and the cinematic camera switch are in the menu. Tap the site name for frame rate and block counts.
+- **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, Fire launches missiles and Nuke drops one.
+- **As the brute:** Fire becomes Punch, Smash becomes Slam (a dive when you are in the air), Jump is the leap and a Beam button appears: hold it to fire.
+- **Hammer power:** tap the hammer again to step it through ×1, ×2, ×4 and ×0.5.
 
 Touch support has been played on one recent iPhone, where the City scene ran at about 36 fps with the titan loose. Other devices are untested, and the larger scenes may be too heavy for a phone.
 
@@ -100,7 +101,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 
 ## Running locally
 
-The only dependency is three.js r160, loaded from a CDN, so an internet connection is needed.
+The only code dependency is three.js r160, loaded from a CDN, so an internet connection is needed. The interface font (Barlow Condensed) comes from Google Fonts and falls back to a system font without it.
 
 ```
 python -m http.server 8765
