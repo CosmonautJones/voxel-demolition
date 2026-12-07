@@ -21,9 +21,17 @@
   svg .f{fill:currentColor;stroke:none}
   /* status: site name and how close the worst structure is to failing; everything else is behind a toggle */
   #hud{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none}
-  #pill,#hCh{display:flex;align-items:center;gap:9px;height:30px;padding:0 12px;border-radius:15px;background:var(--glass);border:1px solid var(--line)}
+  #pill,#hCh,#hHull{display:flex;align-items:center;gap:9px;height:30px;padding:0 12px;border-radius:15px;background:var(--glass);border:1px solid var(--line)}
   #pill b{font-weight:600;font-size:16px}
-  #hLoad{width:72px;height:6px;border-radius:3px;background:rgba(243,241,234,.2);overflow:hidden}
+  #hLoad,#hHull i{width:72px;height:6px;border-radius:3px;background:rgba(243,241,234,.2);overflow:hidden}
+  #hHull b{font-weight:600;font-size:16px} #hHull s{display:block;height:100%;background:var(--haz);transition:width .2s} #hHull.low s{background:var(--alarm)}
+  #hObj{display:flex;flex-wrap:wrap;gap:6px;max-width:330px}
+  #hObj span{display:flex;align-items:center;height:26px;padding:0 10px;border-radius:13px;background:var(--glass);border:1px solid var(--line);font-size:14px}
+  #hObj span.done{color:var(--steel);text-decoration:line-through}
+  #lock{position:fixed;left:50%;top:24%;transform:translateX(-50%);padding:3px 14px;border-radius:14px;background:var(--alarm);font-size:17px;font-weight:700;animation:blink .5s steps(2) infinite;pointer-events:none}
+  @keyframes blink{50%{opacity:.35}}
+  #hit{position:fixed;inset:0;opacity:0;box-shadow:inset 0 0 130px 34px rgba(255,60,40,.8);pointer-events:none}
+  #res{margin:0 0 12px;padding:10px 12px;border-radius:10px;border-left:4px solid var(--haz);background:rgba(243,241,234,.1);font-size:17px} #res.lost{border-color:var(--alarm)}
   #hLoad s{display:block;height:100%;width:0;background:var(--chalk);transition:width .4s}
   #pill.warm #hLoad s{background:var(--haz)}
   #pill.hot #hLoad s{background:repeating-linear-gradient(-45deg,var(--alarm) 0 4px,#14181d 4px 7px)}
@@ -77,7 +85,7 @@
   html:has(body.touch),body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   body.touch #touch,body.touch #start details.tc{display:block}
   body.touch #start details.kb{display:none}
-  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross){visibility:hidden}   /* the menu has the screen to itself */
+  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross,#lock){visibility:hidden}   /* the menu has the screen to itself */
   body.touch #start h1{font-size:40px} body.touch #lede{margin:4px 0 10px;font-size:16px}
   body.touch #pill,body.touch #bar .slot{pointer-events:auto}
   body.touch #bar .slot u{display:none}
@@ -96,6 +104,8 @@
   body.jet #tjump{display:none}
   #touch #tbeam{width:56px;height:56px;right:calc(110px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom));display:none}
   body.brute #touch #tbeam{display:grid}
+  #touch #tflare{width:56px;height:56px;right:calc(32px + env(safe-area-inset-right));bottom:calc(154px + env(safe-area-inset-bottom));display:none}
+  body.jet.mis #touch #tflare{display:grid}
   #tstick{position:fixed;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;box-sizing:border-box;border:1.5px solid rgba(243,241,234,.4);border-radius:50%;pointer-events:none}
   #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(243,241,234,.42)}
   @media (orientation:portrait){
@@ -103,15 +113,17 @@
     #scenes{grid-template-columns:repeat(2,1fr)} #start dl{grid-template-columns:repeat(2,1fr)}
     #touch #tfire{bottom:calc(96px + env(safe-area-inset-bottom))} #talt{bottom:calc(84px + env(safe-area-inset-bottom))} #tjump{bottom:calc(192px + env(safe-area-inset-bottom))} #touch #tbeam{bottom:calc(156px + env(safe-area-inset-bottom))}   /* clear of the full-width weapon row */
   }
-  @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none}}
+  @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none} #lock{animation:none}}
 </style>
 </head>
 <body>
-<div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
+<div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
+<div id="lock" hidden>Missile lock</div><div id="hit"></div>
 <div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div>
 <div id="cross"></div><div id="dock"><div id="wname"></div><div id="bar"></div></div>
 <div id="lbox"></div><canvas id="rep"></canvas><div id="replab">Replay</div><div id="flash"></div><div id="msg"></div>
 <div id="start"><div id="card">
+  <p id="res" hidden></p>
   <h1>Demolition</h1>
   <p id="lede">Every block comes down. Pick a site.</p>
   <div id="scenes"></div>
@@ -124,7 +136,7 @@
     <div><dt><kbd>T</kbd></dt><dd>AI engineer</dd></div><div><dt><kbd>G</kbd></dt><dd>Wake the titan</dd></div><div><dt><kbd>F</kbd></dt><dd>Fly the jet</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Become the brute</dd></div><div><dt><kbd>B</kbd></dt><dd>Brute hand beams</dd></div><div><dt><kbd>V</kbd></dt><dd>Replay</dd></div>
     <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
-    <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div>
+    <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div>
   </dl></details>
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
     <li>Left thumb moves. Push to the edge to run.</li>
@@ -136,7 +148,7 @@
 </div></div>
 <div id="touch"><div id="tstick"><div id="tknob"></div></div>
   <div id="tact"></div>
-  <button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
+  <button id="tflare" data-k="KeyX">Flare</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
@@ -161,7 +173,7 @@ const clampv = (v, a, b) => v < a ? a : v > b ? b : v, wrapA = a => a - Math.rou
 const mat = new Uint8Array(N), hp = new Uint8Array(N), sup = new Int8Array(N);
 // Memory: these arrays span the whole 64 × 64 × 60 m grid, but the browser only backs the pages that are touched.
 // yUse is the number of layers that have held a voxel since the last reset; nothing reads, clears or scans above it.
-let yUse = 0;
+let yUse = 0, rec = null;   // rec: while a mission target is being built, the cells it is made of
 // cell → instance index, for the cells that hold a voxel: an open-addressed table that grows with the scene
 let ihB = 16, ihK = new Int32Array(1 << ihB).fill(-1), ihV = new Int32Array(1 << ihB), ihN = 0;
 function ihSlot(i) { const m = ihK.length - 1; let s = Math.imul(i, -1640531535) >>> (32 - ihB); while (ihK[s] !== i && ihK[s] !== -1) s = (s + 1) & m; return s; }
@@ -321,7 +333,7 @@ function anyDirty() { for (let t = 0; t < TT; t++) if (tX1[t] >= 0) return true;
 function addVox(i, m, h, r, g, b) {
   const L = m === GLASS ? LG : LS, c = L.m.count;
   if (c >= L.cap) { if (c >= L.max) return false; resizeLayer(L, L.cap * 2); }
-  mat[i] = m; hp[i] = h; ihSet(i, c); L.cell[c] = i;
+  mat[i] = m; hp[i] = h; ihSet(i, c); L.cell[c] = i; if (rec) rec.push(i);
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
   if (y >= yUse) yUse = y + 1;
   a[o] = a[o + 5] = a[o + 10] = a[o + 15] = 1; a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
@@ -533,6 +545,7 @@ const SCENES = [
   { name: 'House', build: () => house(OX + 74, OZ + 44), spawn: [OX + 97.5, OZ + 18, OX + 97.5, OZ + 44] },
   { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true, ext: 48 },
   { name: 'Metropolis', build: metropolis, spawn: [112, 132, 160, 160], city: true, ext: 70 },
+  { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true },
 ];
 let level = 0;
 
@@ -1167,6 +1180,7 @@ function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo 
 }
 let hitSeed = 0;
 function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kernel radial damage with per-voxel noise
+  if (npcN || vehicles.length) npcBlast(px, py, pz, R * .75 + .3);
   const R2 = R * R, seed = ++hitSeed;
   const x0 = Math.max(1, Math.floor((px - R) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R) * INV));
   const y0 = Math.max(0, Math.floor((py - R) * INV)), y1 = Math.min(NY - 2, yUse - 1, Math.floor((py + R) * INV));
@@ -1235,6 +1249,7 @@ function kick(c, lift = .45) {
 }
 function explode(x, y, z, s = 1) {
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
+  if (mission.on) blastHero(x, y, z, s);
   titanHit(x, y, z, 1.8 * s);
   puff(x, y, z, 36, 2.4 * s, 3.2 * s); burst(x, y, z, s);
   if (s > 1.3 && fires.length < 40 && Math.random() < .6) fires.push([x, Math.max(.3, y), z, 5 + Math.random() * 9, s]);
@@ -1381,6 +1396,7 @@ let freeLook = false;   // fallback when the page may not capture the mouse (emb
 const active = () => freeLook || document.pointerLockElement === cv;
 function grab() {
   audioInit(); if (active()) return;
+  if (mission.over) reset();   // Start after a result flies the mission again
   if (touchUI) { freeLook = true; startEl.style.display = 'none'; return; }   // nothing to capture on a touch screen
   const fail = () => { freeLook = true; startEl.style.display = 'none'; };
   try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(fail); } catch (e) { fail(); }
@@ -1425,6 +1441,7 @@ function command(c) {   // one key press, from the keyboard or a touch button
   else if (c === 'KeyF') boardJet(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') statsOn = !statsOn;
+  else if (c === 'KeyX') dropFlare();
   else if (c === 'Space' && mode === 'jet') jetNuke();
   else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
@@ -1460,12 +1477,12 @@ tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['Ke
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 function drawBar() {   // the dock: weapon slots on foot, a short status line in the jet or as the brute
   const jetOn = mode === 'jet', big = mode === 'brute', cl = document.body.classList;
-  cl.toggle('jet', jetOn); cl.toggle('brute', big);
-  altEl.textContent = jetOn ? 'Nuke' : big ? 'Slam' : 'Smash'; altEl.style.display = jetOn || big || weapon === 0 ? '' : 'none'; fireEl.textContent = big ? 'Punch' : 'Fire';
+  cl.toggle('jet', jetOn); cl.toggle('brute', big); cl.toggle('mis', mission.on);
+  altEl.textContent = jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : 'Smash'; altEl.style.display = jetOn || big || weapon === 0 ? '' : 'none'; fireEl.textContent = big ? 'Punch' : 'Fire';
   const nm = jetOn || big ? '' : WNAME[weapon];
   if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }   // restart the fade
   barEl.hidden = big && touchUI;   // on touch the lit Brute button already says it
-  barEl.innerHTML = jetOn ? `<div class="chips"><b>Jet</b><span>${jet.spd | 0} m/s</span><span>Alt ${jet.pos.y | 0} m</span><span${jet.nukeT > 0 ? '' : ' class="ok"'}>Nuke ${jet.nukeT > 0 ? 'in ' + Math.ceil(jet.nukeT) + ' s' : 'ready'}</span>${hint('LMB', 'Missiles')}${hint('RMB', 'Nuke')}${hint('F', 'Eject')}</div>`
+  barEl.innerHTML = jetOn ? `<div class="chips"><b>Jet</b><span>${jet.spd | 0} m/s</span><span>Alt ${jet.pos.y | 0} m</span>${mission.on ? `<span>Flares ${hero.flares}</span>` : `<span${jet.nukeT > 0 ? '' : ' class="ok"'}>Nuke ${jet.nukeT > 0 ? 'in ' + Math.ceil(jet.nukeT) + ' s' : 'ready'}</span>`}${hint('LMB', 'Missiles')}${hint('RMB', mission.on ? 'Bomb' : 'Nuke')}${mission.on ? hint('X', 'Flare') : ''}${hint('F', 'Eject')}</div>`
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : WICON.map((n, i) => `<span class="slot${i === weapon ? ' on' : ''}" data-k="Digit${i + 1}">${ICON[n]}<u>${i + 1}</u>${!i && power !== 1 ? `<i>×${+power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   for (const b of tactEl.children) {
@@ -1474,6 +1491,7 @@ function drawBar() {   // the dock: weapon slots on foot, a short status line in
   }
 }
 const hudQ = id => document.getElementById(id), pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
+const hullEl = hudQ('hHull'), hullFillEl = hullEl.querySelector('s'), objEl = hudQ('hObj'), lockEl = hudQ('lock'), hitEl = hudQ('hit'), resEl = hudQ('res');
 const bossEl = hudQ('boss'), bossFillEl = bossEl.querySelector('s'), bossTxtEl = bossEl.querySelector('span'), noteEl = hudQ('note'), oCineEl = hudQ('oCine');
 let statsOn = false;
 function drawHud() {   // refreshed twice a second and after every command
@@ -1485,6 +1503,8 @@ function drawHud() {   // refreshed twice a second and after every command
   bossEl.hidden = !T.on;
   if (T.on) { bossFillEl.style.width = clampv((T.hp / T.hp0 - .42) / .58 * 100, 0, 100) + '%'; const st = T_NAME[T.state]; bossTxtEl.textContent = T.hunt > 0 && T.state !== T_DEAD ? 'Angry' : st[0] + st.slice(1).toLowerCase(); }
   noteEl.hidden = !eng.msg; noteEl.textContent = eng.msg;
+  hullEl.hidden = objEl.hidden = !mission.on;
+  if (mission.on) objEl.innerHTML = mission.targets.map(T => `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('');
   oCineEl.classList.toggle('on', autoCine);
   drawBar();
 }
@@ -1493,7 +1513,7 @@ oCineEl.addEventListener('click', () => { autoCine = !autoCine; drawHud(); });
 hudQ('oReset').addEventListener('click', () => reset());
 const scenesEl = document.getElementById('scenes');
 SCENES.forEach((s, i) => {
-  const b = document.createElement('button'); b.innerHTML = `<b>${s.name}</b><span>${['29k', '18k', '29k', '11k', '239k', '614k'][i]} blocks</span>`;
+  const b = document.createElement('button'); b.innerHTML = `<b>${s.name}</b><span>${['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission'][i]}</span>`;
   b.addEventListener('click', e => { e.stopPropagation(); setLevel(i); });
   scenesEl.appendChild(b);
 });
@@ -1565,6 +1585,8 @@ function reset() {
   chunks.length = 0; charges.length = 0; detQueue.length = 0; pc = 0; PM.count = 0; mat.fill(0, 0, yUse * NXZ); sup.fill(0, 0, yUse * NXZ); yUse = 0; ihReset(); for (const L of LAYERS) { L.m.count = 0; resizeLayer(L, 65536); } dLife.fill(0); tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1);
   for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
+  for (const t of turrets) scene.remove(t.g); for (const V of vehicles) scene.remove(V.g);
+  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = 0;
   hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = 1.15;
   titan.on = false; titan.root.visible = tBeam.visible = false;
@@ -1578,7 +1600,7 @@ function reset() {
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = 0; blast = null; brick = BRICKS[0];
   SCENES[level].build(); for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);   // a quarter of headroom for rubble, without a re-upload mid-game
-  solveAll(); spawnPlayer(); drawHud();
+  solveAll(); spawnPlayer(); if (SCENES[level].mission) missionStart(); drawHud();
 }
 
 // ───────────────────────── announcements, timers, long-range aim
@@ -1603,21 +1625,30 @@ function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or 
   aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
 }
 
-// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3), a black hole seed (4)
+// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3), a black hole seed (4), and the enemy's: missile (5), flak (6), tank shell (7)
 const shots = [], rocketGeo = new THREE.CylinderGeometry(.11, .15, 1.3, 6).rotateX(Math.PI / 2), bombGeo = new THREE.CapsuleGeometry(.3, 1, 3, 8).rotateX(Math.PI / 2), rockGeo = new THREE.IcosahedronGeometry(1, 0);
 const shellMat = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: .5, metalness: .3 }), hotMat = new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false, fog: false });
 function shoot(k, x, y, z, vx, vy, vz, s, home) {
   const m = new THREE.Mesh(k === 2 || k === 4 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : k === 4 ? hole.core.material : shellMat);
-  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36);
+  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36); else if (k >= 5) m.scale.setScalar(k === 5 ? .7 : .32);
   scene.add(m); shots.push({ k, m, v: new THREE.Vector3(vx, vy, vz), s, home, t: 0 });
 }
 function stepShots(dt) {
   for (let i = shots.length - 1; i >= 0; i--) {
     const S = shots[i], p = S.m.position, v = S.v; S.t += dt;
-    if (S.k === 1 || S.k === 3) { v.y -= G * dt; if (S.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }   // the nuke is retarded, so the aircraft that dropped it gets clear
+    if (S.k === 1 || S.k === 3 || S.k === 7) { v.y -= G * dt; if (S.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }   // the nuke is retarded, so the aircraft that dropped it gets clear
     else if (S.home) {   // steer toward the point that was under the crosshair
       const sp = v.length(); tv.copy(S.home).sub(p); const d = tv.length();
       if (d < 7) S.home = null; else v.lerp(tv.multiplyScalar(sp / d), 1 - Math.exp(-5 * dt)).setLength(sp);
+    }
+    if (S.k === 5) {   // surface-to-air: chases the jet, or a flare that has caught its eye
+      if (!S.decoy) for (const f of flares) if (f.p.distanceToSquared(p) < 6400 && Math.random() < 2.4 * dt) { S.decoy = f; break; }
+      const tg = S.decoy ? S.decoy.p : heroPos(hq), ms = Math.min(84, v.length() + 60 * dt); tv.copy(tg).sub(p); const md = tv.length();
+      v.lerp(tv.multiplyScalar(ms / md), 1 - Math.exp(-2.6 * dt)).setLength(ms);
+      if (!S.decoy && mode === 'jet') hero.lockT = Math.max(hero.lockT, .3);
+      if (md < 5 || S.t > 9) { scene.remove(S.m); shots.splice(i, 1); burst(p.x, p.y, p.z, 1.2); boom(.6, 700, .5); if (md < 5 && !S.decoy) hurt(34); continue; }
+    } else if (S.k === 6 && S.t >= S.fuse) {   // flak bursts where the jet was expected to be
+      scene.remove(S.m); shots.splice(i, 1); burst(p.x, p.y, p.z, .6); boom(.25, 900, .25); if (mode === 'jet' && p.distanceTo(jet.pos) < 11) hurt(6); continue;
     }
     const sp = v.length(), len = sp * dt, dx = v.x / sp, dy = v.y / sp, dz = v.z / sp;
     let t = raycast(p.x, p.y, p.z, dx, dy, dz, len);
@@ -1637,6 +1668,7 @@ function stepShots(dt) {
     if (S.k === 0) fx(p.x, p.y, p.z, -dx * 4, -dy * 4 + .3, -dz * 4, .8, .9, .8, .6);
     else if (S.k === 2) fx(p.x, p.y, p.z, (Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 3, 1.5 * S.s, 1.1, 1, 1);
     else if (S.k === 4) fx(p.x, p.y, p.z, 0, 0, 0, 1.2, .3, .95, 0);
+    else if (S.k === 5) fx(p.x, p.y, p.z, 0, .3, 0, 1, .9, .75, .5);
   }
 }
 
@@ -1805,7 +1837,7 @@ function stepHole(dt) {
       const ex = x - pl.x, ez = z - pl.z, d = Math.hypot(ex, y - pl.y - 1, ez);
       if (d < R + 6 && d > 1) { const a = 28 * (1 - d / (R + 6)) * dt / d; pl.vx += ex * a; pl.vz += ez * a; }
     }
-    if ((H.tick -= dt) <= 0) { H.tick = .2; titanHit(x, y, z, R * .5); }
+    if ((H.tick -= dt) <= 0) { H.tick = .2; titanHit(x, y, z, R * .5); if (npcN) { npcBlast(x, y, z, cr + 1.5); npcScare(x, z, R); } }
     if (Math.random() < .6) {   // a spark falling in along the disc
       const a = Math.random() * 6.283, r = cr * (1.5 + Math.random()), cs = Math.cos(a), sn = Math.sin(a);
       fx(x + cs * r, y + (Math.random() - .5) * cr * .3, z + sn * r, -sn * 6 - cs * 5, 0, cs * 6 - sn * 5, .22 + .1 * u, .3, 1, 0);
@@ -1866,6 +1898,7 @@ function stepNuke(dt, rdt) {
   const K = nuke; if (!K) return;
   K.t += dt; K.rt += rdt;
   const r = NKR + 42 * K.t, b1 = Math.min(NKB, ((r - NKR) * 2) | 0);
+  if (npcN || vehicles.length) npcBlast(K.p.x, K.p.y, K.p.z, r);
   if (K.b < NKB) {
     blast = K.p;
     for (let b = K.b; b < b1; b++) {
@@ -1926,6 +1959,10 @@ function boardJet() {
 }
 function jetNuke() {
   const J = jet, p = J.pos; if (!J.pilot) return;
+  if (mission.on) {   // a strike sortie carries bombs, not a nuke
+    if (J.nukeT > 0) return;
+    const c = Math.cos(J.pitch); J.nukeT = .8; shoot(1, p.x, p.y - 1.2, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 2.3); tone('square', 500, 300, .2, .05); return;
+  }
   if (J.nukeT > 0) { say('NUKE REARMING ' + Math.ceil(J.nukeT), 1); return; }
   const c = Math.cos(J.pitch); J.nukeT = 20;
   shoot(3, p.x, p.y - 1.8, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 1);
@@ -1966,7 +2003,7 @@ function updateJet(dt) {
     boom(.35, 1500, .35);
   }
   const vy = fY * J.spd, tf = (vy + Math.sqrt(vy * vy + 2 * G * p.y)) / G;   // where a bomb released now would land
-  const rg = J.spd * (1 - Math.exp(-1.1 * tf)) / 1.1; ccip.position.set(p.x + fX * rg, .4, p.z + fZ * rg); ccip.visible = true; ccip.material.opacity = J.nukeT <= 0 ? .85 : .2;
+  const rg = mission.on ? J.spd * c * tf : J.spd * (1 - Math.exp(-1.1 * tf)) / 1.1; ccip.position.set(p.x + fX * rg, .4, p.z + fZ * rg); ccip.visible = true; ccip.material.opacity = J.nukeT <= 0 ? .85 : .2;
   shake *= Math.exp(-9 * dt);
   if (!cine) {
     const c2 = Math.cos(pl.pitch), lx = -Math.sin(pl.yaw) * c2, ly = Math.sin(pl.pitch), lz = -Math.cos(pl.yaw) * c2;
@@ -2047,6 +2084,7 @@ function updateBrute(dt) {
   pl.x = clampv(pl.x + pl.vx * dt, 1, NX * VS - 1); pl.z = clampv(pl.z + pl.vz * dt, 1, NZ * VS - 1);   // it stays inside the destructible city
   const sp = Math.hypot(pl.vx, pl.vz), ux = sp > .5 ? pl.vx / sp : -sn, uz = sp > .5 ? pl.vz / sp : -cs;
   const smashed = bruteCarve(pl.x, pl.y, pl.z, ux, uz);
+  if (npcN || vehicles.length) npcBlast(pl.x, pl.y + 2, pl.z, 2.4);
   if (smashed > 40) { shake = Math.min(.08, shake + .01); if (Math.random() < .25) boom(.35, 700, .2); }
   // gravity, and landing on the ground or on whatever is still there
   pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
@@ -2120,6 +2158,235 @@ function updateBrute(dt) {
     camera.rotation.set(pl.pitch + (Math.random() - .5) * shake, pl.yaw + (Math.random() - .5) * shake, 0);
   }
   if (beams) { B.g.updateMatrixWorld(true); B.armL.localToWorld(hbO[0].set(0, -4.2, 0)); B.armR.localToWorld(hbO[1].set(0, -4.2, 0)); handBeams(dt, 3.2, 1.7, 900, B.camD + 3); }
+}
+
+// ───────────────────────── strike mission: an enemy base that shoots back
+// The base is ordinary voxels. What defends it are small box models that are not part of the grid: missile launchers
+// and gun towers bolted to a steel block (they die when it goes), soldiers, trucks and a tank. In this site the
+// player has a hull: lose the jet and you carry on on foot, lose that and the mission fails.
+const OLIVE = new THREE.MeshStandardMaterial({ color: 0x4a5636, roughness: .8, flatShading: true }), GUNM = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: .5, metalness: .4, flatShading: true });
+const mbox = (par, w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; par.add(b); return b; };
+const mission = { on: false, begun: false, over: false, win: false, t: 0, targets: [], kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, chk: 0 }, hero = { hp: 100, flares: 6, lockT: 0, hitT: 0 };
+const turrets = [], vehicles = [], flares = [], hq = new THREE.Vector3();
+function heroPos(out) { return mode === 'jet' ? out.copy(jet.pos) : out.set(pl.x, pl.y + (mode === 'brute' ? 5 : 1.4), pl.z); }
+function base() {
+  PX = PZ = 0; brick = BRICKS[3];
+  const fill = (x0, x1, y0, y1, z0, z1, m, t) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, m, t); };
+  const room = (x0, x1, y1, z0, z1, m, w) => { for (let y = 0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (x < x0 + w || x > x1 - w || z < z0 + w || z > z1 - w || y > y1 - w) put(x, y, z, m); };
+  const target = (name, need, f) => { rec = []; f(); mission.targets.push({ name, need, cells: Int32Array.from(rec.filter(c => mat[c])), pct: 0, done: false }); rec = null; };
+  // perimeter wall with a gate in the south side, and a gun tower in each corner
+  for (let k = 40; k <= 280; k++) for (let y = 0; y < 12; y++) for (let w = 0; w < 2; w++) { put(k, y, 40 + w, CONC); put(40 + w, y, k, CONC); put(280 - w, y, k, CONC); if (k < 146 || k > 174) put(k, y, 280 - w, CONC); }
+  paint = [.2, .22, .24];
+  for (const [tx, tz] of [[40, 40], [268, 40], [40, 268], [268, 268]]) { room(tx, tx + 12, 30, tz, tz + 12, CONC, 2); put(tx + 6, 31, tz + 6, STEEL); addTurret(1, tx + 6, 31, tz + 6); }
+  target('Command bunker', .5, () => {
+    room(118, 202, 26, 58, 112, CONC, 4); fill(122, 198, 0, 22, 84, 86, CONC);   // the spine wall carries the middle of the roof
+    fill(156, 164, 0, 11, 109, 112, AIR); fill(156, 164, 0, 11, 84, 86, AIR);
+    for (let y = 27; y < 52; y++) put(194, y, 66, STEEL);
+  });
+  target('Radar', .5, () => {
+    paint = [.72, .74, .76];
+    for (const ax of [236, 248]) for (const az of [70, 82]) fill(ax, ax + 1, 0, 39, az, az + 1, STEEL);
+    for (let y = 9; y < 40; y += 10) { fill(236, 249, y, y, 70, 71, STEEL); fill(236, 249, y, y, 82, 83, STEEL); fill(236, 237, y, y, 70, 83, STEEL); fill(248, 249, y, y, 70, 83, STEEL); }
+    fill(234, 251, 40, 41, 68, 85, STEEL); fill(242, 243, 0, 47, 76, 77, STEEL);   // a centre mast from the ground: the dish hangs off it with full support
+    for (let z = -11; z <= 11; z++) for (let x = -11; x <= 11; x++) { const r = Math.hypot(x, z); if (r > 11.4) continue; const y = 48 + Math.round(r * r / 14); for (let k = 0; k < 3; k++) put(242 + x, y + k, 76 + z, STEEL); }   // the dish: three thick, so the steep rim stays joined
+  });
+  target('Fuel depot', .6, () => {
+    paint = [.84, .84, .8];
+    for (const cx of [72, 104]) for (const cz of [196, 232]) for (let y = 0; y <= 20; y++) for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) {
+      const r = Math.hypot(x, z); if (r > 12.5) continue;
+      if (r > 11.3 || y === 20 || y === 0) put(cx + x, y, cz + z, STEEL); else if (r < 8.5 && y < 17) put(cx + x, y, cz + z, FUEL);
+    }
+  });
+  paint = [.34, .38, .28];
+  for (const hx of [150, 206]) for (let z = 190; z <= 244; z++) for (let x = 0; x <= 36; x++) {   // two hangars: an arched steel skin, open to the south
+    const h = Math.round(12 + Math.sqrt(Math.max(0, 324 - (x - 18) ** 2)) * .5);
+    put(hx + x, h, z, STEEL); put(hx + x, h + 1, z, STEEL);
+    if (x < 2 || x > 34 || z < 192) for (let y = 0; y < h; y++) put(hx + x, y, z, STEEL);
+  }
+  for (const bz of [128, 158]) {   // barracks
+    room(60, 110, 15, bz, bz + 20, BRICK, 1); fill(60, 110, 15, 15, bz, bz + 20, CONC);
+    for (let x = 66; x < 106; x += 9) for (let y = 6; y < 11; y++) for (let k = 0; k < 4; k++) { put(x + k, y, bz, GLASS); put(x + k, y, bz + 20, GLASS); }
+    fill(110, 110, 0, 10, bz + 8, bz + 12, AIR);
+  }
+  paint = [.2, .22, .24];
+  for (const [sx, sz] of [[220, 130], [170, 150], [60, 90]]) { fill(sx - 5, sx + 5, 0, 1, sz - 5, sz + 5, CONC); fill(sx - 1, sx + 1, 2, 5, sz - 1, sz + 1, STEEL); addTurret(0, sx, 5, sz); }
+  for (const [cx, cz] of [[122, 132], [122, 144], [122, 162]]) car(cx, cz, true, [.3, .34, .24]);
+  PX = PZ = 0;
+  for (let k = 0, n = 0; k < 400 && n < 72; k++) { const x = 9.5 + Math.random() * 45, z = 9.5 + Math.random() * 45; if (!solidW(x, .3, z) && !solidW(x, 1.3, z)) { addSoldier(x, z); n++; } }
+  const loop = [[29.5, 24], [41, 24], [41, 35.5], [29.5, 35.5]]; addVehicle(false, loop, 0); addVehicle(false, loop, 2); addVehicle(true, [[39.2, 36.5], [39.2, 53]], 0);
+}
+function missionStart() {
+  const M = mission; M.on = true; M.begun = M.over = M.win = false; M.t = M.kills = M.guns = M.wrecks = M.chk = 0; M.men0 = npcN; M.guns0 = turrets.length;
+  hero.hp = 100; hero.flares = 6; hero.lockT = hero.hitT = 0;
+}
+function missionEnd(win) {
+  const M = mission; if (M.over) return;
+  M.over = true; M.win = win; say(win ? 'BASE DESTROYED' : 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
+  later(3.6, () => {   // back to the menu, with the result on it
+    const t = M.t | 0; resEl.hidden = false; resEl.className = win ? '' : 'lost';
+    resEl.textContent = `${win ? 'Base destroyed' : 'Mission failed'} in ${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}. Soldiers ${M.kills} of ${M.men0}, guns ${M.guns} of ${M.guns0}, vehicles ${M.wrecks} of 3. Start flies it again.`;
+    freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid';
+  });
+}
+function hurt(d) {
+  const M = mission; if (!M.on || !M.begun || M.over) return;
+  hero.hp -= mode === 'brute' ? d * .15 : d; hero.hitT = .4; shake = Math.min(.1, shake + .03);
+  if (hero.hp > 0) return;
+  if (mode === 'jet') { hero.hp = 100; jetCrash(); say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false); }
+}
+function blastHero(x, y, z, s) {   // explosions frighten soldiers and, on the ground, hurt the player
+  npcScare(x, z, 9 * s);
+  if (mode !== 'jet') { const d = Math.hypot(x - pl.x, y - pl.y - 1, z - pl.z); if (d < 3 * s) hurt(30 * s * (1 - d / (3 * s))); }
+}
+function addTurret(kind, vx, vy, vz) {   // 0 missile launcher, 1 anti-aircraft gun, bolted to the steel block at these cell coordinates
+  const g = new THREE.Group(), head = new THREE.Group(), gun = new THREE.Group();
+  mbox(g, .9, .3, .9, 0, .15, 0, GUNM); head.position.y = .45; g.add(head); mbox(head, .7, .5, .7, 0, .1, 0, OLIVE); gun.position.y = .3; head.add(gun);
+  if (kind) { mbox(gun, .1, .1, 1.7, -.15, 0, -.85, GUNM); mbox(gun, .1, .1, 1.7, .15, 0, -.85, GUNM); }
+  else { mbox(gun, .75, .45, 1.5, 0, .15, -.25, OLIVE); for (const x of [-.2, .2]) mbox(gun, .22, .22, .12, x, .15, -1.02, GUNM); }
+  g.position.set((vx + .5) * VS, (vy + 1) * VS, (vz + .5) * VS); g.scale.setScalar(kind ? 1.3 : 1.5); scene.add(g);
+  turrets.push({ kind, g, head, gun, anchor: idx(vx, vy, vz), cd: 3 + Math.random() * 4, n: 0, bt: 0 });
+}
+function addVehicle(tank, path, k) {
+  const g = new THREE.Group(); let tur = null;
+  if (tank) {
+    mbox(g, 1.9, .7, 3.3, 0, .6, 0, OLIVE); for (const x of [-.98, .98]) mbox(g, .42, .55, 3.5, x, .28, 0, GUNM);
+    tur = new THREE.Group(); tur.position.y = 1.1; g.add(tur); mbox(tur, 1.25, .45, 1.4, 0, .1, .1, OLIVE); mbox(tur, .15, .15, 1.9, 0, .12, -1.5, GUNM);
+  } else {
+    mbox(g, 1.7, 1.1, 1.2, 0, 1.05, -1.5, OLIVE); mbox(g, 1.8, .25, 3, 0, .62, .6, GUNM); mbox(g, 1.75, 1.05, 2.9, 0, 1.28, .6, OLIVE);
+    for (const x of [-.86, .86]) for (const z of [-1.5, 1.4]) mbox(g, .3, .62, .62, x, .31, z, GUNM);
+  }
+  g.position.set(path[k][0], 0, path[k][1]); scene.add(g);
+  vehicles.push({ g, tank, tur, path, k: (k + 1) % path.length, hp: tank ? 6 : 2, hitT: 0, cd: 3 });
+}
+function vehDie(V) {
+  const p = V.g.position; V.hp = 0; mission.wrecks++; explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
+  V.g.traverse(o => { if (o.isMesh) o.material = GUNM; }); V.g.rotation.z = .12;
+}
+// soldiers: one instanced figure each; per soldier x, y, z, yaw, timer, goal x, goal z, shot cooldown, home x, home z
+const NPC = 160, NS = 10, nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC); let npcN = 0;   // state: 1 on duty, 2 running
+function boxes(list) {   // one geometry from [w, h, d, x, y, z, r, g, b] boxes, coloured per box
+  const P = [], N = [], C = [], I = []; let o = 0;
+  for (const [w, h, d, x, y, z, r, g, b] of list) {
+    const q = new THREE.BoxGeometry(w, h, d).translate(x, y, z), n = q.attributes.position.count;
+    P.push(...q.attributes.position.array); N.push(...q.attributes.normal.array); for (let k = 0; k < n; k++) C.push(r, g, b); for (const k of q.index.array) I.push(k + o); o += n;
+  }
+  const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); G.setIndex(I); return G;
+}
+const npcM = new THREE.InstancedMesh(boxes([[.17, .8, .2, -.11, .4, 0, .14, .17, .1], [.17, .8, .2, .11, .4, 0, .14, .17, .1], [.44, .62, .26, 0, 1.11, 0, .2, .25, .14], [.13, .5, .15, -.29, 1.12, -.05, .2, .25, .14], [.13, .5, .15, .29, 1.12, -.05, .2, .25, .14],
+  [.24, .25, .24, 0, 1.55, 0, .62, .42, .3], [.3, .13, .3, 0, 1.72, 0, .1, .13, .08], [.06, .07, .75, .2, 1.14, -.42, .02, .02, .02]]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, flatShading: true }), NPC);
+npcM.count = 0; npcM.frustumCulled = false; npcM.castShadow = true; scene.add(npcM);
+function addSoldier(x, z) { if (npcN >= NPC) return; const o = npcN * NS; nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z; nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3; nS[npcN++] = 1; }
+function npcKill(i, ex, ez) {   // knocked down and out of the fight: the figure breaks into a few blocks
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .3, last = --npcN;
+  for (let k = 0; k < 5; k++) emit(x, y + .3 + k * .32, z, ex / l * 5 + Math.random() * 2 - 1, 4 + Math.random() * 3, ez / l * 5 + Math.random() * 2 - 1, k === 4 ? .62 : .2, k === 4 ? .42 : .25, k === 4 ? .3 : .14, .28, false);
+  if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
+  mission.kills++;
+}
+function npcBlast(x, y, z, R) {   // anything that damages voxels in a radius also takes out the soldiers and vehicles inside it
+  for (let i = npcN - 1, R2 = R * R; i >= 0; i--) { const o = i * NS, ex = nP[o] - x, ey = nP[o + 1] + .9 - y, ez = nP[o + 2] - z; if (ex * ex + ey * ey + ez * ez < R2) npcKill(i, ex, ez); }
+  for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) { const q = V.g.position; if ((q.x - x) ** 2 + (q.y + 1 - y) ** 2 + (q.z - z) ** 2 < (R + 1.5) ** 2) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); } }
+}
+function npcScare(x, z, R) {
+  for (let i = 0; i < npcN; i++) { const o = i * NS, ex = nP[o] - x, ez = nP[o + 2] - z, d = Math.hypot(ex, ez) + .1; if (d < R) { nS[i] = 2; nP[o + 4] = 2 + Math.random() * 2; nP[o + 5] = nP[o] + ex / d * 12; nP[o + 6] = nP[o + 2] + ez / d * 12; } }
+}
+function bullet(x, y, z, q, dmg, acc) {   // a tracer round at the player, if there is a clear line
+  const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
+  if (t >= 0 && t < d - 1.5) return;
+  fx(x, y, z, dx / d * 120, dy / d * 120, dz / d * 120, .3, Math.min(.6, d / 120), 1, 0);
+  if (Math.random() < .3) boom(Math.min(.2, 3 / (4 + d)), 2600, .05);
+  if (Math.random() < acc) hurt(dmg);
+}
+function dropFlare() {
+  if (mode !== 'jet' || !mission.on) return;
+  if (hero.flares <= 0) { say('NO FLARES LEFT', 1); return; }
+  const J = jet, c = Math.cos(J.pitch); hero.flares--; tone('sine', 1200, 500, .25, .05);
+  for (const s of [-1, 1]) flares.push({ p: J.pos.clone(), v: new THREE.Vector3(-Math.sin(J.yaw) * c * J.spd * .5 + Math.cos(J.yaw) * 14 * s, -6, -Math.cos(J.yaw) * c * J.spd * .5 - Math.sin(J.yaw) * 14 * s), t: 0 });
+}
+function stepMission(dt) {
+  const M = mission;
+  for (let i = flares.length - 1; i >= 0; i--) { const f = flares[i]; f.v.y -= 9 * dt; f.p.addScaledVector(f.v, dt); fx(f.p.x, f.p.y, f.p.z, 0, 1, 0, 1.6, .22, 1, 0); if ((f.t += dt) > 3.5 || f.p.y < 0) flares.splice(i, 1); }
+  if (!M.on) return;
+  if (!M.begun && active()) { M.begun = true; if (mode === 'foot') boardJet(); say('DESTROY THE BASE', 3); }
+  const live = M.begun && !M.over && active(), q = heroPos(hq), air = mode === 'jet';
+  if (live) M.t += dt;
+  if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt;
+  if (live && !air && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);   // on the ground, a few quiet seconds and it mends
+  lockEl.hidden = hero.lockT <= 0 || !air; hitEl.style.opacity = Math.max(0, hero.hitT * 2);
+  if ((M.chk -= dt) <= 0) {   // how much of each target is left standing
+    M.chk = .4; let left = 0;
+    for (const T of M.targets) {
+      if (T.done) continue;
+      let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = mat[c[k]]; if (m && m !== RUB) n++; }
+      T.pct = 1 - n / c.length;
+      if (T.pct >= T.need) { T.done = true; say(T.name.toUpperCase() + ' DESTROYED', 2.4); tone('square', 520, 780, .5, .07); } else left++;
+    }
+    if (!left && M.begun) missionEnd(true);
+  }
+  for (let i = turrets.length - 1; i >= 0; i--) {
+    const t = turrets[i], p = t.g.position;
+    if (mat[t.anchor] !== STEEL) { scene.remove(t.g); turrets.splice(i, 1); M.guns++; explode(p.x, p.y, p.z, 1.1); continue; }
+    if (!live) continue;
+    const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
+    t.head.rotation.y = Math.atan2(-dx, -dz); t.gun.rotation.x = Math.atan2(dy, Math.hypot(dx, dz)); t.cd -= dt;
+    if (!t.kind) {
+      if (air && d < 330 && t.cd <= 0) { t.cd = 7 + Math.random() * 5; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); }
+    } else if (air) {
+      if (t.n > 0) {   // a burst of flak, led ahead of the jet and fused to burst where it should be
+        if ((t.bt -= dt) <= 0) {
+          t.bt = .11; t.n--; const J = jet, c = Math.cos(J.pitch), tg = d / 130, sp = 4 + d * .035;
+          const ax = q.x - Math.sin(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.x, ay = q.y + Math.sin(J.pitch) * J.spd * tg + (Math.random() - .5) * sp - p.y - .8, az = q.z - Math.cos(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.z, l = Math.hypot(ax, ay, az);
+          shoot(6, p.x, p.y + .8, p.z, ax / l * 130, ay / l * 130, az / l * 130, .5); shots[shots.length - 1].fuse = l / 130; boom(Math.min(.3, 12 / (20 + d)), 1400, .08);
+        }
+      } else if (d < 280 && t.cd <= 0) { t.cd = 2.2 + Math.random() * 2; t.n = 5; }
+    } else if (d < 70 && t.cd <= 0) { t.cd = .3 + Math.random() * .3; bullet(p.x, p.y + .7, p.z, q, 3, .13); }
+  }
+  for (const V of vehicles) {
+    if (V.hitT > 0) V.hitT -= dt;
+    if (V.hp <= 0 || !live) continue;
+    const g = V.g, w = V.path[V.k], dx = w[0] - g.position.x, dz = w[1] - g.position.z, d = Math.hypot(dx, dz), sp = V.tank ? 3 : 6;
+    if (d < .6) V.k = (V.k + 1) % V.path.length;
+    else { g.rotation.y += wrapA(Math.atan2(-dx, -dz) - g.rotation.y) * (1 - Math.exp(-4 * dt)); g.position.x -= Math.sin(g.rotation.y) * sp * dt; g.position.z -= Math.cos(g.rotation.y) * sp * dt; }
+    if (V.tank && !air) {   // the tank lays its gun on anyone on the ground and fires a shell every few seconds
+      let ex = q.x - g.position.x, ez = q.z - g.position.z; const e = Math.hypot(ex, ez);
+      V.tur.rotation.y = Math.atan2(-ex, -ez) - g.rotation.y;
+      if ((V.cd -= dt) <= 0 && e < 70 && e > 5) { V.cd = 4.5; const ey = q.y - 1.6; ex += (Math.random() - .5) * 5; ez += (Math.random() - .5) * 5; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5); }
+    }
+  }
+  // soldiers
+  const big = mode === 'brute', A = npcM.instanceMatrix.array, now = performance.now() * .012;
+  for (let i = npcN - 1; i >= 0; i--) {
+    const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0;
+    if (live) {
+      const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01;
+      nP[o + 4] -= dt; nP[o + 7] -= dt;
+      if (nS[i] === 2) { if (nP[o + 4] <= 0) nS[i] = 1; sp = 4.4; }                                        // running from a blast or from the brute
+      else if (big && d < 13) { nS[i] = 2; nP[o + 4] = 2; nP[o + 5] = x - dx / d * 14; nP[o + 6] = z - dz / d * 14; sp = 4.4; }
+      else if (d < (air ? 190 : 48)) {                                                                    // in range: stand and shoot
+        yaw = Math.atan2(-dx, -dz);
+        if (nP[o + 7] <= 0) { nP[o + 7] = 1.4 + Math.random() * 2.4; bullet(x, y + 1.25, z, q, air ? 1 : 2, air ? .05 : .16); }
+      } else {                                                                                            // on patrol around its post
+        if (nP[o + 4] <= 0) { nP[o + 4] = 3 + Math.random() * 5; nP[o + 5] = nP[o + 8] + (Math.random() - .5) * 12; nP[o + 6] = nP[o + 9] + (Math.random() - .5) * 12; }
+        sp = 1.5;
+      }
+      if (sp) {
+        const gx = nP[o + 5] - x, gz = nP[o + 6] - z, g = Math.hypot(gx, gz);
+        if (g < .4) sp = 0;
+        else {
+          const ux = gx / g, uz = gz / g, nx = x + ux * sp * dt, nz = z + uz * sp * dt;
+          if (!solidW(nx, y + .5, nz) && !solidW(nx, y + 1.3, nz)) { x = nx; z = nz; yaw = Math.atan2(-ux, -uz); }
+          else if (!solidW(nx, y + .9, nz) && !solidW(nx, y + 1.7, nz)) { x = nx; z = nz; y += .4; }       // up onto rubble
+          else { nP[o + 5] = x + (Math.random() - .5) * 10; nP[o + 6] = z + (Math.random() - .5) * 10; sp = 0; }   // blocked: try another way
+        }
+      }
+      if (y > 0 && !solidW(x, y - .05, z)) y = Math.max(0, y - 7 * dt); else if (solidW(x, y + .1, z)) y += .2;   // falls to the ground, rises out of rubble
+      nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
+    }
+    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw);
+    A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
+    A[a + 12] = x; A[a + 13] = y + (sp ? Math.abs(Math.sin(now * sp + i)) * .06 : 0); A[a + 14] = z; A[a + 15] = 1;
+  }
+  npcM.count = npcN; npcM.instanceMatrix.needsUpdate = true; shadowDirty = true;
+  const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }
 
 // ───────────────────────── titan: a 23 m golem of 0.8 m blocks that chooses its own targets
@@ -2471,7 +2738,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   const dt = rdt * timeScale;
   runTimers(dt);
   if (mode === 'foot') updatePlayer(dt); else if (mode === 'brute') updateBrute(dt);
-  updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepEngineer(dt);
+  updateJet(dt); updateSwing(dt); updateWeapons(dt); updateCharges(dt); stepShots(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
   stepCine(rdt);
   if (AC) engG.setTargetAtTime(mode === 'jet' ? .2 + jet.spd / 250 : 0, AC.currentTime, .15);
   acc += dt; let steps = 0;
@@ -2521,11 +2788,11 @@ requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, hole, holeOpen, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
-    mode, weapon, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
+    mode, weapon, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: npcN, guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>
 </body>
 </html>
