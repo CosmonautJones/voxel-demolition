@@ -4,13 +4,15 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+![The city in the late-afternoon light](shots/city.jpg)
+
 ![A titan wading through the city](shots/titan.jpg)
 
 | | |
 | --- | --- |
 | ![Nuclear strike](shots/nuke.jpg) | ![Flying the jet](shots/jet.jpg) |
 
-![The enemy base under attack](shots/strike.jpg)
+![Flying in on the enemy base](shots/strike.jpg)
 
 ## Controls
 
@@ -105,6 +107,7 @@ There is no network model and no API key. Both run in the page, against the same
 ## How it works
 
 - **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
+- **Lighting:** ambient occlusion is baked per voxel when a site is built, from how many of its 18 face and edge neighbours are filled, so corners, window reveals and wall bases read darker. The sky is a shader: a gradient, a sun with a halo, and one layer of noise cloud. Glass reflects a small cube map of that sky. An optional glow pass (the Glow switch in the menu) blooms fire, beams and the sun; it loads on demand, is on by default on desktop and off on touch, and switches itself off if the frame rate falls below 30.
 - **Memory:** the grid arrays span the whole volume, but the game tracks the highest layer in use and never clears, scans or casts rays above it, so the empty sky is never paged in. The cell-to-instance index is a hash table that holds solid cells only, and the instance buffers start small, double as a scene builds and are fitted to it afterwards.
 - **Support solver:** after every change, support is propagated up from the ground with a bucketed shortest-path pass. Load paths going straight up are free, spanning sideways costs support, hanging costs double. Whatever is not reached is no longer held up. The grid is split into sixteen 16 m tiles and one changed tile is re-solved per frame.
 - **Overturning check:** for each connected structure and each height, the centre of gravity of the mass above must sit over the cross-section carrying it. If it does not, everything above that level is released and topples.
@@ -118,7 +121,7 @@ There is no network model and no API key. Both run in the page, against the same
 
 ## Performance
 
-Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet, 59 with the brute running through it and 59 with a black hole open. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
+Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet, 59 with the brute running through it and 59 with a black hole open. The glow pass made no measurable difference to those numbers on that machine; it has not been measured on a phone. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 ## Known limits
 
@@ -136,7 +139,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 
 ## Running locally
 
-The only code dependency is three.js r160, loaded from a CDN, so an internet connection is needed. The interface font (Barlow Condensed) comes from Google Fonts and falls back to a system font without it.
+The only code dependency is three.js r160, loaded from a CDN through an import map, so an internet connection and a browser from 2023 or later are needed. The glow pass pulls three more small modules from the same CDN when it is switched on. The interface font (Barlow Condensed) comes from Google Fonts and falls back to a system font without it.
 
 ```
 python -m http.server 8765
