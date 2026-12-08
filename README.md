@@ -29,6 +29,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | F | Board the jet, or eject from it |
 | X | Drop flares (strike mission) |
 | H | Become the brute, or turn back |
+| Z | Get into a tank, or out of it |
 | C | Cinematic camera on or off |
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
@@ -38,6 +39,8 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
 
 As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
+
+The menu has two tabs. **Campaign** is five jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
 
 Sites: office block, tower, domino row, house, city (nine lots, 239,000 voxels), Metropolis (614,000 voxels, towers up to 57 m) and the enemy base, which is a mission.
 
@@ -53,23 +56,37 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **Right thumb:** drag to look.
 - **Fire:** hold to shoot, and drag from the button to aim with the same thumb. Smash is the heavy hammer blow and Jump jumps.
 - **Bottom row:** the eight weapons, as icons. The name shows for a moment when you switch.
-- **Top right:** Charge, Blow (appears once charges are set), Engineer, Titan, Jet, Brute, Replay and Menu. Rebuilding the site and the cinematic camera switch are in the menu. Tap the site name for frame rate and block counts.
+- **Top right:** Charge, Blow (appears once charges are set), Engineer, Titan, Jet, Brute, Tank, Replay and Menu. A campaign job hides the ones it does not allow. Rebuilding the site and the cinematic camera switch are in the menu. Tap the site name for frame rate and block counts.
 - **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, Fire launches missiles and Nuke drops one. On a strike the buttons are Bomb and Flare.
 - **As the brute:** Fire becomes Punch, Smash becomes Slam (a dive when you are in the air), Jump is the leap and a Beam button appears: hold it to fire.
 - **Hammer power:** tap the hammer again to step it through ×1, ×2, ×4 and ×0.5.
 
 Touch support has been played on one recent iPhone, where the City scene ran at about 36 fps with the titan loose. Other devices are untested, and the larger scenes may be too heavy for a phone.
 
+## The campaign
+
+Five jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
+
+1. **First contract:** bring the tower down with the hammer and charges.
+2. **Clean drop:** drop the middle tower of three and keep both neighbours standing.
+3. **Strike:** the base mission below, flown in the jet.
+4. **Titan:** kill the titan before half the city is gone.
+5. **Rampage:** flatten the base as the brute before the clock runs out.
+
+## The tank
+
+Z (or the Tank button) puts you in a tank. W and S drive, A and D steer, the turret follows where you look and fire is the gun. Like the brute it goes through walls instead of stopping at them. It takes about a third of normal damage, and soldiers run from it.
+
 ## The strike mission
 
 The enemy base is the one site with a goal. You start in the jet, inbound, and have to destroy three targets: the command bunker, the radar and the fuel depot. Each counts as destroyed once enough of its original blocks are gone, and the chips under the site name show progress.
 
 - **Air defences:** three missile launchers and four gun towers. A launcher fires a homing missile every few seconds while you are in range; flares pull missiles off you. The gun towers lead the jet and fuse their flak to burst where it should be. Every one of them is bolted to a steel block and dies when that block goes, so you can shoot the mount or drop the tower under it.
-- **Hull:** you have 100. A missile costs 34 and a flak burst 6. Lose the jet and you carry on on foot with a fresh hull; lose that and the mission fails. On the ground it mends after a few quiet seconds. The brute takes 15% of the damage.
+- **Hull:** you have 100. A missile costs 20 and a flak burst 3, and you carry eight flares. A red arc shows where a hit came from. Lose the jet and you carry on on foot with a fresh hull; lose that and the mission fails. On the ground it mends after a few quiet seconds. The brute takes 15% of the damage.
 - **Bombs:** on a strike the jet's second weapon is a bomb, not the nuke.
 - **Soldiers:** 72 patrol the compound. They shoot when you are in range and in view, run from explosions and from the brute, and climb low rubble. Anything that breaks blocks in a radius takes out the soldiers inside it.
 - **Vehicles:** two trucks drive a loop and a tank shells anyone on the ground.
-- **Ending:** winning or failing returns you to the menu with the time and a count of soldiers, guns and vehicles. Start flies it again.
+- **Ending:** winning or failing returns you to the menu with the time, a score and a count of soldiers, guns and vehicles. Start flies it again.
 
 The launchers, guns, soldiers and vehicles are small models outside the voxel grid; the base itself is ordinary destructible structure.
 
@@ -112,7 +129,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
 - Soldiers stay at ground level and do not find their way around buildings; a blocked one picks another direction. Falling debris does not hurt them, the vehicles or you.
-- The mission's difficulty has only been checked by script, not by play.
+- Difficulty, par times and time limits have only been checked by script, not by play.
 - The titan is tough: about 20 seconds of sustained rockets, or one nuke.
 - The brute cannot be hurt, cannot climb (it leaps instead) and stays inside the destructible grid. Falling debris passes through it.
 - The engineer's load model over-predicts on wide, low buildings, so those may need a second cut.
