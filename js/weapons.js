@@ -240,8 +240,8 @@ export function foeLine(ox, oy, oz, dx, dy, dz, far, r) {
   }
 }
 
-export function aim(maxT) {
-  camera.getWorldDirection(aimD); const o = camera.position; let t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
+export function aim(maxT, at) {   // at: a point on the screen to aim through instead of its centre, as [x, y] from -1 to 1
+  if (at) aimD.set(at[0], at[1], .5).unproject(camera).sub(camera.position).normalize(); else camera.getWorldDirection(aimD); const o = camera.position; let t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
   const { npcN, vehicles } = hooks.getCombat();
   if (npcN || vehicles.length) { const f = foeRayT(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, t < 0 ? maxT : t); if (f >= 0) t = f; }
   aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;

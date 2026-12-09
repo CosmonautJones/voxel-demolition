@@ -107,7 +107,7 @@
   body.touch #start details.kb{display:none}
   body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross,#lock,#dir,#feed,#markers){visibility:hidden}   /* the menu has the screen to itself */
   body.touch #start h1{font-size:40px} body.touch #lede{margin:4px 0 10px;font-size:16px}
-  body.touch #pill,body.touch #bar .slot{pointer-events:auto}
+  body.touch #pill,body.touch #bar{pointer-events:auto} body.touch #bar .slot{width:44px;height:44px;pointer-events:none}   /* the row itself takes the finger, so a slide along it keeps working while the slots are redrawn */
   body.touch #bar .slot u{display:none}
   body.touch #msg{top:27%;font-size:22px}
   body.touch #boss{top:calc(64px + env(safe-area-inset-top))}
@@ -121,6 +121,8 @@
   #touch #tfire{width:80px;height:80px;right:calc(20px + env(safe-area-inset-right));bottom:calc(58px + env(safe-area-inset-bottom));background:rgba(255,178,26,.88);border-color:transparent;color:#14181d;font-size:19px;font-weight:700}
   #talt{width:56px;height:56px;right:calc(116px + env(safe-area-inset-right));bottom:calc(46px + env(safe-area-inset-bottom))}
   #tjump{width:56px;height:56px;right:calc(32px + env(safe-area-inset-right));bottom:calc(154px + env(safe-area-inset-bottom))}
+  #touch #tswap{width:56px;height:56px;right:calc(110px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom))}   /* next weapon, or next thing to build: where the thumb already is */
+  #tswap svg{width:27px;height:27px;color:var(--chalk)} body.jet #touch #tswap,body.brute #touch #tswap{display:none}
   body.jet #tjump{display:none}
   #touch #tbeam{width:56px;height:56px;right:calc(110px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom));display:none}
   body.brute #touch #tbeam{display:grid}
@@ -132,9 +134,9 @@
   #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(243,241,234,.42)}
   @media (orientation:landscape) and (max-height:480px){ #scenes{grid-template-columns:repeat(4,1fr)} #scenes button{padding:9px 9px} #scenes button b{font-size:15.5px} #scenes.free{grid-template-columns:repeat(5,1fr)} #scenes.free button span{display:none} }   /* eight sites in two rows on a phone held sideways */
   @media (orientation:portrait){
-    body.touch #hud{top:calc(116px + env(safe-area-inset-top))} body.touch #boss{top:calc(156px + env(safe-area-inset-top))}
+    body.touch #hud{top:calc(64px + env(safe-area-inset-top))} body.touch #boss{top:calc(104px + env(safe-area-inset-top))}   /* under the one row of buttons */
     #scenes{grid-template-columns:repeat(2,1fr)} #start dl{grid-template-columns:repeat(2,1fr)}
-    #touch #tfire{bottom:calc(96px + env(safe-area-inset-bottom))} #talt{bottom:calc(84px + env(safe-area-inset-bottom))} #tjump{bottom:calc(192px + env(safe-area-inset-bottom))} #touch #tbeam{bottom:calc(156px + env(safe-area-inset-bottom))}   /* clear of the full-width weapon row */
+    #touch #tfire{bottom:calc(96px + env(safe-area-inset-bottom))} #talt{bottom:calc(84px + env(safe-area-inset-bottom))} #tjump{bottom:calc(192px + env(safe-area-inset-bottom))} #touch #tbeam,#touch #tswap{bottom:calc(156px + env(safe-area-inset-bottom))}   /* clear of the full-width weapon row */
   }
   #markers{position:fixed;inset:0;overflow:hidden;pointer-events:none}
   .mk{position:fixed;left:0;top:0;display:none;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:rgba(var(--ink),.74);border:1px solid var(--haz);color:var(--chalk);font-size:13px;font-weight:600;white-space:nowrap;letter-spacing:.03em;box-shadow:0 1px 6px rgba(0,0,0,.45);will-change:transform;pointer-events:none}
@@ -186,6 +188,9 @@
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
     <li>Left thumb moves. Push to the edge to run.</li>
     <li>Right thumb looks. Hold Fire and drag to aim while you shoot.</li>
+    <li>The round button by Fire is the next weapon. Or slide along the bottom row.</li>
+    <li>In build mode, tap the ground where you want it.</li>
+    <li>More, top right, has the jet, tank, brute and titan.</li>
     <li>Tap the hammer again to raise its power.</li>
     <li>Tap the site name for frame rate and block counts.</li>
     <li>Turn the phone sideways for more room.</li>
@@ -193,10 +198,10 @@
 </div></div>
 <div id="touch"><div id="tstick"><div id="tknob"></div></div>
   <div id="tact"></div>
-  <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
+  <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=10","./js/audio.js":"./js/audio.js?v=10","./js/buildings.js":"./js/buildings.js?v=10","./js/cinema.js":"./js/cinema.js?v=10","./js/constants.js":"./js/constants.js?v=10","./js/fx.js":"./js/fx.js?v=10","./js/matter.js":"./js/matter.js?v=10","./js/mission.js":"./js/mission.js?v=10","./js/physics.js":"./js/physics.js?v=10","./js/render.js":"./js/render.js?v=10","./js/state.js":"./js/state.js?v=10","./js/ui.js":"./js/ui.js?v=10","./js/vehicles.js":"./js/vehicles.js?v=10","./js/weapons.js":"./js/weapons.js?v=10","./js/world.js":"./js/world.js?v=10"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=11","./js/audio.js":"./js/audio.js?v=11","./js/buildings.js":"./js/buildings.js?v=11","./js/cinema.js":"./js/cinema.js?v=11","./js/constants.js":"./js/constants.js?v=11","./js/fx.js":"./js/fx.js?v=11","./js/matter.js":"./js/matter.js?v=11","./js/mission.js":"./js/mission.js?v=11","./js/physics.js":"./js/physics.js?v=11","./js/render.js":"./js/render.js?v=11","./js/state.js":"./js/state.js?v=11","./js/ui.js":"./js/ui.js?v=11","./js/vehicles.js":"./js/vehicles.js?v=11","./js/weapons.js":"./js/weapons.js?v=11","./js/world.js":"./js/world.js?v=11"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=10"></script>
+<script type="module" src="./js/main.js?v=11"></script>
 </body>
 </html>

@@ -363,7 +363,8 @@ export function sapCharge(x, y, z) {
 
 export function buildToggle() {
   if (!build.on && !(mission.on && mission.waves && S.mode === 'foot' && !mission.over)) return;
-  build.on = !build.on; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
+  build.on = !build.on; build.tap = null; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
+  if (build.on && touchUI) hooks.say('TAP THE GROUND TO PLACE', 1.8);
 }
 
 export function buildFits(item, vx, vz, ax) {
@@ -395,11 +396,12 @@ export function buildDo(item, vx, vz, ax) {
 export function stepBuild(dt) {
   const Bd = build, M = mission; Bd.cd -= dt;
   if (!(M.on && M.waves && S.mode === 'foot' && !M.over && !S.cine)) { Bd.on = false; ghost.visible = false; hooks.drawBar(); return; }
-  const t = aim(16), it = BUILDS[Bd.item]; Bd.ax = Math.abs(Math.sin(pl.yaw)) < Math.abs(Math.cos(pl.yaw));
+  const tap = Bd.tap, t = aim(tap ? 26 : 16, tap), it = BUILDS[Bd.item]; Bd.tap = null; Bd.ax = Math.abs(Math.sin(pl.yaw)) < Math.abs(Math.cos(pl.yaw));
   Bd.vx = Math.floor(aimP.x * INV); Bd.vz = Math.floor(aimP.z * INV);
   Bd.ok = t >= 0 && aimP.y < .5 && M.cash >= it.cost && buildFits(Bd.item, Bd.vx, Bd.vz, Bd.ax);
   ghost.visible = t >= 0 && aimP.y < .5; ghost.material.color.setHex(Bd.ok ? 0x5dff7a : 0xff4a3a);
   ghost.scale.set(Bd.item === 1 && !Bd.ax ? .4 : it.w, it.h, Bd.item === 1 && Bd.ax ? .4 : Bd.item === 1 ? it.w : it.w); ghost.position.set((Bd.vx + .5) * VS, it.h / 2 + .02, (Bd.vz + .5) * VS);
+  if (tap) { Bd.cd = 0; buildPlace(); }   // a finger tapped the ground there
 }
 
 export function buildPlace() {

@@ -14,7 +14,7 @@ export const mission = {
   c: null, hull: true, limit: 0, waves: false, zom: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
 };
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
-export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0 };
+export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0, tap: null };   // tap: where on the screen a finger asked for the thing to go
 
 export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 export const fuelQ = [];

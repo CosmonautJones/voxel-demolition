@@ -18,7 +18,7 @@ import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, dropFlare } from 
 
 const hudQ = id => document.getElementById(id);
 const startEl = hudQ('start');
-const altEl = hudQ('talt'), fireEl = hudQ('tfire'), tactEl = hudQ('tact'), wnameEl = hudQ('wname');
+const altEl = hudQ('talt'), fireEl = hudQ('tfire'), tactEl = hudQ('tact'), swapEl = hudQ('tswap'), wnameEl = hudQ('wname');
 const barEl = hudQ('bar'), msgEl = hudQ('msg');
 const pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hStressEl = hudQ('hStress'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
 const markersEl = hudQ('markers'), hudEl = hudQ('hud');
@@ -91,10 +91,13 @@ let wheelT = 0;
 document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)
   if (!active() || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
   const now = performance.now(); if (now - wheelT < 70) return; wheelT = now;   // one step a notch, however fast the wheel spins
-  const dir = e.deltaY > 0 ? 1 : -1, job = mission.on && mission.c;
+  cycle(e.deltaY > 0 ? 1 : -1);
+}, { passive: true });
+function cycle(dir) {   // the next weapon you may use here, or in build mode the next thing to build
+  const job = mission.on && mission.c;
   if (build.on) { command('Digit' + ((build.item + dir + BUILDS.length) % BUILDS.length + 1)); return; }
   for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command('Digit' + (d + 1) % 10); return; } }
-}, { passive: true });
+}
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
   if (!isPaused()) keys[e.code] = true;
@@ -167,15 +170,17 @@ const ICON = {
   shotgun: svg('M2 9.5h13.5v3H10l-1.2 2.2H5.6l.7-2.2H2zM15.5 9.5H22M15.5 12H21M6 14.7l-1.5 4.8'),
   hose: svg('M3 16c4 0 4-7 8-7h4M15 6.5v5h4v-5z', 'M20.5 14c1 1.4 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.6 1.5-3z'),
   stress: svg('M4 18h16M5 14l4.5-4.5 4 3 5-6.5', 'M18.5 5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
+  more: svg('M4 12h0', 'M5 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM12 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM19 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2z'),
 };
-tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyB', 'build', 'Build'], ['KeyV', 'replay', 'Replay'], ['Escape', 'menu', 'Menu']]
+tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 
 export function drawBar() {
   const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;
   cl.toggle('jet', jetOn || drv); cl.toggle('brute', big); cl.toggle('mis', mission.on && jetOn);
-  altEl.textContent = jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : 'Smash'; altEl.style.display = !drv && (jetOn || big || S.weapon === 0 || S.weapon === 9) ? '' : 'none'; fireEl.textContent = big ? 'Punch' : 'Fire';
+  altEl.textContent = build.on ? 'Done' : jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : 'Smash'; altEl.style.display = !drv && (build.on || jetOn || big || S.weapon === 0 || S.weapon === 9) ? '' : 'none'; fireEl.textContent = build.on ? 'Place' : big ? 'Punch' : 'Fire';
+  { const ic = build.on ? BUILDS[build.item].icon : WICON[S.weapon]; if (swapEl.dataset.ic !== ic) { swapEl.dataset.ic = ic; swapEl.innerHTML = ICON[ic]; } }
   const nm = jetOn || big || drv ? '' : build.on ? BUILDS[build.item].name : S.weapon === 9 ? 'Hose: ' + matter.kinds[S.hoseKind] : WNAME[S.weapon];
   if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }
   barEl.hidden = (big || drv) && touchUI;
@@ -184,11 +189,15 @@ export function drawBar() {
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
     : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="Digit${(i + 1) % 10}">${ICON[n]}<u>${(i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
+  const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
-    const k = b.dataset.k; b.classList.toggle('on', k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyH' && big);
-    b.hidden = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyU' && !stressAllowed();
+    const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
+    let hid = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyU' && !stressAllowed();
+    if (!hid && /^Key[UTGFHZV]$/.test(k)) { tray++; hid = !open && !on; }   // these wait behind More, unless one is switched on: that one stays out so it can be switched off
+    if (k === 'More') more = b; b.hidden = hid;
     if (k === 'KeyQ') b.lastChild.textContent = charges.length;
   }
+  if (more) more.hidden = !tray;
 }
 
 // ───────────────────────── M2 objective markers & threat warnings
@@ -374,7 +383,7 @@ tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.d
 if (touchUI) {
   document.body.classList.add('touch');
   const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), SR = 52;
-  let moveId = null, lookId = null, fireId = null, mx = 0, my = 0, lx = 0, ly = 0;   // which finger is doing what. null means none: a phone may number its touches with any integer, negative ones included
+  let moveId = null, lookId = null, fireId = null, mx = 0, my = 0, lx = 0, ly = 0, tapId = null, tapX = 0, tapY = 0, tapT = 0;   // which finger is doing what. null means none: a phone may number its touches with any integer, negative ones included
   const down = e => {
     e.preventDefault();
     if (S.replay) { toggleReplay(); return; }
@@ -382,6 +391,7 @@ if (touchUI) {
     for (const t of e.changedTouches) {
       const onFire = t.target === fireEl;
       if (onFire) { fireId = t.identifier; S.tHold = true; press(0); }
+      else if (build.on) { tapId = t.identifier; tapX = t.clientX; tapY = t.clientY; tapT = performance.now(); }
       if (!onFire && moveId === null && t.clientX < innerWidth * .42) {
         moveId = t.identifier; mx = t.clientX; my = t.clientY;
         stickEl.style.display = 'block'; stickEl.style.left = mx + 'px'; stickEl.style.top = my + 'px'; knobEl.style.transform = '';
@@ -407,6 +417,10 @@ if (touchUI) {
       if (t.identifier === moveId) { moveId = null; S.tF = S.tS = 0; stickEl.style.display = 'none'; }
       if (t.identifier === lookId) lookId = null;
       if (t.identifier === fireId) { fireId = null; S.tHold = S.firing = false; }
+      if (t.identifier === tapId) {   // in build mode a short tap on the ground builds there
+        tapId = null;
+        if (build.on && performance.now() - tapT < 320 && Math.hypot(t.clientX - tapX, t.clientY - tapY) < 14) build.tap = [t.clientX / innerWidth * 2 - 1, 1 - t.clientY / innerHeight * 2];
+      }
     }
   };
   S.clearTouch = () => { moveId = lookId = fireId = null; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
@@ -419,8 +433,16 @@ if (touchUI) {
     const b = e.target;
     if (b === fireEl || b.tagName !== 'BUTTON') return;
     e.preventDefault();
-    if (b.dataset.k) command(b.dataset.k); else if (b.dataset.h) keys[b.dataset.h] = true; else press(2);
+    const k = b.dataset.k;
+    if (k === 'Swap') cycle(1); else if (k === 'More') { tactEl.classList.toggle('open'); drawBar(); }
+    else if (k) { command(k); if (tactEl.classList.contains('open') && k !== 'KeyE' && k !== 'KeyQ') { tactEl.classList.remove('open'); drawBar(); } }   // the tray shuts once something is picked from it
+    else if (b.dataset.h) keys[b.dataset.h] = true; else press(2);
   }, { passive: false });
-  barEl.addEventListener('touchstart', e => { const k = e.target.dataset.k; if (k) { e.preventDefault(); command(k); } }, { passive: false });
+  let barK = '';
+  const barPick = e => {   // the slot under the finger is chosen, on a tap or as the finger slides along the row
+    e.preventDefault(); const x = e.changedTouches[0].clientX;
+    for (const s of barEl.children) { const r = s.getBoundingClientRect(), k = s.dataset.k; if (k && x >= r.left && x < r.right) { if (k !== barK) { barK = k; command(k); } return; } }
+  };
+  barEl.addEventListener('touchstart', e => { barK = ''; barPick(e); }, { passive: false }); barEl.addEventListener('touchmove', barPick, { passive: false });
   pillEl.addEventListener('touchstart', e => { e.preventDefault(); command('Backquote'); }, { passive: false });
 }
