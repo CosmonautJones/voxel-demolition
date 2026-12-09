@@ -1,0 +1,586 @@
+// ───────────────────────── mission lifecycle, waves, tower defence, turrets, vehicles, soldiers, flow field
+import * as THREE from 'three';
+import {
+  VS, INV, CONC, RUB, STEEL, G, NX0, NZ0, WAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
+  clampv, wrapA,
+} from './constants.js';
+import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
+import { scene } from './render.js';
+import { tone, boom } from './audio.js';
+import { W, idx, solidW, raycast } from './world.js';
+import { emit, puff, fx, fires, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
+import { B, put, SCENES, CAMP } from './buildings.js';
+import { explode, aimP, aim, shots, shoot } from './weapons.js';
+import { jet, jetModel, boardJet, jetCrash, bruteToggle, bruteCarve, tankGeo, tankParts } from './vehicles.js';
+import { titan, titanSpawn } from './ai.js';
+
+const crossEl = document.getElementById('cross');
+const feedEl = document.getElementById('feed');
+const dirEl = document.getElementById('dir');
+const resEl = document.getElementById('res');
+const lockEl = document.getElementById('lock');
+const hitEl = document.getElementById('hit');
+const hullEl = document.getElementById('hHull');
+const hullFillEl = hullEl.querySelector('s');
+const startEl = document.getElementById('start');
+
+// ───────────────────────── turret, tank, truck geometries
+const TURG = (() => {
+  const P = [0x4a5636, 0x23272b, 0x39432a, 0xb8442f, 0x6a7550, 0x4a4f55], Gv = (L, ox = 0) => voxGeo(.1, P, L, ox);
+  return [Gv([[-5, 0, -5, 10, 2, 10, 2], [-4, 2, -4, 8, 1, 8, 3], [-3, 3, -3, 6, 2, 6, 2]]),
+    Gv([[-4, 0, -4, 8, 5, 8, 1], [-4, 4, -4, 1, 1, 8, 0, 1], [-4, 0, -5, 8, 3, 1, 5], [-2, 5, 0, 4, 1, 3, 2], [2, 5, -3, 1, 2, 1, 2]]),
+    Gv([[-3, -1, -6, 6, 3, 2, 2], [-2, 0, -19, 1, 1, 13, 2, 1], [-2, 0, -20, 1, 1, 2, 6, 1], [-6, -1, -3, 2, 3, 4, 3, 1]]),
+    Gv([[-4, -1, -10, 8, 5, 15, 1], [-4, -1, -4, 8, 5, 1, 3], [-4, -1, 2, 8, 5, 1, 3], [-4, -1, 4, 8, 5, 1, 2], [-3, 0, -10, 2, 3, 1, 0, 1], [-3, 0, -9, 2, 3, 1, 2, 1], [-3, 1, -9, 2, 1, 1, 4, 1]])];
+})();
+const ETANK = tankGeo(0x4a5636, 0x39432a);
+const TRUCKG = (() => {
+  const L = [[-5, 2, -14, 10, 2, 28, 2], [-6, 4, -14, 12, 7, 8, 1], [-6, 10, -14, 12, 1, 1, 0], [-5, 8, -14, 10, 2, 1, 5], [-6, 8, -12, 1, 2, 4, 5, 1],
+    [-3, 5, -14, 6, 2, 1, 2], [-5, 5, -14, 1, 1, 1, 6, 1], [-6, 4, -15, 12, 1, 1, 2], [-6, 4, -6, 12, 1, 20, 2], [-6, 5, -6, 12, 6, 20, 3]];
+  for (let k = 1; k < 4; k++) L.push([-6, 5, -6 + k * 5, 12, 6, 1, 4]);
+  L.push([-6, 10, -6, 1, 1, 20, 0, 1], [-6, 5, 13, 12, 2, 1, 1], [-5, 7, 13, 10, 3, 1, 2]);
+  for (const z of [-12, 2, 8]) L.push([4, 0, z, 2, 4, 4, 7, 1], [5, 1, z + 1, 1, 2, 2, 8, 1]);
+  return voxGeo(.15, [0x4a5636, 0x23272b, 0x7d7250, 0x655c40, 0x9fc4d6, 0xe8e0b0, 0x15171a, 0x4d5257], L);
+})();
+
+export const turrets = [], vehicles = [], flares = [], hq = new THREE.Vector3();
+export const sapM = [], mines = [];
+export const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x5dff7a, transparent: true, opacity: .38, depthWrite: false, fog: false }));
+ghost.visible = false; scene.add(ghost);
+
+// ───────────────────────── soldiers & flow field
+export const nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC);
+let npcN = 0;
+export const getNpcN = () => npcN;
+export const getNpcArray = () => Array.from({ length: npcN }, (_, i) => ({
+  x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i],
+  sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17],
+}));
+
+export const SQ = Array.from({ length: 16 }, () => ({ alert: 0, lx: 0, lz: 0, seen: 99, gren: 0, rout: 0, run: 0, n: 0, n0: 0, m: 0, ax: 0, az: 0, cx: 0, cz: 0 }));
+
+const initFX = Math.ceil(NX0 * VS), initFZ = Math.ceil(NZ0 * VS);
+export const nav = {
+  FX: initFX, FZ: initFZ,
+  fld: new Uint16Array(initFX * initFZ),
+  fldH: new Uint16Array(initFX * initFZ),
+  fwalk: new Uint8Array(initFX * initFZ),
+  fque: new Int32Array(initFX * initFZ),
+  fldT: 0, fldC: -1, fhT: 0, losI: 0, callT: 0, fsx: 0, fsz: 0, cvx: 0, cvz: 0,
+};
+
+export function resizeNav(nx) {
+  nav.FX = Math.ceil(nx * VS); nav.FZ = Math.ceil(nx * VS);
+  const sz = nav.FX * nav.FZ;
+  if (nav.fld.length < sz) { nav.fld = new Uint16Array(sz); nav.fldH = new Uint16Array(sz); nav.fwalk = new Uint8Array(sz); nav.fque = new Int32Array(sz); }
+}
+
+export function getFldH(x, z) {
+  return nav.fldH[clampv(z | 0, 0, nav.FZ - 1) * nav.FX + clampv(x | 0, 0, nav.FX - 1)];
+}
+
+const SOLG = voxGeo(.1, SOLP, [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7], [-2, 10, -1, 4, 4, 3, 2], [-2, 10, -2, 4, 2, 1, 7], [-2, 10, 2, 4, 3, 1, 7],
+  [-3, 12, -1, 1, 2, 3, 1, 1], [-2, 14, -1, 4, 3, 3, 3], [-2, 16, -2, 4, 2, 5, 6], [-2, 15, -1, 1, 1, 1, 4, 1],
+  [2, 11, -4, 1, 1, 4, 1], [2, 11, -5, 1, 1, 1, 3], [-3, 11, -4, 1, 1, 4, 1], [-2, 11, -5, 3, 1, 1, 1], [0, 11, -5, 1, 1, 1, 3],
+  [1, 12, -9, 1, 1, 8, 4], [1, 11, -1, 1, 2, 1, 4], [1, 11, -6, 1, 1, 1, 4]], 0, 0, .5);
+const LEGG = voxGeo(.1, SOLP, [[-1, -8, -1, 2, 8, 3, 1], [-1, -5, -2, 2, 1, 1, 2], [-1, -8, -2, 2, 2, 4, 5]], 0, 0, .5);
+const [npcM, npcL, npcR] = [SOLG, LEGG, LEGG].map(g => {
+  const m = new THREE.InstancedMesh(g, VOXM, NPC);
+  m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NPC * 3).fill(1), 3);
+  m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m;
+});
+const NPCM = [npcM, npcL, npcR];
+
+export function resetMissionEntities() {
+  for (const t of turrets) scene.remove(t.g);
+  for (const V of vehicles) scene.remove(V.g);
+  for (const m of sapM) scene.remove(m); sapM.length = 0;
+  for (const m of mines) scene.remove(m); mines.length = 0;
+  build.on = false; ghost.visible = false;
+  turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
+  npcN = npcM.count = npcL.count = npcR.count = 0;
+  mission.on = false;
+}
+
+export function scored(what, pts) {
+  mission.score += pts; crossEl.classList.add('hit'); hero.markT = .22;
+  S.feedN = what === S.feedS && S.feedT > 0 ? S.feedN + 1 : 1; S.feedS = what; S.feedT = 1.8;
+  feedEl.textContent = S.feedN > 1 ? what + ' ×' + S.feedN : what; feedEl.style.opacity = 1;
+  const now = performance.now(); if (now - S.tickT > 60) { S.tickT = now; tone('square', 1900, 1300, .05, .04); }
+}
+
+export function heroPos(out) {
+  return S.mode === 'jet' ? out.copy(jet.pos) : out.set(pl.x, pl.y + (S.mode === 'brute' ? 5 : 1.4), pl.z);
+}
+
+// ───────────────────────── waves & tower defence
+export function waveStart() {
+  const M = mission, Wv = WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
+  for (let k = 0; k < sides; k++) { const s = SQ[((first + k) & 3) + 4 * (M.wave & 3)]; s.n0 = s.n; s.alert = s.rout = 0; s.seen = 99; }
+  for (let k = 0; k < Wv[0]; k++) { const side = (first + k % sides) & 3; M.q.push({ side, sq: side + 4 * (M.wave & 3), sap: k % 5 > 2 }); }
+  for (let k = 0; k < Wv[1]; k++) {
+    const side = (first + k) & 3, sx = WSP[side][0] * nav.FX, sz = WSP[side][1] * nav.FZ, l = Math.hypot(M.hq.cx - sx, M.hq.cz - sz), off = ((k >> 2) + 1) * (k & 4 ? -4 : 4) * (k > 3 ? 1 : 0);
+    addVehicle(true, [[sx, sz], [M.hq.cx - (M.hq.cx - sx) / l * 13 + (M.hq.cz - sz) / l * off, M.hq.cz - (M.hq.cz - sz) / l * 13 - (M.hq.cx - sx) / l * off]], 0, false, true);
+  }
+  hooks.say('WAVE ' + M.wave + (M.wave === WAVES.length ? '. THE LAST ONE' : ''), 2.6); tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); hooks.drawHud();
+}
+
+export function stepWaves(dt) {
+  const M = mission;
+  if (M.rest > 0) { if ((M.rest -= dt) <= 0) waveStart(); return; }
+  M.age += dt;
+  if (M.q.length && (M.spT -= dt) <= 0) {
+    M.spT = .3; const e = M.q.pop(), x = clampv(WSP[e.side][0] * nav.FX + (Math.random() - .5) * 7, 1.5, nav.FX - 1.5), z = clampv(WSP[e.side][1] * nav.FZ + (Math.random() - .5) * 7, 1.5, nav.FZ - 1.5);
+    if (addSoldier(x, z, e.sq, e.sap ? 4 : (M.q.length & 3))) { SQ[e.sq].n0++; SQ[e.sq].n++; } else { M.q.push(e); M.spT = 2; }
+  }
+  if (!M.q.length && npcN && npcN < 6 && M.age > 30) for (let i = 0; i < npcN; i++) nP[i * NS + 16] = 4;
+  let foe = npcN + M.q.length; for (const V of vehicles) if (V.hp > 0) foe++;
+  M.foe = foe;
+  if (!foe) {
+    if (M.wave >= WAVES.length) { missionEnd(true); return; }
+    M.rest = 14; M.cash += 50 + 10 * M.wave; hero.hp = Math.min(100, hero.hp + 50); M.score += 500; hooks.say('WAVE ' + M.wave + ' CLEARED', 2.4); tone('square', 520, 780, .4, .06); hooks.drawHud();
+  } else if (M.age > 80 && M.wave < WAVES.length && !M.q.length) waveStart();
+}
+
+export function sapCharge(x, y, z) {
+  const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set(x, y + .25, z); m.scale.setScalar(1.8); m.userData.t = 3; scene.add(m); sapM.push(m);
+  const pos = { x, y: y + .25, z };
+  for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { tone('square', 1250, 1250, .05, .03, pos, 0.05); m.visible = !m.visible; } });
+  later(3, () => { const i = sapM.indexOf(m); if (i < 0) return; sapM.splice(i, 1); scene.remove(m); explode(x, y + .6, z, 1); });
+}
+
+export function buildToggle() {
+  if (!build.on && !(mission.on && mission.waves && S.mode === 'foot' && !mission.over)) return;
+  build.on = !build.on; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
+}
+
+export function buildFits(item, vx, vz, ax) {
+  const hx = item === 0 ? 3 : item === 1 ? (ax ? 9 : 0) : 0, hz = item === 0 ? 3 : item === 1 ? (ax ? 0 : 9) : 0, top = item === 0 ? 10 : item === 1 ? 7 : 0;
+  if (vx - hx < 3 || vz - hz < 3 || vx + hx > W.NX - 5 || vz + hz > W.NZ - 5) return false;
+  for (let y = 0; y <= top; y++) for (let z = vz - hz; z <= vz + hz + (item === 1 && ax ? 1 : 0); z++) for (let x = vx - hx; x <= vx + hx + (item === 1 && !ax ? 1 : 0); x++) if (W.mat[idx(x, y, z)]) return false;
+  return true;
+}
+
+export function buildDo(item, vx, vz, ax) {
+  const M = mission, Bd = BUILDS[item]; if (!M.waves || M.cash < Bd.cost || !buildFits(item, vx, vz, ax)) return false;
+  M.cash -= Bd.cost; B.PX = B.PZ = 0;
+  if (item === 0) {
+    B.paint = [.2, .22, .24];
+    for (let y = 0; y < 2; y++) for (let z = vz - 3; z <= vz + 3; z++) for (let x = vx - 3; x <= vx + 3; x++) put(x, y, z, CONC);
+    for (let y = 2; y <= 10; y++) for (let z = vz - 1; z <= vz + 1; z++) for (let x = vx - 1; x <= vx + 1; x++) put(x, y, z, STEEL);
+    addTurret(1, vx, 10, vz, true);
+  } else if (item === 1) { for (let y = 0; y < 8; y++) for (let k = -9; k <= 9; k++) for (let w = 0; w < 2; w++) put(ax ? vx + k : vx + w, y, ax ? vz + w : vz + k, CONC, .92); }
+  else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
+  const bpos = { x: (vx + .5) * VS, y: .4, z: (vz + .5) * VS };
+  S.structDirty = true; nav.fhT = nav.fldT = 0; boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
+}
+
+export function stepBuild(dt) {
+  const Bd = build, M = mission; Bd.cd -= dt;
+  if (!(M.on && M.waves && S.mode === 'foot' && !M.over && !S.cine)) { Bd.on = false; ghost.visible = false; hooks.drawBar(); return; }
+  const t = aim(16), it = BUILDS[Bd.item]; Bd.ax = Math.abs(Math.sin(pl.yaw)) < Math.abs(Math.cos(pl.yaw));
+  Bd.vx = Math.floor(aimP.x * INV); Bd.vz = Math.floor(aimP.z * INV);
+  Bd.ok = t >= 0 && aimP.y < .5 && M.cash >= it.cost && buildFits(Bd.item, Bd.vx, Bd.vz, Bd.ax);
+  ghost.visible = t >= 0 && aimP.y < .5; ghost.material.color.setHex(Bd.ok ? 0x5dff7a : 0xff4a3a);
+  ghost.scale.set(Bd.item === 1 && !Bd.ax ? .4 : it.w, it.h, Bd.item === 1 && Bd.ax ? .4 : Bd.item === 1 ? it.w : it.w); ghost.position.set((Bd.vx + .5) * VS, it.h / 2 + .02, (Bd.vz + .5) * VS);
+}
+
+export function buildPlace() {
+  const Bd = build; if (Bd.cd > 0) return; Bd.cd = .22;
+  if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { tone('square', 200, 150, .08, .05); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
+  hooks.drawBar();
+}
+
+export function stepMines() {
+  for (let k = mines.length - 1; k >= 0; k--) {
+    const m = mines[k].position; let go = false;
+    for (let i = 0; i < npcN && !go; i++) { const ex = nP[i * NS] - m.x, ez = nP[i * NS + 2] - m.z; if (ex * ex + ez * ez < 4) go = true; }
+    for (const V of vehicles) if (V.hp > 0 && (V.g.position.x - m.x) ** 2 + (V.g.position.z - m.z) ** 2 < 6) go = true;
+    if (go) { scene.remove(mines[k]); mines.splice(k, 1); explode(m.x, .4, m.z, 1.35); }
+  }
+}
+
+// ───────────────────────── mission lifecycle
+export function missionStart(C) {
+  const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
+  M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
+  if (M.waves) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
+  for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; nav.fldT = nav.callT = 0; nav.fldC = -1;
+  hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = hero.debrisT = 0;
+}
+
+export function missionEnd(win, why) {
+  const M = mission, C = M.c; if (M.over) return;
+  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
+  later(3.6, () => {
+    const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
+    S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
+    if (C) {
+      if (win) {
+        const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1, next = CAMP[S.camp + 1]; S.stars[S.camp] = Math.max(S.stars[S.camp] || 0, st); save();
+        resEl.textContent = `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s. ${next ? 'Next: ' + next.name + '.' : 'That was the last job.'}`;
+        if (next) { S.camp++; S.level = next.site; }
+      } else resEl.textContent = `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`;
+      hooks.drawMenu(); return;
+    }
+    if (M.waves) { resEl.textContent = `${win ? 'All ' + WAVES.length + ' waves beaten' : 'Overrun on wave ' + M.wave + ' of ' + WAVES.length} in ${clock}. Soldiers ${M.kills}, tanks ${M.wrecks}. Score ${(M.score + (win ? 3000 : 0)).toLocaleString('en-US')}. Start tries again.`; return; }
+    resEl.textContent = `${win ? 'Base destroyed' : 'Mission failed'} in ${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}. Soldiers ${M.kills} of ${M.men0}, guns ${M.guns} of ${M.guns0}, vehicles ${M.wrecks} of ${M.veh0}. Score ${(M.score + (win ? Math.max(0, 3000 - t * 10) : 0)).toLocaleString('en-US')}. Start flies it again.`;
+  });
+}
+
+export function hurt(d, sx, sz) {
+  const M = mission; if (!M.on || !M.begun || M.over || !M.hull) return;
+  hero.hp -= S.mode === 'brute' ? d * .15 : S.mode === 'tank' ? d * .35 : d; hero.hitT = .4; S.shake = Math.min(.1, S.shake + .03);
+  if (sx !== undefined) {
+    const q = heroPos(hq), vx = sx - q.x, vz = sz - q.z, cs = Math.cos(pl.yaw), sn = Math.sin(pl.yaw);
+    dirEl.style.transform = `rotate(${Math.atan2(cs * vx - sn * vz, -sn * vx - cs * vz)}rad)`; hero.dirT = 1;
+  }
+  if (hero.hp > 0) return;
+  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false); }
+}
+
+export function blastHero(x, y, z, s) {
+  npcScare(x, z, 9 * s);
+  if (S.mode !== 'jet') { const d = Math.hypot(x - pl.x, y - pl.y - 1, z - pl.z); if (d < 3 * s) hurt(30 * s * (1 - d / (3 * s)), x, z); }
+}
+
+export function addTurret(kind, vx, vy, vz, mine) {
+  const g = new THREE.Group(), head = new THREE.Group(), gun = new THREE.Group();
+  vox(g, TURG[0]); head.position.y = .45; g.add(head); vox(head, TURG[1]); gun.position.y = .3; head.add(gun); vox(gun, TURG[kind ? 2 : 3]);
+  g.position.set((vx + .5) * VS, (vy + 1) * VS, (vz + .5) * VS); g.scale.setScalar(kind ? 1.3 : 1.5); scene.add(g);
+  turrets.push({ kind, g, head, gun, anchor: idx(vx, vy, vz), cd: 3 + Math.random() * 4, n: 0, bt: 0, mine, ammo: 4 });
+}
+
+export function addVehicle(tank, path, k, parked, once) {
+  const g = parked ? jetModel() : new THREE.Group(); let tur = null;
+  if (parked) g.rotation.y = Math.PI; else if (tank) tur = tankParts(g, ETANK); else vox(g, TRUCKG);
+  g.position.set(path[k][0], parked ? .75 : 0, path[k][1]); scene.add(g);
+  vehicles.push({ g, tank, tur, path, k: (k + 1) % path.length, hp: tank ? 6 : 2, hitT: 0, cd: 3, parked, once, n: 0 });
+}
+
+export function vehDie(V) {
+  const p = V.g.position; V.hp = 0; mission.wrecks++; if (mission.waves) mission.cash += 40; S.stopT = .08; scored(V.tank ? 'Tank' : V.parked ? 'Aircraft' : 'Truck', 200); voxBurst(V.g, V.tank ? 12 : 30, 11, .75); explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
+  V.g.traverse(o => { if (o.isMesh) o.material = WRECKM; }); V.g.rotation.z = .12; if (V.tur) { V.tur.rotation.z = .3; V.tur.position.x += .35; }
+}
+
+// ───────────────────────── flow field & soldier AI
+export function fieldBuild(px, pz, F = nav.fld, box) {
+  const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat, FX = nav.FX, FZ = nav.FZ, fwalk = nav.fwalk, fque = nav.fque;
+  const K = Math.round(INV), open = (vx, vz) => { const a = (2 * NZ + vz) * NX + vx, b = a + 4 * NXZ; return (!mat[a] && !mat[b]) || (!mat[a + 2 * NXZ] && !mat[b + 2 * NXZ]); };
+  for (let z = 0; z < FZ; z++) for (let x = 0; x < FX; x++) {
+    const vx = Math.min(NX - 1, x * K + (K >> 1)), vz = Math.min(NZ - 1, z * K + (K >> 1)); let w = open(vx, vz) ? 1 : 0, k;
+    if (w && x < FX - 1) { for (k = 1; k <= K && vx + k < NX && open(vx + k, vz); k++); if (k > K) w |= 2; }
+    if (w && z < FZ - 1) { for (k = 1; k <= K && vz + k < NZ && open(vx, vz + k); k++); if (k > K) w |= 4; }
+    fwalk[z * FX + x] = w;
+  }
+  F.fill(65535); let h = 0, t = 0;
+  if (box) { for (let z = Math.max(0, (box.z0 - 1.6) | 0); z <= Math.min(FZ - 1, (box.z1 + 1.6) | 0); z++) for (let x = Math.max(0, (box.x0 - 1.6) | 0); x <= Math.min(FX - 1, (box.x1 + 1.6) | 0); x++) if ((x + .5 < box.x0 || x + .5 > box.x1 || z + .5 < box.z0 || z + .5 > box.z1) && (fwalk[z * FX + x] & 1)) { F[z * FX + x] = 0; fque[t++] = z * FX + x; } }
+  else {
+    const sx = clampv(px | 0, 0, FX - 1), sz = clampv(pz | 0, 0, FZ - 1), s0 = sz * FX + sx; F[s0] = 0; fque[t++] = s0;
+    if (!(fwalk[s0] & 1)) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const x = sx + dx, z = sz + dz; if (x >= 0 && z >= 0 && x < FX && z < FZ && (fwalk[z * FX + x] & 1) && F[z * FX + x]) { F[z * FX + x] = 1; fque[t++] = z * FX + x; } }
+  }
+  while (h < t) {
+    const c = fque[h++], x = c % FX, d = F[c] + 1;
+    if (x > 0 && (fwalk[c - 1] & 2) && F[c - 1] > d) { F[c - 1] = d; fque[t++] = c - 1; }
+    if ((fwalk[c] & 2) && F[c + 1] > d) { F[c + 1] = d; fque[t++] = c + 1; }
+    if (c >= FX && (fwalk[c - FX] & 4) && F[c - FX] > d) { F[c - FX] = d; fque[t++] = c - FX; }
+    if ((fwalk[c] & 4) && F[c + FX] > d) { F[c + FX] = d; fque[t++] = c + FX; }
+  }
+}
+
+const wayX = (c, d) => nav.fwalk[d > 0 ? c : c - 1] & 2;
+const wayZ = (c, d) => nav.fwalk[d > 0 ? c : c - nav.FX] & 4;
+
+function fieldStep(x, z, side, px, pz, F = nav.fld) {
+  const FX = nav.FX, FZ = nav.FZ;
+  const cx = clampv(x | 0, 0, FX - 1), cz = clampv(z | 0, 0, FZ - 1), c = cz * FX + cx, f0 = F[c];
+  nav.fsx = px; nav.fsz = pz; if (f0 === 65535) return;
+  const tx = px - x, tz = pz - z, tl = Math.hypot(tx, tz) + .01, circ = side && f0 > 14; let best = 1e9;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = cx + dx, nz = cz + dz; if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= FX || nz >= FZ) continue;
+    const f = F[nz * FX + nx]; if (f === 65535 || !(dx && dz ? wayX(c, dx) && wayZ(c + dx, dz) && wayZ(c, dz) && wayX(c + dz * FX, dx) : dx ? wayX(c, dx) : wayZ(c, dz))) continue;
+    let sc = f - f0; if (circ) { if (f > f0 + 1) continue; sc = sc * .35 - side * (tx * dz - tz * dx) / (tl * Math.hypot(dx, dz)); }
+    if (sc < best) { best = sc; nav.fsx = nx + .5; nav.fsz = nz + .5; }
+  }
+  if (best > 1e8) return;
+  const ux = nav.fsx - cx - .5, uz = nav.fsz - cz - .5, ul = Math.hypot(ux, uz), ox = x - cx - .5, oz = z - cz - .5;
+  if (Math.abs(ox * uz - oz * ux) / ul > .28 || (ox * ux + oz * uz) / ul < -.3) { const ol = Math.hypot(ox, oz); nav.fsx = cx + .5 - ox / ol * .5; nav.fsz = cz + .5 - oz / ol * .5; }
+}
+
+function findCover(x, y, z, px, pz) {
+  const FX = nav.FX, FZ = nav.FZ, fwalk = nav.fwalk;
+  let best = 1e9;
+  for (let k = 0; k < 12; k++) {
+    const a = Math.random() * 6.283, r = 1.5 + Math.random() * 6, cx = x + Math.cos(a) * r, cz = z + Math.sin(a) * r;
+    if (cx < 1 || cz < 1 || cx > FX - 1 || cz > FZ - 1 || !fwalk[(cz | 0) * FX + (cx | 0)]) continue;
+    const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz); if (d < 7 || d > 50) continue;
+    const t = raycast(cx, y + .9, cz, dx / d, 0, dz / d, 3); if (t < .3) continue;
+    const w = raycast(x, y + .9, z, Math.cos(a), 0, Math.sin(a), r); if (w >= 0) continue;
+    const sc = r + Math.abs(d - 20) * .3; if (sc < best) { best = sc; nav.cvx = cx; nav.cvz = cz; }
+  }
+  return best < 1e8;
+}
+
+function peekSpot(x, y, z, q) {
+  const FX = nav.FX, FZ = nav.FZ, fwalk = nav.fwalk;
+  const ux = q.x - x, uz = q.z - z, l = Math.hypot(ux, uz) + .01;
+  for (const m of [0, 1.3, -1.3, 2.5, -2.5]) {
+    const px = x - uz / l * m, pz = z + ux / l * m; if (px < 1 || pz < 1 || px > FX - 1 || pz > FZ - 1 || !fwalk[(pz | 0) * FX + (px | 0)]) continue;
+    const dx = q.x - px, dy = q.y - y - 1.5, dz = q.z - pz, d = Math.hypot(dx, dy, dz), t = raycast(px, y + 1.5, pz, dx / d, dy / d, dz / d, d, 700);
+    if (t < 0 || t > d - 1.5) { nav.cvx = px; nav.cvz = pz; return true; }
+  }
+  return false;
+}
+
+export function npcHear(x, z, Rr) {
+  if (S.mode !== 'foot') return;
+  for (const s of SQ) if (s.n && s.rout <= 0 && Math.hypot(s.cx - x, s.cz - z) < Rr) { s.alert = 1; s.lx = x; s.lz = z; s.seen = Math.min(s.seen, 2.5); }
+}
+
+export function addSoldier(x, z, sq, role) {
+  if (npcN >= NPC) return false;
+  const o = npcN * NS;
+  nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z;
+  nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3;
+  { const k = W.NX > 320 ? 4 : 3; nP[o + 10] = clampv((x * k / nav.FX) | 0, 0, k - 1) + k * clampv((z * k / nav.FZ) | 0, 0, k - 1); }
+  nP[o + 11] = nP[o + 12] = nP[o + 13] = nP[o + 14] = nP[o + 17] = 0; nP[o + 15] = 99; nP[o + 16] = role || npcN & 3;
+  if (sq !== undefined) nP[o + 10] = sq;
+  nS[npcN++] = 1; return true;
+}
+
+export function npcKill(i, ex, ez, pw = 1) {
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
+  for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
+  for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
+  if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
+  mission.kills++; if (mission.on) scored('Soldier', 10); if (mission.waves) mission.cash += 5;
+}
+
+export function npcBlast(x, y, z, Rr) {
+  for (let i = npcN - 1, R2 = Rr * Rr; i >= 0; i--) { const o = i * NS, ex = nP[o] - x, ey = nP[o + 1] + .9 - y, ez = nP[o + 2] - z, d2 = ex * ex + ey * ey + ez * ez; if (d2 < R2) npcKill(i, ex, ez, 2 - d2 / R2); }
+  for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) { const q = V.g.position; if ((q.x - x) ** 2 + (q.y + 1 - y) ** 2 + (q.z - z) ** 2 < (Rr + 1.5) ** 2) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); } }
+}
+
+export function npcScare(x, z, Rr) {
+  for (let i = 0; i < npcN; i++) { const o = i * NS, ex = nP[o] - x, ez = nP[o + 2] - z, d = Math.hypot(ex, ez) + .1; if (d < Rr) { nS[i] = 2; nP[o + 4] = 2 + Math.random() * 2; nP[o + 5] = nP[o] + ex / d * 12; nP[o + 6] = nP[o + 2] + ez / d * 12; } }
+}
+
+export function bullet(x, y, z, q, dmg, acc) {
+  const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
+  if (t >= 0 && t < d - 1.5) return;
+  fx(x, y, z, dx / d * 120, dy / d * 120, dz / d * 120, .3, Math.min(.6, d / 120), 1, 0);
+  if (Math.random() < .3) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
+  if (Math.random() < acc) hurt(dmg, x, z);
+}
+
+export function dropFlare() {
+  if (S.mode !== 'jet' || !mission.on) return;
+  if (hero.flares <= 0) { hooks.say('NO FLARES LEFT', 1); return; }
+  const J = jet, c = Math.cos(J.pitch); hero.flares--; tone('sine', 1200, 500, .25, .05);
+  for (const s of [-1, 1]) flares.push({ p: J.pos.clone(), v: new THREE.Vector3(-Math.sin(J.yaw) * c * J.spd * .5 + Math.cos(J.yaw) * 14 * s, -6, -Math.cos(J.yaw) * c * J.spd * .5 - Math.sin(J.yaw) * 14 * s), t: 0 });
+}
+
+export function stepMission(dt) {
+  const M = mission, FX = nav.FX, FZ = nav.FZ, fld = nav.fld, fldH = nav.fldH;
+  for (let i = flares.length - 1; i >= 0; i--) { const f = flares[i]; f.v.y -= 9 * dt; f.p.addScaledVector(f.v, dt); fx(f.p.x, f.p.y, f.p.z, 0, 1, 0, 1.6, .22, 1, 0); if ((f.t += dt) > 3.5 || f.p.y < 0) flares.splice(i, 1); }
+  if (hero.dirT > 0) { hero.dirT -= dt * 1.3; dirEl.style.opacity = Math.max(0, hero.dirT); }
+  if (hero.markT > 0 && (hero.markT -= dt) <= 0) crossEl.classList.remove('hit');
+  if (S.feedT > 0 && (S.feedT -= dt) <= 0) feedEl.style.opacity = 0;
+  if (!M.on) return;
+  const act = hooks.active();
+  if (!M.begun && act) {
+    const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true;
+    if (S.mode === 'foot') { if (st === 'jet') boardJet(); else if (st === 'brute') bruteToggle(); }
+    if (C && C.titan) titanSpawn();
+    hooks.say(C ? C.name.toUpperCase() : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
+  }
+  const live = M.begun && !M.over && act, q = heroPos(hq), air = S.mode === 'jet';
+  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if ((nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
+  if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
+  if (live && !air && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);
+  const low = live && hero.hp < 30;
+  lockEl.hidden = hero.lockT <= 0 || !air; hitEl.style.opacity = Math.max(0, hero.hitT * 2, low ? .28 + .14 * Math.sin(performance.now() * .008) : 0);
+  if (low && (hero.beepT -= dt) <= 0) { hero.beepT = .9; tone('sine', 880, 880, .09, .04); }
+
+  if ((M.chk -= dt) <= 0) {
+    M.chk = .4; let left = 0, lost = null;
+    for (const T of M.targets) {
+      if (T.done) continue;
+      let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = W.mat[c[k]]; if (m && m !== RUB) n++; }
+      T.pct = 1 - n / c.length;
+      if (T.lose) { if (T.pct >= T.lose) lost = T; }
+      else if (T.pct >= T.need) { T.done = true; S.stopT = .16; M.score += 1000; hooks.say(T.name.toUpperCase() + ' DESTROYED', 2.4); tone('square', 520, 780, .5, .07); } else left++;
+    }
+    if (M.begun && !M.over) {
+      if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
+      else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');
+      else if (M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
+    }
+  }
+  for (let i = turrets.length - 1; i >= 0; i--) {
+    const t = turrets[i], p = t.g.position;
+    if (W.mat[t.anchor] !== STEEL) { voxBurst(t.g, 12, 10, .7); scene.remove(t.g); turrets.splice(i, 1); if (t.mine) hooks.say('GUN POST LOST', 1.6); else { M.guns++; S.stopT = .06; scored(t.kind ? 'Gun tower' : 'Launcher', 150); } explode(p.x, p.y, p.z, 1.1); continue; }
+    if (!live) continue;
+    if (t.mine) {
+      if ((t.cd -= dt) > 0) continue; t.cd = .5;
+      let b = -1, ex = 0, ey = 0, ez = 0, e = 0;
+      for (let tries = 0, lo = -1; tries < 4 && b < 0; tries++) {
+        let c = -1, bd = 400; for (let k = 0; k < npcN; k++) { const ux = nP[k * NS] - p.x, uz = nP[k * NS + 2] - p.z, d2 = ux * ux + uz * uz; if (d2 < bd && d2 > lo) { bd = d2; c = k; } }
+        if (c < 0) break; lo = bd;
+        ex = nP[c * NS] - p.x; ey = nP[c * NS + 1] + 1 - p.y - .7; ez = nP[c * NS + 2] - p.z; e = Math.hypot(ex, ey, ez);
+        const r = raycast(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e); if (r < 0 || r > e - .6) b = c;
+      }
+      if (b < 0) continue;
+      t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
+      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
+      if (Math.random() < .12) npcKill(b, ex, ez);
+      continue;
+    }
+    const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
+    t.head.rotation.y = Math.atan2(-dx, -dz); t.gun.rotation.x = Math.atan2(dy, Math.hypot(dx, dz)); t.cd -= dt;
+    if (!t.kind) {
+      if (air && d < 330 && t.cd <= 0 && t.ammo > 0) { t.ammo--; t.cd = 12 + Math.random() * 6; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); if (!M.told) { M.told = true; hooks.say(touchUI ? 'MISSILE. TAP FLARE OR ROLL' : 'MISSILE. X FOR A FLARE, SHIFT TO ROLL', 3); } }
+    } else if (air) {
+      if (t.n > 0) {
+        if ((t.bt -= dt) <= 0) {
+          t.bt = .11; t.n--; const J = jet, c = Math.cos(J.pitch), tg = d / 130, sp = 7 + d * .05;
+          const ax = q.x - Math.sin(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.x, ay = q.y + Math.sin(J.pitch) * J.spd * tg + (Math.random() - .5) * sp - p.y - .8, az = q.z - Math.cos(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.z, l = Math.hypot(ax, ay, az);
+          shoot(6, p.x, p.y + .8, p.z, ax / l * 130, ay / l * 130, az / l * 130, .5); shots[shots.length - 1].fuse = l / 130; boom(Math.min(.3, 12 / (20 + d)), 1400, .08, p, 0);
+        }
+      } else if (d < 260 && t.cd <= 0) { t.cd = 3.5 + Math.random() * 3; t.n = 3; }
+    } else if (d < 70 && t.cd <= 0) { t.cd = .3 + Math.random() * .3; bullet(p.x, p.y + .7, p.z, q, 3, .13); }
+  }
+  for (const V of vehicles) {
+    if (V.hitT > 0) V.hitT -= dt;
+    if (V.hp <= 0 || !live) continue;
+    const g = V.g, w = V.path[V.k], dx = w[0] - g.position.x, dz = w[1] - g.position.z, d = Math.hypot(dx, dz), sp = V.tank ? 3 : 6;
+    if (d < .6) { if (!V.once || V.k < V.path.length - 1) V.k = (V.k + 1) % V.path.length; }
+    else { g.rotation.y += wrapA(Math.atan2(-dx, -dz) - g.rotation.y) * (1 - Math.exp(-4 * dt)); g.position.x -= Math.sin(g.rotation.y) * sp * dt; g.position.z -= Math.cos(g.rotation.y) * sp * dt; if (V.once && bruteCarve(g.position.x, 0, g.position.z, -Math.sin(g.rotation.y), -Math.cos(g.rotation.y), true) > 30 && Math.random() < .2) boom(.3, 500, .2, g.position, 0.04); }
+    const pd = Math.hypot(q.x - g.position.x, q.z - g.position.z);
+    if (V.once && M.hq && (air || pd > 22 || pd < 5.5 || V.n % 3)) {
+      let post = null; if (V.n % 4 === 3) for (const t of turrets) if (t.mine && Math.hypot(t.g.position.x - g.position.x, t.g.position.z - g.position.z) < 30) post = t;
+      let ex = (post ? post.g.position.x : M.hq.cx) - g.position.x, ez = (post ? post.g.position.z : M.hq.cz) - g.position.z; const e = Math.hypot(ex, ez);
+      V.tur.rotation.y = Math.atan2(-ex, -ez) - g.rotation.y;
+      if ((V.cd -= dt) <= 0 && e < 34) { V.cd = 6.5; V.n++; const ey = post ? 1.4 : 4 + Math.random() * 11, sc = post ? 1.2 : 5; ex += (Math.random() - .5) * sc; ez += (Math.random() - .5) * sc; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5, { x: g.position.x, y: 1.3, z: g.position.z }, 0.03); }
+    } else if (V.tank && !air) {
+      let ex = q.x - g.position.x, ez = q.z - g.position.z; const e = Math.hypot(ex, ez);
+      V.tur.rotation.y = Math.atan2(-ex, -ez) - g.rotation.y;
+      if ((V.cd -= dt) <= 0 && e < 70 && e > 5) { V.cd = 4.5; V.n++; const ey = q.y - 1.6; ex += (Math.random() - .5) * 5; ez += (Math.random() - .5) * 5; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5, { x: g.position.x, y: 1.3, z: g.position.z }, 0.03); }
+    }
+  }
+  const big = S.mode === 'brute' || S.mode === 'tank', A = npcM.instanceMatrix.array, AL = npcL.instanceMatrix.array, AR = npcR.instanceMatrix.array, now = performance.now() * .001;
+  let cb = 2;
+  for (const s of SQ) {
+    s.seen += dt; s.gren -= dt; s.rout -= dt; if (s.alert && s.seen > 14) s.alert = 0;
+    s.run = live && s.alert && s.n0 > 3 && s.n <= s.n0 * .34 ? 1 : 0; if (s.run) { s.alert = 0; s.rout = 14; }
+    s.m = s.ax = s.az = 0;
+  }
+  if (live && !air) {
+    const c = (q.z | 0) * FX + (q.x | 0); nav.fldT -= dt;
+    if (nav.fldT <= 0 && (c !== nav.fldC || nav.fldT < -1.5)) { nav.fldC = c; nav.fldT = .5; fieldBuild(q.x, q.z); }
+    for (let k = 0; k < 8 && npcN; k++) {
+      nav.losI = (nav.losI + 1) % npcN; const o = nav.losI * NS, dx = q.x - nP[o], dy = q.y - nP[o + 1] - 1.5, dz = q.z - nP[o + 2], d = Math.hypot(dx, dy, dz);
+      if (d < 60) { const t = raycast(nP[o], nP[o + 1] + 1.5, nP[o + 2], dx / d, dy / d, dz / d, d, 700); if (t < 0 || t > d - 1.5) nP[o + 15] = 0; }
+    }
+  }
+  for (let i = npcN - 1; i >= 0; i--) {
+    const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0, kn = 0;
+    if (live) {
+      const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01, s = SQ[nP[o + 10]], see = !air && nP[o + 15] < .6; let pat = false;
+      nP[o + 4] -= dt; nP[o + 7] -= dt; nP[o + 15] += dt; s.m++; s.ax += x; s.az += z;
+      if (see && s.rout <= 0) {
+        if (!s.alert) { s.alert = 1; tone('square', 760, 980, .07, .03); }
+        s.seen = 0; for (const t of SQ) if (t.alert) { t.lx = q.x; t.lz = q.z; t.seen = Math.min(t.seen, 4.5); }
+      }
+      if (s.run) { nS[i] = 2; nP[o + 4] = 5 + Math.random() * 3; nP[o + 5] = nP[o + 8]; nP[o + 6] = nP[o + 9]; nP[o + 13] = nP[o + 17] = 0; }
+      if (nS[i] === 2) { if (nP[o + 13] === 5) nP[o + 13] = 0; if (nP[o + 4] <= 0) nS[i] = 1; sp = 4.4; }
+      else if (big && d < 13) { nS[i] = 2; nP[o + 4] = 2; nP[o + 5] = x - dx / d * 14; nP[o + 6] = z - dz / d * 14; sp = 4.4; }
+      else if (nP[o + 16] === 4 && M.hq) {
+        const hx = M.hq.cx - x, hz = M.hq.cz - z, hl = Math.hypot(hx, hz) + .01, ux = hx / hl, uz = hz / hl;
+        if (nP[o + 13] === 5) {
+          kn = 1; yaw = Math.atan2(-hx, -hz);
+          if (nP[o + 4] <= 0) {
+            const wt = raycast(x, y + .5, z, ux, 0, uz, .85), wt2 = wt >= 0 ? wt : raycast(x, y + 1.1, z, ux, 0, uz, .85);
+            const pd = wt2 >= 0 ? Math.max(.1, wt2 - .05) : .35;
+            sapCharge(x + ux * pd, y, z + uz * pd);
+            nP[o + 13] = 0; nS[i] = 2; nP[o + 4] = 3.5 + Math.random() * 2; nP[o + 5] = x - ux * 13; nP[o + 6] = z - uz * 13;
+          }
+        } else if (((fldH[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)] + 1) & 65535) < 2 || hl < 7) {
+          if (hl < 1.5 || raycast(x, y + .5, z, ux, 0, uz, .75) >= 0 || raycast(x, y + 1.1, z, ux, 0, uz, .75) >= 0) { nP[o + 13] = 5; nP[o + 4] = 2.2; }
+          else { nP[o + 5] = M.hq.cx; nP[o + 6] = M.hq.cz; sp = 3; }
+        } else { fieldStep(x, z, 0, M.hq.cx, M.hq.cz, fldH); nP[o + 5] = nav.fsx; nP[o + 6] = nav.fsz; sp = 3.6; }
+      } else if (air) {
+        if (d < 190) { yaw = Math.atan2(-dx, -dz); if (nP[o + 7] <= 0) { nP[o + 7] = 1.4 + Math.random() * 2.4; bullet(x, y + 1.25, z, q, 1, .05); } } else pat = true;
+      } else if (!s.alert || (M.hq && d > 13)) { nP[o + 13] = nP[o + 17] = 0; pat = true; }
+      else {
+        const ld = Math.hypot(s.lx - x, s.lz - z), contact = s.seen < 4, role = nP[o + 16]; let ph = nP[o + 13];
+        if (role > 1 && !nP[o + 17]) {
+          const f = fld[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)];
+          if ((see && d < 16) || f < 10 || ld < 7) nP[o + 17] = 1;
+          else { fieldStep(x, z, role === 2 ? 1 : -1, s.lx, s.lz); nP[o + 5] = nav.fsx; nP[o + 6] = nav.fsz; sp = 4.4; if (see && nP[o + 7] <= 0) { nP[o + 7] = 1.2 + Math.random(); bullet(x, y + 1.25, z, q, 2, .1); } }
+        } else if (!ph) {
+          if (contact && (nP[o + 15] < 3 || ld < 22)) {
+            if (nP[o + 4] <= 0 && cb > 0) { cb--; if (findCover(x, y, z, s.lx, s.lz)) { nP[o + 11] = nav.cvx; nP[o + 12] = nav.cvz; ph = 1; nP[o + 4] = 4; } else nP[o + 4] = .7 + Math.random(); }
+            if (!ph && see) { yaw = Math.atan2(-dx, -dz); if (nP[o + 7] <= 0) { nP[o + 7] = 1 + Math.random() * 1.6; bullet(x, y + 1.25, z, q, 2, .16); } }
+          } else if (ld > 5 && ((role + ((M.t / 2.5) | 0)) & 1)) { fieldStep(x, z, 0, s.lx, s.lz); nP[o + 5] = nav.fsx; nP[o + 6] = nav.fsz; sp = 3.2; }
+          else { kn = 1; yaw = Math.atan2(x - s.lx, z - s.lz); if (see && nP[o + 7] <= 0) { nP[o + 7] = 1 + Math.random() * 1.6; bullet(x, y + 1.25, z, q, 2, .16); } }
+        } else if (!contact && s.seen > 5) ph = 0;
+        else if (ph === 1) {
+          nP[o + 5] = nP[o + 11]; nP[o + 6] = nP[o + 12]; sp = 4.4;
+          if (Math.hypot(nP[o + 11] - x, nP[o + 12] - z) < .5) { ph = 2; nP[o + 4] = 1 + Math.random() * 1.8; } else if (nP[o + 4] <= 0) ph = 0;
+        } else if (ph === 2) {
+          kn = 1; yaw = Math.atan2(x - s.lx, z - s.lz);
+          if (s.gren <= 0 && s.seen > 3 && ld > 9 && ld < 28) {
+            const T = clampv(ld / 13, .9, 1.9), vx = (s.lx - x) / T, vy = (.3 - y - 1.5) / T + G * T / 2, vz = (s.lz - z) / T, l = Math.hypot(vx, vy, vz);
+            if (raycast(x, y + 1.5, z, vx / l, vy / l, vz / l, 5) < 0) { s.gren = 7 + Math.random() * 5; shoot(8, x, y + 1.5, z, vx, vy, vz, .7); tone('square', 300, 200, .08, .06); hooks.say('GRENADE', 1); } else s.gren = .5;
+          } else if (nP[o + 4] <= 0) {
+            if (peekSpot(x, y, z, q)) { nP[o + 5] = nav.cvx; nP[o + 6] = nav.cvz; ph = 3; nP[o + 4] = 1.6; } else { ph = 0; nP[o + 4] = .4; }
+          }
+        } else if (ph === 3) {
+          sp = 3.4; if (Math.hypot(nP[o + 5] - x, nP[o + 6] - z) < .45 || nP[o + 4] <= 0) { ph = 4; nP[o + 14] = 2 + ((Math.random() * 3) | 0); nP[o + 7] = .2; }
+        } else {
+          yaw = Math.atan2(-dx, -dz);
+          if (nP[o + 7] <= 0) { nP[o + 7] = .3; bullet(x, y + 1.25, z, q, 2, .18); if (--nP[o + 14] <= 0) { ph = 1; nP[o + 4] = 4; } }
+        }
+        nP[o + 13] = ph;
+      }
+      if (pat && M.hq) {
+        pat = false; const f = fldH[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)];
+        if (f > 6 + (nP[o + 16] & 3)) { fieldStep(x, z, 0, M.hq.cx, M.hq.cz, fldH); nP[o + 5] = nav.fsx; nP[o + 6] = nav.fsz; sp = 2.8; } else { kn = 1; yaw = Math.atan2(x - M.hq.cx, z - M.hq.cz); }
+      }
+      if (pat) {
+        if (nP[o + 4] <= 0) { nP[o + 4] = 3 + Math.random() * 5; nP[o + 5] = nP[o + 8] + (Math.random() - .5) * 12; nP[o + 6] = nP[o + 9] + (Math.random() - .5) * 12; }
+        sp = 1.5;
+      }
+      if (sp) {
+        const gx = nP[o + 5] - x, gz = nP[o + 6] - z, g = Math.hypot(gx, gz);
+        if (g < .4) sp = 0;
+        else {
+          const ux = gx / g, uz = gz / g, nx = x + ux * sp * dt, nz = z + uz * sp * dt;
+          if (!solidW(nx, y + .5, nz) && !solidW(nx, y + 1.3, nz)) { x = nx; z = nz; yaw = Math.atan2(-ux, -uz); }
+          else if (!solidW(nx, y + .9, nz) && !solidW(nx, y + 1.7, nz)) { x = nx; z = nz; y += .4; }
+          else { nP[o + 5] = x + (Math.random() - .5) * 10; nP[o + 6] = z + (Math.random() - .5) * 10; sp = 0; }
+        }
+      }
+      if (y > 0 && !solidW(x, y - .05, z)) y = Math.max(0, y - 7 * dt); else if (solidW(x, y + .1, z)) y += .2;
+      nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
+    }
+    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0);
+    A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
+    A[a + 12] = x; A[a + 13] = by; A[a + 14] = z; A[a + 15] = 1;
+    { const t3 = i * 3, sap = nP[o + 16] === 4, r = sap ? 2.1 : 1, g = sap ? 1.6 : 1, b = sap ? .85 : 1; for (const m of NPCM) { const C = m.instanceColor.array; C[t3] = r; C[t3 + 1] = g; C[t3 + 2] = b; } }
+    for (let s = -1; s < 2; s += 2) {
+      const LM = s < 0 ? AL : AR, ang = sp ? s * sw : kn ? (s < 0 ? 1.25 : .7) : 0, cg = Math.cos(ang), sg = Math.sin(ang);
+      LM[a] = c; LM[a + 1] = 0; LM[a + 2] = -sn; LM[a + 3] = 0; LM[a + 4] = sg * sn; LM[a + 5] = cg; LM[a + 6] = sg * c; LM[a + 7] = 0; LM[a + 8] = cg * sn; LM[a + 9] = -sg; LM[a + 10] = cg * c; LM[a + 11] = 0;
+      LM[a + 12] = x + s * .1 * c; LM[a + 13] = by + .8; LM[a + 14] = z - s * .1 * sn; LM[a + 15] = 1;
+    }
+  }
+  npcM.count = npcL.count = npcR.count = npcN; npcM.instanceMatrix.needsUpdate = npcL.instanceMatrix.needsUpdate = npcR.instanceMatrix.needsUpdate = true; for (const m of NPCM) m.instanceColor.needsUpdate = true; S.shadowDirty = true;
+  let hot = null; for (const s of SQ) { s.n = s.m; if (s.m) { s.cx = s.ax / s.m; s.cz = s.az / s.m; } if (s.alert && s.seen < 2) hot = s; }
+  if (!hot || air || !live) nav.callT = 0;
+  else if ((nav.callT += dt) > 6) {
+    nav.callT = 0; let bs = null, bd = 1e9, out = 0; for (const s of SQ) out += s.alert; if (out < 4) for (const s of SQ) if (!s.alert && s.n && s.rout <= 0) { const d = Math.hypot(s.cx - hot.lx, s.cz - hot.lz); if (d < bd) { bd = d; bs = s; } }
+    if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; tone('square', 620, 480, .12, .03); }
+  }
+  const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
+}
