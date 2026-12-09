@@ -4,7 +4,11 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
-![The city in the late-afternoon light](shots/city.jpg)
+![The city at night](shots/night.jpg)
+
+| | |
+| --- | --- |
+| ![The city in the late-afternoon light](shots/city.jpg) | ![The city at dusk](shots/dusk.jpg) |
 
 ![A titan wading through the city](shots/titan.jpg)
 
@@ -33,6 +37,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | H | Become the brute, or turn back |
 | Z | Get into a tank, or out of it |
 | C | Cinematic camera on or off |
+| L | Time of day: afternoon, dusk, night |
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
@@ -107,7 +112,9 @@ There is no network model and no API key. Both run in the page, against the same
 ## How it works
 
 - **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
-- **Lighting:** ambient occlusion is baked per voxel when a site is built, from how many of its 18 face and edge neighbours are filled, so corners, window reveals and wall bases read darker. The sky is a shader: a gradient, a sun with a halo, and one layer of noise cloud. Glass reflects a small cube map of that sky. An optional glow pass (the Glow switch in the menu) blooms fire, beams and the sun; it loads on demand, is on by default on desktop and off on touch, and switches itself off if the frame rate falls below 30.
+- **Surface detail:** the voxel material darkens each cube face toward its edges and adds a fine grain, both computed from the fragment's position, with no textures. They fade out by the screen-space derivative before they could shimmer at distance.
+- **Time of day:** afternoon, dusk and night are presets that drive the sun or moon, the sky light, the haze, the exposure, the sky's colours, the stars and how brightly windows are lit. The switch is in the menu.
+- **Lighting:** ambient occlusion is baked per voxel when a site is built, from how many of its 18 face and edge neighbours are filled, so corners, window reveals and wall bases read darker. The sky is a shader: a gradient, a sun with a halo, and one layer of noise cloud. Glass reflects a small cube map of that sky. An optional glow pass (the Glow switch in the menu) blooms fire, beams, lit windows and the sun, and ends with a light film grade; it loads on demand, is on by default on desktop and off on touch, and switches itself off if the frame rate falls below 30.
 - **Memory:** the grid arrays span the whole volume, but the game tracks the highest layer in use and never clears, scans or casts rays above it, so the empty sky is never paged in. The cell-to-instance index is a hash table that holds solid cells only, and the instance buffers start small, double as a scene builds and are fitted to it afterwards.
 - **Support solver:** after every change, support is propagated up from the ground with a bucketed shortest-path pass. Load paths going straight up are free, spanning sideways costs support, hanging costs double. Whatever is not reached is no longer held up. The grid is split into sixteen 16 m tiles and one changed tile is re-solved per frame.
 - **Overturning check:** for each connected structure and each height, the centre of gravity of the mass above must sit over the cross-section carrying it. If it does not, everything above that level is released and topples.

@@ -137,14 +137,14 @@
   <p id="lede"></p>
   <div id="scenes"></div>
   <button id="go">Start</button>
-  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oReset">Rebuild this site</button></div>
+  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
   <details id="help" class="kb" open><summary>Controls</summary><dl>
     <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div><div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div><div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
     <div><dt><kbd>1</kbd>–<kbd>8</kbd></dt><dd>Weapons</dd></div><div><dt><kbd>LMB</kbd></dt><dd>Fire</dd></div><div><dt><kbd>RMB</kbd></dt><dd>Heavy smash</dd></div>
     <div><dt><kbd>Wheel</kbd></dt><dd>Hammer power</dd></div><div><dt><kbd>E</kbd></dt><dd>Plant a charge</dd></div><div><dt><kbd>Q</kbd></dt><dd>Detonate</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>AI engineer</dd></div><div><dt><kbd>G</kbd></dt><dd>Wake the titan</dd></div><div><dt><kbd>F</kbd></dt><dd>Fly the jet</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Become the brute</dd></div><div><dt><kbd>Z</kbd></dt><dd>Drive a tank</dd></div><div><dt><kbd>B</kbd></dt><dd>Brute hand beams</dd></div><div><dt><kbd>V</kbd></dt><dd>Replay</dd></div>
-    <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>L</kbd></dt><dd>Time of day</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
     <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div>
   </dl></details>
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
@@ -223,7 +223,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.16;
 renderer.autoClear = false;
-let post = null, postVm = null, slowG = 0;   // the optional glow pass, set up further down
+let post = null, postVm = null, postGrade = null, slowG = 0;   // the optional glow pass, set up further down
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -235,17 +235,17 @@ camera.rotation.order = 'YXZ';
 // glow pass: a gradient, the sun's disc and halo, and one layer of value-noise cloud projected onto a plane.
 const SUN_DIR = new THREE.Vector3(-26, 27, -21).normalize();
 const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: SUN_DIR } },
+  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uSun: { value: SUN_DIR }, uHor: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHalo: { value: new THREE.Vector3() }, uCloud: { value: new THREE.Vector3() }, uDisc: { value: new THREE.Vector3() }, uStar: { value: 0 } },
   vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `varying vec3 d;uniform vec3 uSun;
+  fragmentShader: `varying vec3 d;uniform vec3 uSun,uHor,uZen,uHalo,uCloud,uDisc;uniform float uStar;
     float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
     void main(){
       vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,uSun),0.);
-      vec3 c=mix(vec3(.62,.66,.68),vec3(.035,.15,.58),pow(h,.48));
-      c+=vec3(1.,.62,.3)*(pow(s,5.)*.22+pow(s,60.)*.7);
-      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,vec3(.9,.88,.84)+vec3(.5,.3,.1)*pow(s,3.),cl*.8);}
-      c+=vec3(9.,7.,4.5)*smoothstep(.9993,.9997,s);
+      vec3 c=mix(uHor,uZen,pow(h,.48));
+      c+=uHalo*(pow(s,5.)*.22+pow(s,60.)*.7);
+      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8);}
+      c+=uDisc*smoothstep(.9993,.9997,s);
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -253,7 +253,7 @@ const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE
 }));
 skyDome.layers.enable(1); scene.add(skyDome);
 
-const HEMI = 1.75, hemi = new THREE.HemisphereLight(0xc8dcff, 0x9a8a74, HEMI); scene.add(hemi);
+let HEMI = 1.75; const hemi = new THREE.HemisphereLight(0xc8dcff, 0x9a8a74, HEMI); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe2bd, 3.3);
 sun.position.set(CX - 26, 32, CZ - 21); sun.target.position.set(CX, 5, CZ);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -292,7 +292,7 @@ function paintRoads(lots, lotW) {   // asphalt, lane dashes down each street, ke
 }
 
 // ───────────────────────── distant skyline: static towers around the destructible grid (windows are drawn in the shader)
-const SKY = [];   // x0, x1, z0, z1, height per tower: what the jet and its missiles can run into
+const SKY = [], nightU = { value: 0 };   // SKY: x0, x1, z0, z1, height per tower, what the jet and its missiles can run into; nightU: how lit the windows are
 {
   const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m4s = new THREE.Matrix4(), c = new THREE.Color(), list = [];
   for (let gx = -14; gx <= 14; gx++) for (let gz = -14; gz <= 14; gz++) {
@@ -303,8 +303,10 @@ const SKY = [];   // x0, x1, z0, z1, height per tower: what the jet and its miss
   }
   const skyMat = new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), SKYC = [[.5, .5, .5], [.58, .5, .4], [.46, .29, .24], [.3, .37, .46], [.27, .28, .31], [.62, .6, .56]];
   skyMat.onBeforeCompile = s => {
+    s.uniforms.uNight = nightU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvNw=normal;vWp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat su=abs(vNw.x)>.5?vWp.z:vWp.x;diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.48,.6),step(.4,fract(vWp.y/3.2))*step(.32,fract(su/1.7))*step(abs(vNw.y),.5));');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;uniform float uNight;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat su=abs(vNw.x)>.5?vWp.z:vWp.x;float wm=step(.4,fract(vWp.y/3.2))*step(.32,fract(su/1.7))*step(abs(vNw.y),.5);diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.48,.6),wm);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.,.7,.34)*wm*uNight*step(.42,fract(sin(dot(floor(vec2(su/1.7,vWp.y/3.2))+floor(vWp.xz/40.),vec2(12.9898,78.233)))*43758.5453));');
   };
   const sky = new THREE.InstancedMesh(g, skyMat, list.length / 5);
   for (let i = 0, k = 0; i < list.length; i += 5, k++) {
@@ -326,9 +328,31 @@ const boxGeo = new THREE.BufferGeometry();
   boxGeo.setIndex([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]);
 }
 const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
+// Surface detail without textures: each cube face is shaded darker toward its edges and given a fine grain, both from
+// the fragment's position. They fade with distance (by the screen-space derivative), before they could shimmer.
+solidMat.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);');
+};
 const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
-{ // glass reflects the sky: one small cube map of the sky dome alone, rendered once
-  const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(1, 3000, rt); cam.layers.set(1); cam.update(renderer, scene); glassMat.envMap = rt.texture;
+// glass reflects the sky: one small cube map of the sky dome alone, redrawn when the time of day changes
+const skyCube = new THREE.CubeCamera(1, 3000, new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType })); skyCube.layers.set(1); glassMat.envMap = skyCube.renderTarget.texture;
+// Time of day: one preset drives the sun (or moon), the sky light, the haze, the exposure, the sky's colours, the
+// stars, and how brightly windows are lit. Colours for the sky are in linear light.
+const TOD = [
+  { name: 'Afternoon', dir: [-26, 27, -21], sun: [0xffe2bd, 3.3], hemi: [0xc8dcff, 0x9a8a74, 1.75], fog: 0xcdd5d9, exp: 1.16, hor: [.62, .66, .68], zen: [.035, .15, .58], halo: [1, .62, .3], cloud: [.9, .88, .84], disc: [9, 7, 4.5], star: 0, win: 0 },
+  { name: 'Dusk', dir: [-40, 9, -24], sun: [0xff9a55, 3], hemi: [0x9a96d6, 0x5e4a3c, 1.3], fog: 0xdc9d76, exp: 1.14, hor: [.95, .4, .13], zen: [.05, .06, .26], halo: [1.2, .5, .15], cloud: [.7, .36, .28], disc: [10, 5, 2], star: .25, win: .9 },
+  { name: 'Night', dir: [-20, 30, -18], sun: [0x9db4ff, .75], hemi: [0x3a4c86, 0x18161e, .8], fog: 0x0c1222, exp: 1.32, hor: [.03, .045, .09], zen: [.004, .008, .03], halo: [.22, .27, .4], cloud: [.05, .06, .09], disc: [2.4, 2.5, 2.7], star: 1, win: 1.7 },
+];
+let tod = 0;
+function placeSun() { const sk = (SCENES[level].ext || 27) / 27; sun.position.copy(SUN_DIR).multiplyScalar(43 * sk); sun.position.x += CX; sun.position.y += 5; sun.position.z += CZ; }
+function setTod(i) {
+  const T = TOD[tod = i % TOD.length], U = skyDome.material.uniforms;
+  SUN_DIR.set(T.dir[0], T.dir[1], T.dir[2]).normalize(); U.uHor.value.fromArray(T.hor); U.uZen.value.fromArray(T.zen); U.uHalo.value.fromArray(T.halo); U.uCloud.value.fromArray(T.cloud); U.uDisc.value.fromArray(T.disc); U.uStar.value = T.star;
+  sun.color.setHex(T.sun[0]); sun.intensity = T.sun[1]; hemi.color.setHex(T.hemi[0]); hemi.groundColor.setHex(T.hemi[1]); hemi.intensity = HEMI = T.hemi[2];
+  scene.fog.color.setHex(T.fog); renderer.toneMappingExposure = T.exp;
+  glassMat.emissive.setRGB(1, .7, .36); glassMat.emissiveIntensity = T.win * .5; nightU.value = T.win;
+  skyCube.update(renderer, scene); placeSun(); shadowDirty = true;
 }
 function makeLayer(material, max, shadows) {
   const m = new THREE.InstancedMesh(boxGeo, material, 1);
@@ -1262,7 +1286,8 @@ const charges = [], detQueue = [], fuelQ = []; let detT = 0, blast = null;
 const chargeGeo = new THREE.BoxGeometry(.16, .16, .16);
 const chargeMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, emissive: 0xff2a00, emissiveIntensity: 1, roughness: .6 });
 const flash = new THREE.PointLight(0xffa040, 0, 30, 2); scene.add(flash);
-const fireballs = [];
+const fireballs = [], rings = [];   // rings: the shock front of an explosion, drawn flat
+for (let k = 0; k < 5; k++) { const r = new THREE.Mesh(new THREE.RingGeometry(.93, 1, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide })); r.visible = false; r.renderOrder = 2; scene.add(r); rings.push(r); }
 {
   const g = new THREE.SphereGeometry(1, 16, 10);
   for (let i = 0; i < 8; i++) {
@@ -1297,6 +1322,11 @@ function explode(x, y, z, s = 1) {
   blast = new THREE.Vector3(x, y, z); blast.s = s; for (const c of chunks) if (!c.dead) kick(c);
   flash.position.set(x, y, z); flash.intensity = 900 * s; flash.distance = 30 * s;
   const fb = fireballs.find(f => !f.visible) || fireballs[0]; fb.position.set(x, y, z); fb.userData.t = 0; fb.userData.s = s; fb.visible = true;
+  const rg = rings.find(r => !r.visible) || rings[0]; rg.position.set(x, y < 2.2 * s ? .14 : y, z); rg.userData.t = 0; rg.userData.s = s; rg.visible = true;
+  for (let k = 0, n = 8 + 7 * s; k < n; k++) {   // embers
+    const a = Math.random() * 6.283, e = Math.random() * 1.35, v = (9 + Math.random() * 13) * Math.sqrt(s), c = Math.cos(e);
+    fx(x, y, z, Math.cos(a) * c * v, Math.sin(e) * v + 2, Math.sin(a) * c * v, .2 + Math.random() * .16, .7 + Math.random() * .9, 1, -12);
+  }
   const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
   shake = Math.min(.12, shake + .25 * s / (1 + d * .35));
   boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s);
@@ -1326,6 +1356,7 @@ function updateCharges(dt) {
   } else detT = 0;
   for (let i = fuelQ.length - 1; i >= 0; i--) if ((fuelQ[i].t -= dt) <= 0) { const f = fuelQ[i]; explode(f.x, f.y, f.z, 1.4); wreck(f.x, f.y, f.z); fuelQ.splice(fuelQ.indexOf(f), 1); }
   flash.intensity *= Math.exp(-16 * dt);
+  for (const r of rings) if (r.visible) { const t = (r.userData.t += dt / .45); if (t >= 1) { r.visible = false; continue; } r.scale.setScalar((1 + 7.5 * Math.sqrt(t)) * r.userData.s); r.material.opacity = .42 * (1 - t) * (1 - t); }
   for (const f of fireballs) if (f.visible) {
     const t = (f.userData.t += dt / .28);
     if (t >= 1) { f.visible = false; continue; }
@@ -1486,6 +1517,7 @@ function command(c) {   // one key press, from the keyboard or a touch button
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') statsOn = !statsOn;
   else if (c === 'KeyX') dropFlare();
+  else if (c === 'KeyL') { setTod(tod + 1); save(); say(TOD[tod].name.toUpperCase(), 1.4); }
   else if (c === 'Space' && mode === 'jet') jetNuke();
   else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
@@ -1559,18 +1591,19 @@ function drawHud() {   // refreshed twice a second and after every command
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
       + (M.c && M.c.titan ? '<span>Titan</span>' : '');
   }
-  oCineEl.classList.toggle('on', autoCine); hudQ('oGlow').classList.toggle('on', glowOn);
+  oCineEl.classList.toggle('on', autoCine); hudQ('oGlow').classList.toggle('on', glowOn); hudQ('oTod').textContent = TOD[tod].name;
   drawBar();
 }
 for (const id of ['opts', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());   // menu controls do not start the game
 oCineEl.addEventListener('click', () => { autoCine = !autoCine; drawHud(); });
 hudQ('oGlow').addEventListener('click', () => { glowOn = !glowOn; if (glowOn && !post) initPost(); save(); drawHud(); });
+hudQ('oTod').addEventListener('click', () => { setTod(tod + 1); save(); drawHud(); });
 hudQ('oReset').addEventListener('click', () => reset());
 const scenesEl = document.getElementById('scenes'), ledeEl = document.getElementById('lede'), tabEl = document.getElementById('tabs');
 const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission'];
 let camp = -1, menuTab = 'camp', stars = [], glowOn = !touchUI;   // camp: the campaign job being played, or -1 in free play; stars: best result per job
-try { const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}'); if (Array.isArray(sv.stars)) stars = sv.stars; if (sv.tab === 'free') menuTab = 'free'; if (typeof sv.glow === 'boolean') glowOn = sv.glow; } catch (e) {}
-const save = () => { try { localStorage.setItem('voxdemo', JSON.stringify({ stars, tab: menuTab, glow: glowOn })); } catch (e) {} };
+try { const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}'); if (Array.isArray(sv.stars)) stars = sv.stars; if (sv.tab === 'free') menuTab = 'free'; if (typeof sv.glow === 'boolean') glowOn = sv.glow; if (sv.tod > 0 && sv.tod < TOD.length) tod = sv.tod | 0; } catch (e) {}
+const save = () => { try { localStorage.setItem('voxdemo', JSON.stringify({ stars, tab: menuTab, glow: glowOn, tod })); } catch (e) {} };
 function drawMenu() {
   const free = menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === menuTab);
@@ -1657,7 +1690,7 @@ function reset() {
   jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; mode = 'foot'; firing = false;
   eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); cineCool = 0; timeScale = 1; cool.fill(0); solveWait = 0;
   const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = SCENES[level].ext || 27, res = wide && !touchUI ? 4096 : 2048, sk = ext / 27;
-  sun.position.set(CX - 26 * sk, 5 + 27 * sk, CZ - 21 * sk); sc.far = 120 * sk;   // taller scenes need the light further back
+  placeSun(); sc.far = 120 * sk;   // taller scenes need the light further back
   if (wide && !roads.material.map) paintRoads(LOT, LOTW);
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
@@ -2898,11 +2931,14 @@ function stepReplay(rdt) {
 // ───────────────────────── glow: an optional bloom pass. The add-ons load on demand, so the game runs without them.
 async function initPost() {
   try {
-    const [E, R, B, O] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
+    const [E, R, B, O, H] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
     const P = new E.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
     P.addPass(new R.RenderPass(scene, camera));
     postVm = new R.RenderPass(vmScene, vmCam); postVm.clear = false; postVm.clearDepth = true; P.addPass(postVm);   // the view model, over a cleared depth buffer
     P.addPass(new B.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .42, .5, .95)); P.addPass(new O.OutputPass());
+    postGrade = new H.ShaderPass({ uniforms: { tDiffuse: { value: null }, uT: { value: 0 } }, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'uniform sampler2D tDiffuse;uniform float uT;varying vec2 vUv;void main(){vec2 d=vUv-.5;float r=dot(d,d)*.011;vec3 c=vec3(texture2D(tDiffuse,vUv+d*r).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-d*r).b);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.1);c+=(fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453)-.5)*.02;gl_FragColor=vec4(c,1.);}' });
+    P.addPass(postGrade);
     post = P; resize();
   } catch (e) { glowOn = false; drawHud(); }
 }
@@ -2951,7 +2987,7 @@ function frame(now) {
   if (shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
   shadowDirty = (shadowDirty && skip) || chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
   dustMat.uniforms.uLin.value = post && glowOn ? 1 : 0;
-  if (post && glowOn) { postVm.enabled = mode === 'foot' && !cine; post.render(); }
+  if (post && glowOn) { postVm.enabled = mode === 'foot' && !cine; postGrade.uniforms.uT.value = frameN % 61; post.render(); }
   else { renderer.clear(); renderer.render(scene, camera); if (mode === 'foot' && !cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
   record(dt);
   fpsN++; if ((fpsT += dt) > .5) {
@@ -2961,16 +2997,17 @@ function frame(now) {
     drawHud();
   }
 }
+setTod(tod);
 if (menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && stars[k] > 0) k++; setMission(k); } else setLevel(0);
 requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, setMission, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
-    mode, weapon, glow: !!(post && glowOn), layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: npcN, guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
+    mode, weapon, glow: !!(post && glowOn), tod: TOD[tod].name, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: npcN, guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>
 </body>
 </html>
