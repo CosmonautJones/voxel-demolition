@@ -20,6 +20,10 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 
 | | |
 |---|---|
+| ![The stronghold from the air](shots/stronghold.jpg) | ![The stronghold's airfield](shots/airfield.jpg) |
+
+| | |
+|---|---|
 | ![The brute](shots/brute.jpg) | ![The jet](shots/jet-model.jpg) |
 
 ## Controls
@@ -51,7 +55,7 @@ In the jet: it flies toward wherever you look, W and S are the throttle, left cl
 
 As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
-The menu has two tabs. **Campaign** is five jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
+The menu has two tabs. **Campaign** is six jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
 
 Sites: office block, tower, domino row, house, city (nine lots, 239,000 voxels), Metropolis (614,000 voxels, towers up to 57 m) and the enemy base, which is a mission.
 
@@ -76,13 +80,18 @@ Touch support has been played on one recent iPhone, where the City scene ran at 
 
 ## The campaign
 
-Five jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
+Six jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
 
 1. **First contract:** bring the tower down with the hammer and charges.
 2. **Clean drop:** drop the middle tower of three and keep both neighbours standing.
 3. **Strike:** the base mission below, flown in the jet.
 4. **Titan:** kill the titan before half the city is gone.
 5. **Rampage:** flatten the base as the brute before the clock runs out.
+6. **Stronghold:** the whole fortress, described below. Jet, tank, brute, charges, rockets, airstrikes, hand beams and the shotgun are all allowed.
+
+## The stronghold
+
+The largest site: a walled fortress 112 m across on a 128 × 128 m map, four times the area of every other site and about 411,000 blocks. A stepped citadel 36 m high stands in a keep at the middle. Round it are an airfield with three hangars, a control tower and aircraft parked on the apron, a depot of six fuel tanks, a radar, six barracks, a town quarter and a glass ministry tower, with low walls to fight from across the open ground. It is held by 140 soldiers in sixteen squads, eight gun towers, five missile launchers, four trucks and three tanks. The citadel, the hangars, the fuel depot and the radar are the targets; the parked aircraft burn like any other vehicle. It is also in Free play.
 
 ## The tank
 
@@ -117,7 +126,7 @@ There is no network model and no API key. Both run in the page, against the same
 
 ## How it works
 
-- **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
+- **World:** a 64 × 64 × 60 m grid of 20 cm voxels, drawn with instanced meshes; a site can ask for a 128 × 128 × 60 m grid instead, and the solver's tiles, the path map, the shadows and the skyline all follow the size. The larger arrays are only allocated the first time such a site is opened, and a site is emptied by walking its blocks, not by sweeping the grid, so untouched memory stays untouched. Buildings are generated in code: concrete frame and slabs, brick infill, glass, timber partitions. A static skyline surrounds the grid.
 - **Surface detail:** the voxel material darkens each cube face toward its edges and adds a fine grain, both computed from the fragment's position, with no textures. They fade out by the screen-space derivative before they could shimmer at distance.
 - **Time of day:** afternoon, dusk and night are presets that drive the sun or moon, the sky light, the haze, the exposure, the sky's colours, the stars and how brightly windows are lit. The switch is in the menu.
 - **Lighting:** ambient occlusion is baked per voxel when a site is built, from how many of its 18 face and edge neighbours are filled, so corners, window reveals and wall bases read darker. The sky is a shader: a gradient, a sun with a halo, and one layer of noise cloud. Glass reflects a small cube map of that sky. An optional glow pass (the Glow switch in the menu) blooms fire, beams, lit windows and the sun, and ends with a light film grade; it loads on demand, is on by default on desktop and off on touch, and switches itself off if the frame rate falls below 30.
@@ -137,6 +146,8 @@ There is no network model and no API key. Both run in the page, against the same
 ## Performance
 
 Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet, 59 with the brute running through it and 59 with a black hole open. The glow pass made no measurable difference to those numbers on that machine; it has not been measured on a phone. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
+
+The stronghold has not been run in a visible window yet. Drawing one frame of it with its shadow pass took 5.9 ms in a background pane on the same machine, against 8.3 ms for Metropolis, and its 140 soldiers cost about half a millisecond a frame.
 
 ## Known limits
 
