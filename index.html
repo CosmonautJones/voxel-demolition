@@ -1683,7 +1683,7 @@ function reset() {
   for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
   for (const t of turrets) scene.remove(t.g); for (const V of vehicles) scene.remove(V.g);
-  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = 0;
+  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = npcL.count = npcR.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = 0;
   hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = HEMI;
   titan.on = false; titan.root.visible = tBeam.visible = false;
@@ -2029,15 +2029,68 @@ function stepNuke(dt, rdt) {
   if (K.t > 10) { nuke = null; hemi.intensity = HEMI; flashEl.style.opacity = 0; }
 }
 
+// ───────────────────────── block models
+// Soldiers, guns, vehicles, the jet and the brute are built the way the buildings are, from small blocks. A part is
+// painted into a grid as boxes [x, y, z, w, h, d, colour, mirrored] measured in blocks: later boxes paint over earlier
+// ones, colour 0 cuts a hole, and mirrored repeats the box on the other side. The outside faces become one mesh with the
+// shade of the corners baked into its vertex colours, and the blocks are kept so that a model can break up into them.
+const VOXM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .08 }), WRECKM = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x3a3733, roughness: .95 });
+function voxGeo(S, pal, list, ox = 0, oy = 0, oz = 0) {   // S: block size in metres; ox, oy, oz: where the part's origin is, in blocks
+  const all = []; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+  for (const b of list) { all.push(b); if (b[7]) all.push([2 * ox - b[0] - b[3], b[1], b[2], b[3], b[4], b[5], b[6]]); }
+  for (const b of all) { x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); z0 = Math.min(z0, b[2]); x1 = Math.max(x1, b[0] + b[3]); y1 = Math.max(y1, b[1] + b[4]); z1 = Math.max(z1, b[2] + b[5]); }
+  const X = x1 - x0, Y = y1 - y0, Z = z1 - z0, G = new Uint8Array(X * Y * Z), at = (x, y, z) => x < 0 || y < 0 || z < 0 || x >= X || y >= Y || z >= Z ? 0 : G[(y * Z + z) * X + x];
+  for (const [bx, by, bz, w, h, d, c] of all) for (let y = by - y0; y < by - y0 + h; y++) for (let z = bz - z0; z < bz - z0 + d; z++) { const o = (y * Z + z) * X + bx - x0; G.fill(c, o, o + w); }
+  const P = [], N = [], C = [], I = [], cells = [], col = pal.map(h => new THREE.Color(h)), q = [0, 0, 0], e = [0, 0, 0];
+  for (let y = 0; y < Y; y++) for (let z = 0; z < Z; z++) for (let x = 0; x < X; x++) {
+    const c = G[(y * Z + z) * X + x]; if (!c) continue;
+    const k = col[c - 1], v = .9 + .2 * hash3(x + X, y + 3 * Y, z + 7 * Z), r = k.r * v, g = k.g * v, b = k.b * v; let open = false;
+    for (let f = 0; f < 6; f++) {
+      const a = f >> 1, sg = f & 1 ? 1 : -1, u = (a + 1) % 3, w = (a + 2) % 3;
+      q[0] = x; q[1] = y; q[2] = z; q[a] += sg; if (at(q[0], q[1], q[2])) continue;
+      open = true; const o = P.length / 3;
+      for (let n = 0; n < 4; n++) {
+        const du = n === 1 || n === 2 ? 1 : 0, dw = n > 1 ? 1 : 0, su = du ? 1 : -1, sw = dw ? 1 : -1;
+        e[0] = x; e[1] = y; e[2] = z; if (sg > 0) e[a]++; e[u] += du; e[w] += dw;
+        P.push((e[0] + x0 - ox) * S, (e[1] + y0 - oy) * S, (e[2] + z0 - oz) * S); N.push(a === 0 ? sg : 0, a === 1 ? sg : 0, a === 2 ? sg : 0);
+        q[u] += su; const s1 = at(q[0], q[1], q[2]) ? 1 : 0; q[w] += sw; const cr = at(q[0], q[1], q[2]) ? 1 : 0; q[u] -= su; const s2 = at(q[0], q[1], q[2]) ? 1 : 0; q[w] -= sw;
+        const ao = s1 && s2 ? .5 : 1 - (s1 + s2 + cr) * .16;   // the more blocks crowd a corner, the darker it is
+        C.push(r * ao, g * ao, b * ao);
+      }
+      if (sg > 0) I.push(o, o + 1, o + 2, o, o + 2, o + 3); else I.push(o, o + 2, o + 1, o, o + 3, o + 2);
+    }
+    if (open) cells.push((x + .5 + x0 - ox) * S, (y + .5 + y0 - oy) * S, (z + .5 + z0 - oz) * S, r, g, b);
+  }
+  const B = new THREE.BufferGeometry(); B.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); B.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); B.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); B.setIndex(I);
+  B.userData.cells = new Float32Array(cells); return B;
+}
+const vox = (par, geo, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(geo, VOXM); b.position.set(x, y, z); b.castShadow = true; par.add(b); return b; };
+function voxBurst(obj, n, spd, size) {   // every part of a model throws off n of its blocks
+  obj.updateWorldMatrix(true, true);
+  obj.traverse(m => {
+    const c = m.isMesh && m.geometry.userData.cells; if (!c) return;
+    for (let k = 0; k < n; k++) {
+      const j = ((Math.random() * c.length / 6) | 0) * 6; tt.set(c[j], c[j + 1], c[j + 2]).applyMatrix4(m.matrixWorld);
+      emit(tt.x, Math.max(.2, tt.y), tt.z, (Math.random() - .5) * spd, Math.random() * spd, (Math.random() - .5) * spd, c[j + 3], c[j + 4], c[j + 5], size * (.7 + Math.random() * .6), false);
+    }
+  });
+}
+
 // ───────────────────────── jet: it flies toward wherever you look, banking into the turn
-const JM = [0x8d959e, 0x2a2f36, 0x15324c].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .55, metalness: .35, flatShading: true }));
+const JETG = (() => {   // 20 cm blocks, nose toward -z
+  const L = [[-3, -3, -19, 6, 5, 38, 1], [-3, -3, -19, 1, 1, 38, 0, 1], [-3, 1, -19, 1, 1, 38, 0, 1],                 // fuselage with its long edges cut
+    [-2, -2, -25, 4, 3, 6, 1], [-1, -2, -29, 2, 2, 4, 1], [-1, -2, -31, 2, 2, 2, 2],                                   // nose
+    [-2, 2, -17, 4, 2, 9, 3], [-2, 3, -17, 4, 1, 2, 0], [-2, 3, -9, 4, 1, 1, 0], [-1, 2, -8, 2, 1, 22, 4],              // canopy, spine
+    [3, -3, -12, 3, 3, 16, 4, 1], [3, -3, -12, 3, 3, 1, 2, 1], [0, -2, 19, 3, 3, 2, 2, 1], [2, 1, 10, 1, 1, 9, 1, 1]];  // intakes, nozzles, fin roots
+  for (let k = 0; k < 20; k++) { const w = Math.round(k * .75); L.push([3 + k, -1, -5 + w, 1, 1, 15 - w, k === 19 ? 2 : 1, 1], [3 + k, -1, -5 + w, 1, 1, 1, 4, 1]); }   // swept wings, darker along the leading edge
+  for (let k = 0; k < 9; k++) { const w = Math.round(k * .6); L.push([3 + k, 0, 13 + w, 1, 1, 8 - w, 1, 1]); }                                                          // tailplane
+  for (let k = 0; k < 8; k++) L.push([2 + (k >> 2), 2 + k, 11 + (k >> 1), 1, 1, 8 - (k >> 1) - (k >> 2), k > 5 ? 5 : 1, 1]);                                            // twin fins, leaning out
+  L.push([11, -1, 3, 2, 1, 7, 5, 1], [9, -2, 0, 1, 1, 8, 6, 1], [9, -2, 0, 1, 1, 1, 5, 1], [15, -2, 5, 1, 1, 5, 6, 1], [15, -2, 5, 1, 1, 1, 5, 1]);                     // a wing stripe, missiles on the pylons
+  return voxGeo(.2, [0x8d959e, 0x2a2f36, 0x15324c, 0x737b85, 0xf2c230, 0xe8e6df], L);
+})();
 function jetModel() {
-  const g = new THREE.Group();
-  const B = (w, h, d, x, y, z, m = 0, rz = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m === 3 ? hotMat : JM[m]); b.position.set(x, y, z); b.rotation.z = rz; g.add(b); };
-  B(1.3, 1.1, 7.6, 0, 0, 0); B(.8, .7, 2.4, 0, -.1, -4.9); B(.9, .55, 2.2, 0, .75, -1.9, 2);                  // fuselage, nose, canopy
-  B(9.4, .16, 2.6, 0, -.15, .7); B(4.4, .14, 1.5, 0, 0, 3.3);                                                   // wings, tailplane
-  B(.14, 1.7, 1.6, .75, .95, 3.1, 0, -.3); B(.14, 1.7, 1.6, -.75, .95, 3.1, 0, .3);                             // fins
-  B(.55, .7, 2.6, .92, -.25, -.9, 1); B(.55, .7, 2.6, -.92, -.25, -.9, 1); B(.8, .7, .3, 0, 0, 3.95, 3);       // intakes, exhaust
+  const g = new THREE.Group(); vox(g, JETG);
+  for (const x of [-.3, .3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.44, .44, .06), hotMat); b.position.set(x, -.1, 4.22); g.add(b); }   // the burners
   return g;
 }
 const jet = { g: jetModel(), on: false, pilot: false, pos: null, yaw: 0, pitch: 0, roll: 0, spd: 50, thr: 50, nukeT: 0, gunT: 0, side: 1 };
@@ -2070,7 +2123,7 @@ function jetNuke() {
 }
 function jetCrash() {
   const J = jet, p = J.pos; if (!J.on) return;
-  J.on = false; J.g.visible = false;
+  voxBurst(J.g, 70, 24, 1); J.on = false; J.g.visible = false;
   explode(p.x, Math.max(.5, p.y), p.z, 3); if (fires.length < 40) fires.push([p.x, Math.max(.5, p.y), p.z, 12, 3]);
   if (J.pilot) { leaveJet(p.x, p.y, p.z); say('JET DOWN', 2); }
 }
@@ -2116,17 +2169,23 @@ function updateJet(dt) {
 // It does not collide with the world: whatever its silhouette overlaps is knocked out, so it walks through walls. It
 // stands on whatever is under its feet, leaps 16 m, punches where the crosshair points and slams the ground; a slam in
 // the air becomes a dive that goes down through the floors of a building.
-const BM = [0x3f6f9e, 0x23272e, 0x2c4d70].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .8, flatShading: true }));
+const BRP = [0x3f6f9e, 0x23272e, 0x2c4d70, 0xf2c230, 0x5d8fbd, 0x4a4f57];   // skin, iron, skin in shadow, brass, skin in the light, steel
 const brute = { g: new THREE.Group(), ph: 0, pc: 1, amp: 0, act: 0, t: 0, arm: 0, hit: false, dive: 0, camD: 14, cy: 0, lean: 0, spread: 0, side: 2.6 };
 {
-  const B = brute, box = (par, w, h, d, x, y, z, m = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m === 3 ? hotMat : BM[m]); b.position.set(x, y, z); b.castShadow = m !== 3; par.add(b); return b; };
+  const B = brute, G = L => voxGeo(.25, BRP, L);   // 25 cm blocks, facing -z
   const pivot = (par, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); par.add(p); return p; };
   B.body = pivot(B.g, 0, 3.3, 0);                                                       // hips: the torso leans and twists from here
-  box(B.body, 2.7, 1.5, 1.75, 0, .55, 0, 1); box(B.body, 3.5, 2, 2, 0, 2.2, 0); box(B.body, 4.7, 1.15, 2.25, 0, 3.45, .1, 2);   // trunks, chest, shoulders
-  B.head = box(B.body, 1.3, 1.3, 1.35, 0, 4.6, -.35); box(B.head, .24, .13, .1, -.3, .12, -.7, 3); box(B.head, .24, .13, .1, .3, .12, -.7, 3);
+  vox(B.body, G([[-5, -1, -4, 10, 4, 8, 2], [-5, 3, -4, 10, 1, 8, 6], [-1, 3, -5, 2, 1, 1, 4],                    // trunks, belt, buckle
+    [-6, 4, -4, 12, 4, 8, 1], [-3, 5, -5, 2, 3, 1, 5, 1], [-7, 8, -4, 14, 5, 9, 1], [-6, 10, -5, 5, 3, 1, 5, 1],   // belly, chest
+    [-9, 12, -4, 18, 4, 9, 3], [-3, 16, -3, 6, 1, 7, 3], [-1, 8, 5, 2, 7, 1, 6],                                   // shoulders, neck, a plated spine
+    [-12, 13, -5, 4, 4, 11, 2, 1], [-11, 17, -4, 3, 1, 9, 6, 1], [-12, 15, -3, 1, 1, 1, 4, 1], [-12, 15, 3, 1, 1, 1, 4, 1]]));   // iron shoulder guards
+  B.head = vox(B.body, G([[-3, -2, -3, 6, 5, 6, 1], [-3, -3, -4, 6, 2, 2, 2], [-3, 1, -4, 6, 1, 1, 3], [-1, 3, -2, 2, 1, 5, 2]]), 0, 4.6, -.35);   // skull, iron jaw, brow, crest
+  for (const x of [-.3, .3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.26, .14, .06), hotMat); b.position.set(x, .12, -.78); B.head.add(b); }
+  const leg = G([[-3, -6, -3, 6, 7, 6, 1], [-3, -2, -3, 6, 3, 6, 2], [-3, -7, -4, 6, 2, 7, 6], [-3, -10, -3, 6, 3, 6, 3], [-3, -13, -5, 6, 3, 8, 2], [-3, -13, -5, 6, 1, 1, 6]]);   // thigh, shorts, knee guard, shin, boot
+  const arm = G([[-3, -8, -3, 6, 10, 6, 1], [-4, -17, -4, 8, 9, 8, 2], [-4, -9, -4, 8, 1, 8, 4], [-4, -17, -4, 8, 2, 8, 6], [-4, -13, -5, 8, 1, 1, 4]]);                          // arm, iron gauntlet with a brass band and steel knuckles
   for (const s of [-1, 1]) {
-    const L = pivot(B.g, s * .85, 3.3, 0); box(L, 1.25, 2.6, 1.45, 0, -1.3, 0); box(L, 1.45, .75, 2, 0, -2.93, -.25, 1);          // leg, boot
-    const A = pivot(B.body, s * 2.8, 3.5, 0); box(A, 1.15, 2.2, 1.2, 0, -.9, 0); box(A, 1.65, 2.3, 1.7, 0, -3, 0, 1);            // arm, iron gauntlet
+    const L = pivot(B.g, s * .85, 3.3, 0); vox(L, leg);
+    const A = pivot(B.body, s * 2.8, 3.5, 0); vox(A, arm);
     if (s < 0) { B.legL = L; B.armL = A; } else { B.legR = L; B.armR = A; }
   }
   B.g.visible = false; scene.add(B.g);
@@ -2262,11 +2321,33 @@ function updateBrute(dt) {
 }
 
 // ───────────────────────── strike mission: an enemy base that shoots back
-// The base is ordinary voxels. What defends it are small box models that are not part of the grid: missile launchers
+// The base is ordinary voxels. What defends it are block models that are not part of the grid: missile launchers
 // and gun towers bolted to a steel block (they die when it goes), soldiers, trucks and a tank. In this site the
 // player has a hull: lose the jet and you carry on on foot, lose that and the mission fails.
-const OLIVE = new THREE.MeshStandardMaterial({ color: 0x4a5636, roughness: .8, flatShading: true }), GUNM = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: .5, metalness: .4, flatShading: true });
-const mbox = (par, w, h, d, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; par.add(b); return b; };
+const TURG = (() => {   // gun mounts in 10 cm blocks: base, head, twin anti-aircraft gun, missile box
+  const P = [0x4a5636, 0x23272b, 0x39432a, 0xb8442f, 0x6a7550, 0x4a4f55], G = (L, ox = 0) => voxGeo(.1, P, L, ox);
+  return [G([[-5, 0, -5, 10, 2, 10, 2], [-4, 2, -4, 8, 1, 8, 3], [-3, 3, -3, 6, 2, 6, 2]]),
+    G([[-4, 0, -4, 8, 5, 8, 1], [-4, 4, -4, 1, 1, 8, 0, 1], [-4, 0, -5, 8, 3, 1, 5], [-2, 5, 0, 4, 1, 3, 2], [2, 5, -3, 1, 2, 1, 2]]),
+    G([[-3, -1, -6, 6, 3, 2, 2], [-2, 0, -19, 1, 1, 13, 2, 1], [-2, 0, -20, 1, 1, 2, 6, 1], [-6, -1, -3, 2, 3, 4, 3, 1]]),
+    G([[-4, -1, -10, 8, 5, 15, 1], [-4, -1, -4, 8, 5, 1, 3], [-4, -1, 2, 8, 5, 1, 3], [-4, -1, 4, 8, 5, 1, 2], [-3, 0, -10, 2, 3, 1, 0, 1], [-3, 0, -9, 2, 3, 1, 2, 1], [-3, 1, -9, 2, 1, 1, 4, 1]])];
+})();
+function tankGeo(body, shade) {   // 15 cm blocks: hull on its tracks, turret, gun barrel
+  const P = [body, shade, 0x1b1d20, 0x4d5257, 0x23272b, 0x15171a], L = [[5, 0, -12, 3, 4, 24, 3, 1], [5, 0, -12, 3, 1, 1, 0, 1], [5, 0, 11, 3, 1, 1, 0, 1]];
+  for (let k = 0; k < 6; k++) L.push([7, 1, -11 + k * 4, 1, 2, 2, 4, 1]);                                                       // road wheels
+  L.push([-5, 2, -11, 10, 4, 22, 1], [-8, 4, -11, 16, 2, 21, 1], [-8, 5, -11, 16, 1, 2, 0], [-5, 2, -11, 10, 2, 1, 2],          // hull, sloped nose
+    [-4, 5, 4, 8, 1, 5, 6], [6, 6, -2, 2, 1, 6, 2, 1], [-3, 3, 10, 2, 2, 1, 6, 1], [-7, 4, -9, 1, 1, 1, 4, 1]);                 // engine grille, stowage, exhausts, lamps
+  return [voxGeo(.15, P, L),
+    voxGeo(.15, P, [[-4, -2, -4, 8, 4, 9, 1], [-4, -2, -4, 1, 4, 1, 0, 1], [-3, -1, 5, 6, 3, 2, 2], [-2, -1, -6, 4, 2, 2, 2], [1, 2, 0, 2, 1, 2, 2], [-3, 2, 0, 2, 1, 2, 6], [-4, 2, 5, 1, 3, 1, 5], [1, 3, -3, 1, 1, 3, 5]]),
+    voxGeo(.15, P, [[0, 0, -17, 1, 1, 11, 5], [-1, 0, -18, 3, 1, 2, 5], [0, -1, -18, 1, 3, 2, 5]], .5, .5)];
+}
+const ETANK = tankGeo(0x4a5636, 0x39432a), TRUCKG = (() => {   // the truck, 15 cm blocks
+  const L = [[-5, 2, -14, 10, 2, 28, 2], [-6, 4, -14, 12, 7, 8, 1], [-6, 10, -14, 12, 1, 1, 0], [-5, 8, -14, 10, 2, 1, 5], [-6, 8, -12, 1, 2, 4, 5, 1],   // chassis, cab, glass
+    [-3, 5, -14, 6, 2, 1, 2], [-5, 5, -14, 1, 1, 1, 6, 1], [-6, 4, -15, 12, 1, 1, 2], [-6, 4, -6, 12, 1, 20, 2], [-6, 5, -6, 12, 6, 20, 3]];             // grille, lamps, bumper, bed, canvas
+  for (let k = 1; k < 4; k++) L.push([-6, 5, -6 + k * 5, 12, 6, 1, 4]);                                                                                 // the hoops under the canvas
+  L.push([-6, 10, -6, 1, 1, 20, 0, 1], [-6, 5, 13, 12, 2, 1, 1], [-5, 7, 13, 10, 3, 1, 2]);                                                             // rounded top, tailgate, the open back
+  for (const z of [-12, 2, 8]) L.push([4, 0, z, 2, 4, 4, 7, 1], [5, 1, z + 1, 1, 2, 2, 8, 1]);
+  return voxGeo(.15, [0x4a5636, 0x23272b, 0x7d7250, 0x655c40, 0x9fc4d6, 0xe8e0b0, 0x15171a, 0x4d5257], L);
+})();
 const mission = { on: false, begun: false, over: false, win: false, t: 0, targets: [], kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, chk: 0, score: 0 }, hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0 };
 const turrets = [], vehicles = [], flares = [], hq = new THREE.Vector3();
 let stopT = 0, feedT = 0, feedN = 0, feedS = '', tickT = 0;   // stopT: a beat of near-stillness on a big moment
@@ -2373,20 +2454,17 @@ function blastHero(x, y, z, s) {   // explosions frighten soldiers and, on the g
 }
 function addTurret(kind, vx, vy, vz) {   // 0 missile launcher, 1 anti-aircraft gun, bolted to the steel block at these cell coordinates
   const g = new THREE.Group(), head = new THREE.Group(), gun = new THREE.Group();
-  mbox(g, .9, .3, .9, 0, .15, 0, GUNM); head.position.y = .45; g.add(head); mbox(head, .7, .5, .7, 0, .1, 0, OLIVE); gun.position.y = .3; head.add(gun);
-  if (kind) { mbox(gun, .1, .1, 1.7, -.15, 0, -.85, GUNM); mbox(gun, .1, .1, 1.7, .15, 0, -.85, GUNM); }
-  else { mbox(gun, .75, .45, 1.5, 0, .15, -.25, OLIVE); for (const x of [-.2, .2]) mbox(gun, .22, .22, .12, x, .15, -1.02, GUNM); }
+  vox(g, TURG[0]); head.position.y = .45; g.add(head); vox(head, TURG[1]); gun.position.y = .3; head.add(gun); vox(gun, TURG[kind ? 2 : 3]);
   g.position.set((vx + .5) * VS, (vy + 1) * VS, (vz + .5) * VS); g.scale.setScalar(kind ? 1.3 : 1.5); scene.add(g);
   turrets.push({ kind, g, head, gun, anchor: idx(vx, vy, vz), cd: 3 + Math.random() * 4, n: 0, bt: 0 });
 }
-function tankParts(g, body) {   // hull, tracks, and a turret group that is returned so it can be turned
-  mbox(g, 1.9, .7, 3.3, 0, .6, 0, body); for (const x of [-.98, .98]) mbox(g, .42, .55, 3.5, x, .28, 0, GUNM);
-  const tur = new THREE.Group(); tur.position.y = 1.1; g.add(tur); mbox(tur, 1.25, .45, 1.4, 0, .1, .1, body); mbox(tur, .15, .15, 1.9, 0, .12, -1.5, GUNM); return tur;
+function tankParts(g, T) {   // hull on its tracks, and a turret group that is returned so it can be turned
+  vox(g, T[0]); const tur = new THREE.Group(); tur.position.y = 1.1; g.add(tur); vox(tur, T[1]); vox(tur, T[2]); return tur;
 }
 // the tank you drive (Z): left stick or WASD drives and steers, the turret follows where you look, fire is the gun.
 // Like the brute it does not stop for walls; unlike the brute it stays on the ground it is on.
 const myTank = { g: new THREE.Group(), tur: null, yaw: 0, spd: 0, cd: 0, camD: 9 };
-myTank.tur = tankParts(myTank.g, new THREE.MeshStandardMaterial({ color: 0x8a7a4f, roughness: .8, flatShading: true })); myTank.g.visible = false; scene.add(myTank.g);
+myTank.tur = tankParts(myTank.g, tankGeo(0x8a7a4f, 0x6f6340)); myTank.g.visible = false; scene.add(myTank.g);
 function tankToggle() {
   const K = myTank; if (mode === 'jet') return;
   if (mode === 'brute') bruteToggle();
@@ -2430,35 +2508,27 @@ function updateTank(dt) {
 const fx_ = (x, y, z, dx, dy, dz) => { for (let k = 0; k < 6; k++) fx(x, y, z, dx * (4 + k * 3) + Math.random() - .5, dy * (4 + k * 3) + Math.random(), dz * (4 + k * 3) + Math.random() - .5, .9 - k * .1, .22 + k * .04, 1 - k * .12, .4); };   // muzzle flash
 function addVehicle(tank, path, k) {
   const g = new THREE.Group(); let tur = null;
-  if (tank) tur = tankParts(g, OLIVE);
-  else {
-    mbox(g, 1.7, 1.1, 1.2, 0, 1.05, -1.5, OLIVE); mbox(g, 1.8, .25, 3, 0, .62, .6, GUNM); mbox(g, 1.75, 1.05, 2.9, 0, 1.28, .6, OLIVE);
-    for (const x of [-.86, .86]) for (const z of [-1.5, 1.4]) mbox(g, .3, .62, .62, x, .31, z, GUNM);
-  }
+  if (tank) tur = tankParts(g, ETANK); else vox(g, TRUCKG);
   g.position.set(path[k][0], 0, path[k][1]); scene.add(g);
   vehicles.push({ g, tank, tur, path, k: (k + 1) % path.length, hp: tank ? 6 : 2, hitT: 0, cd: 3 });
 }
 function vehDie(V) {
-  const p = V.g.position; V.hp = 0; mission.wrecks++; stopT = .08; scored(V.tank ? 'Tank' : 'Truck', 200); explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
-  V.g.traverse(o => { if (o.isMesh) o.material = GUNM; }); V.g.rotation.z = .12;
+  const p = V.g.position; V.hp = 0; mission.wrecks++; stopT = .08; scored(V.tank ? 'Tank' : 'Truck', 200); voxBurst(V.g, V.tank ? 12 : 30, 11, .75); explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
+  V.g.traverse(o => { if (o.isMesh) o.material = WRECKM; }); V.g.rotation.z = .12; if (V.tur) { V.tur.rotation.z = .3; V.tur.position.x += .35; }   // a burnt wreck, the turret knocked off its ring
 }
 // soldiers: one instanced figure each; per soldier x, y, z, yaw, timer, goal x, goal z, shot cooldown, home x, home z
 const NPC = 160, NS = 10, nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC); let npcN = 0;   // state: 1 on duty, 2 running
-function boxes(list) {   // one geometry from [w, h, d, x, y, z, r, g, b] boxes, coloured per box
-  const P = [], N = [], C = [], I = []; let o = 0;
-  for (const [w, h, d, x, y, z, r, g, b] of list) {
-    const q = new THREE.BoxGeometry(w, h, d).translate(x, y, z), n = q.attributes.position.count;
-    P.push(...q.attributes.position.array); N.push(...q.attributes.normal.array); for (let k = 0; k < n; k++) C.push(r, g, b); for (const k of q.index.array) I.push(k + o); o += n;
-  }
-  const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); G.setIndex(I); return G;
-}
-const npcM = new THREE.InstancedMesh(boxes([[.17, .8, .2, -.11, .4, 0, .14, .17, .1], [.17, .8, .2, .11, .4, 0, .14, .17, .1], [.44, .62, .26, 0, 1.11, 0, .2, .25, .14], [.13, .5, .15, -.29, 1.12, -.05, .2, .25, .14], [.13, .5, .15, .29, 1.12, -.05, .2, .25, .14],
-  [.24, .25, .24, 0, 1.55, 0, .62, .42, .3], [.3, .13, .3, 0, 1.72, 0, .1, .13, .08], [.06, .07, .75, .2, 1.14, -.42, .02, .02, .02]]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, flatShading: true }), NPC);
-npcM.count = 0; npcM.frustumCulled = false; npcM.castShadow = true; scene.add(npcM);
+const SOLP = [0x66704f, 0x4d5a3c, 0xc99872, 0x1e2124, 0x2a2622, 0x3e4a30, 0x7d7250];   // fatigues, vest, skin, rifle, boots, helmet, webbing
+const SOLG = voxGeo(.1, SOLP, [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7], [-2, 10, -1, 4, 4, 3, 2], [-2, 10, -2, 4, 2, 1, 7], [-2, 10, 2, 4, 3, 1, 7],   // torso, belt, vest, pouches, pack
+  [-3, 12, -1, 1, 2, 3, 1, 1], [-2, 14, -1, 4, 3, 3, 3], [-2, 16, -2, 4, 2, 5, 6], [-2, 15, -1, 1, 1, 1, 4, 1],                                                 // shoulders, head, helmet, eyes
+  [2, 11, -4, 1, 1, 4, 1], [2, 11, -5, 1, 1, 1, 3], [-3, 11, -4, 1, 1, 4, 1], [-2, 11, -5, 3, 1, 1, 1], [0, 11, -5, 1, 1, 1, 3],                                // arms up, hands on the rifle
+  [1, 12, -9, 1, 1, 8, 4], [1, 11, -1, 1, 2, 1, 4], [1, 11, -6, 1, 1, 1, 4]], 0, 0, .5);                                                                        // rifle, stock, magazine
+const LEGG = voxGeo(.1, SOLP, [[-1, -8, -1, 2, 8, 3, 1], [-1, -5, -2, 2, 1, 1, 2], [-1, -8, -2, 2, 2, 4, 5]], 0, 0, .5);                                        // a leg that swings from the hip: knee pad, boot
+const [npcM, npcL, npcR] = [SOLG, LEGG, LEGG].map(g => { const m = new THREE.InstancedMesh(g, VOXM, NPC); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; });
 function addSoldier(x, z) { if (npcN >= NPC) return; const o = npcN * NS; nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z; nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3; nS[npcN++] = 1; }
-function npcKill(i, ex, ez) {   // knocked down and out of the fight: the figure breaks into a few blocks
-  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .3, last = --npcN;
-  for (let k = 0; k < 5; k++) emit(x, y + .3 + k * .32, z, ex / l * 5 + Math.random() * 2 - 1, 4 + Math.random() * 3, ez / l * 5 + Math.random() * 2 - 1, k === 4 ? .62 : .2, k === 4 ? .42 : .25, k === 4 ? .3 : .14, .28, false);
+function npcKill(i, ex, ez) {   // knocked down and out of the fight: the figure breaks into its blocks
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .3, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]);
+  for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ex / l * 5 + Math.random() * 2 - 1, 4 + Math.random() * 3, ez / l * 5 + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
   mission.kills++; if (mission.on) scored('Soldier', 10);
 }
@@ -2520,7 +2590,7 @@ function stepMission(dt) {
   }
   for (let i = turrets.length - 1; i >= 0; i--) {
     const t = turrets[i], p = t.g.position;
-    if (mat[t.anchor] !== STEEL) { scene.remove(t.g); turrets.splice(i, 1); M.guns++; stopT = .06; scored(t.kind ? 'Gun tower' : 'Launcher', 150); explode(p.x, p.y, p.z, 1.1); continue; }
+    if (mat[t.anchor] !== STEEL) { voxBurst(t.g, 12, 10, .7); scene.remove(t.g); turrets.splice(i, 1); M.guns++; stopT = .06; scored(t.kind ? 'Gun tower' : 'Launcher', 150); explode(p.x, p.y, p.z, 1.1); continue; }
     if (!live) continue;
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
     t.head.rotation.y = Math.atan2(-dx, -dz); t.gun.rotation.x = Math.atan2(dy, Math.hypot(dx, dz)); t.cd -= dt;
@@ -2549,7 +2619,7 @@ function stepMission(dt) {
     }
   }
   // soldiers
-  const big = mode === 'brute' || mode === 'tank', A = npcM.instanceMatrix.array, now = performance.now() * .012;
+  const big = mode === 'brute' || mode === 'tank', A = npcM.instanceMatrix.array, AL = npcL.instanceMatrix.array, AR = npcR.instanceMatrix.array, now = performance.now() * .001;
   for (let i = npcN - 1; i >= 0; i--) {
     const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0;
     if (live) {
@@ -2577,11 +2647,16 @@ function stepMission(dt) {
       if (y > 0 && !solidW(x, y - .05, z)) y = Math.max(0, y - 7 * dt); else if (solidW(x, y + .1, z)) y += .2;   // falls to the ground, rises out of rubble
       nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
     }
-    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw);
+    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : 0);
     A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
-    A[a + 12] = x; A[a + 13] = y + (sp ? Math.abs(Math.sin(now * sp + i)) * .06 : 0); A[a + 14] = z; A[a + 15] = 1;
+    A[a + 12] = x; A[a + 13] = by; A[a + 14] = z; A[a + 15] = 1;
+    for (let s = -1; s < 2; s += 2) {   // the legs swing from the hip, one forward as the other goes back
+      const LM = s < 0 ? AL : AR, cg = Math.cos(s * sw), sg = Math.sin(s * sw);
+      LM[a] = c; LM[a + 1] = 0; LM[a + 2] = -sn; LM[a + 3] = 0; LM[a + 4] = sg * sn; LM[a + 5] = cg; LM[a + 6] = sg * c; LM[a + 7] = 0; LM[a + 8] = cg * sn; LM[a + 9] = -sg; LM[a + 10] = cg * c; LM[a + 11] = 0;
+      LM[a + 12] = x + s * .1 * c; LM[a + 13] = by + .8; LM[a + 14] = z - s * .1 * sn; LM[a + 15] = 1;
+    }
   }
-  npcM.count = npcN; npcM.instanceMatrix.needsUpdate = true; shadowDirty = true;
+  npcM.count = npcL.count = npcR.count = npcN; npcM.instanceMatrix.needsUpdate = npcL.instanceMatrix.needsUpdate = npcR.instanceMatrix.needsUpdate = true; shadowDirty = true;
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }
 
@@ -2595,28 +2670,34 @@ const titan = { root: new THREE.Group(), parts: [], on: false, hp: 0, hp0: 1, st
 const tt = new THREE.Vector3(), tt2 = new THREE.Vector3(), tt3 = new THREE.Vector3(), tc = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 const tBeam = new THREE.Group(); tBeam.add(rayMesh(.35, 0xffffff, 1), rayMesh(1, 0xff5a20, .5)); tBeam.visible = false; scene.add(tBeam);
 titan.root.visible = false; scene.add(titan.root);
-function titanPart(parent, w, h, d, px, py, pz, hang) {
+function titanPart(parent, w, h, d, px, py, pz, hang, keep) {   // keep(x, y, z): 0 leaves a block out, 2 leaves it glowing; without it the part is a plain box
   const n = w * h * d, m = new THREE.InstancedMesh(boxGeo, solidMat, n), L = new Float32Array(n * 3), A = m.instanceMatrix.array, C = new Float32Array(n * 3);
+  const K = (x, y, z) => x < 0 || y < 0 || z < 0 || x >= w || y >= h || z >= d ? 0 : keep ? keep(x, y, z) : 1;
   let k = 0;
-  for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++, k++) {
+  for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
+    const kp = K(x, y, z); if (!kp) continue;
     const lx = (x - (w - 1) / 2) * MV, ly = (hang ? -1 : 1) * (y + .5) * MV, lz = (z - (d - 1) / 2) * MV, a = k * 16;
     L[k * 3] = lx; L[k * 3 + 1] = ly; L[k * 3 + 2] = lz;
     A[a] = A[a + 5] = A[a + 10] = TS; A[a + 15] = 1; A[a + 12] = lx; A[a + 13] = ly; A[a + 14] = lz;
-    const skin = x === 0 || x === w - 1 || y === 0 || y === h - 1 || z === 0 || z === d - 1, v = .75 + .5 * hash3(x, y + 9, z + w);
+    const skin = kp === 1 && !(K(x - 1, y, z) && K(x + 1, y, z) && K(x, y - 1, z) && K(x, y + 1, z) && K(x, y, z - 1) && K(x, y, z + 1)), v = .75 + .5 * hash3(x, y + 9, z + w);
     if (!skin) tc.setRGB(1.5 * v, .3 * v, .04); else if (hash3(x + w * 7, y + h * 3, z + d) < .07) tc.setRGB(2.4, .7, .1); else tc.setRGB(.2 * v, .19 * v, .22 * v);
-    C[k * 3] = tc.r; C[k * 3 + 1] = tc.g; C[k * 3 + 2] = tc.b;   // basalt skin with molten seams over a glowing core
+    C[k * 3] = tc.r; C[k * 3 + 1] = tc.g; C[k * 3 + 2] = tc.b; k++;   // basalt skin with molten seams over a glowing core
   }
-  m.instanceColor = new THREE.InstancedBufferAttribute(C, 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+  m.count = k; m.instanceColor = new THREE.InstancedBufferAttribute(C, 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
   const g = new THREE.Group(); g.position.set(px, py, pz); g.add(m); parent.add(g);
-  const P = { g, m, L, n, n0: n, hx: w * MV / 2, hy: h * MV / 2, hz: d * MV / 2, cy: (hang ? -1 : 1) * h * MV / 2, inv: new THREE.Matrix4() };
+  const P = { g, m, L, n: k, n0: k, hx: w * MV / 2, hy: h * MV / 2, hz: d * MV / 2, cy: (hang ? -1 : 1) * h * MV / 2, inv: new THREE.Matrix4() };
   titan.parts.push(P); return P;
 }
 function titanBuild() {
   const T = titan, hip = 12 * MV; for (const P of T.parts) P.m.dispose(); T.root.clear(); T.parts.length = 0;
-  T.legL = titanPart(T.root, 4, 12, 4, -3 * MV, hip, 0, true); T.legR = titanPart(T.root, 4, 12, 4, 3 * MV, hip, 0, true);
-  T.torso = titanPart(T.root, 12, 12, 6, 0, hip, 0, false);
-  T.head = titanPart(T.torso.g, 5, 5, 5, 0, 12 * MV, -.4, false);
-  T.armL = titanPart(T.torso.g, 3, 13, 3, -7.5 * MV, 11 * MV, 0, true); T.armR = titanPart(T.torso.g, 3, 13, 3, 7.5 * MV, 11 * MV, 0, true);
+  const leg = (x, y, z) => y > 0 && y < 5 && (x % 3 === 0) && (z % 3 === 0) ? 0 : 1, arm = (x, y, z) => y > 0 && y < 6 && x !== 1 && z !== 1 ? 0 : 1;   // thighs and upper arms are thinner than what hangs from them
+  T.legL = titanPart(T.root, 4, 12, 4, -3 * MV, hip, 0, true, leg); T.legR = titanPart(T.root, 4, 12, 4, 3 * MV, hip, 0, true, leg);
+  T.torso = titanPart(T.root, 12, 12, 6, 0, hip, 0, false, (x, y, z) => {   // a waist, and a furnace open in the chest
+    const wx = y < 2 ? 1 : y < 5 ? 2 : 0; if (x < wx || x > 11 - wx) return 0;
+    return x > 3 && x < 8 && y > 5 && y < 10 ? z ? z === 1 ? 2 : 1 : 0 : 1;
+  });
+  T.head = titanPart(T.torso.g, 5, 5, 5, 0, 12 * MV, -.4, false, (x, y, z) => y === 1 && x > 0 && x < 4 ? z ? z === 1 ? 2 : 1 : 0 : y === 4 && (x === 0 || x === 4) && z !== 2 ? 0 : 1);   // a mouth with fire behind it, a crown
+  T.armL = titanPart(T.torso.g, 3, 13, 3, -7.5 * MV, 11 * MV, 0, true, arm); T.armR = titanPart(T.torso.g, 3, 13, 3, 7.5 * MV, 11 * MV, 0, true, arm);
   for (const s of [-1, 1]) { const e = new THREE.Mesh(chargeGeo, hotMat); e.scale.setScalar(5); e.position.set(s * MV, 3 * MV, -2.6 * MV); T.head.g.add(e); }
   T.hp = 0; for (const P of T.parts) T.hp += P.n; T.hp0 = T.hp;
 }
@@ -2978,11 +3059,12 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
     if (M.updateRanges.length) M.needsUpdate = C.needsUpdate = true;
   }
 }
+let peek = null;   // test hook: [x, y, z, look x, look y, look z], or a function returning that, overrides the camera
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
   if (replay) { stepReplay(dt); return; }
-  tick(dt);
+  tick(dt); if (peek) { const k = typeof peek === 'function' ? peek() : peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
   const skip = LS.m.count > 300000 && (frameN & 1);   // in the big scenes the shadow map is redrawn every other frame at most
   if (shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
   shadowDirty = (shadowDirty && skip) || chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
@@ -3005,7 +3087,7 @@ requestAnimationFrame(frame);
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
-  set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; },
+  set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
     mode, weapon, glow: !!(post && glowOn), tod: TOD[tod].name, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: npcN, guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>

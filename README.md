@@ -18,6 +18,10 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 
 ![Flying in on the enemy base](shots/strike.jpg)
 
+| | |
+|---|---|
+| ![The brute](shots/brute.jpg) | ![The jet](shots/jet-model.jpg) |
+
 ## Controls
 
 | Input | Action |
@@ -95,7 +99,7 @@ The enemy base is the one site with a goal. You start in the jet, inbound, and h
 - **Vehicles:** two trucks drive a loop and a tank shells anyone on the ground.
 - **Ending:** winning or failing returns you to the menu with the time, a score and a count of soldiers, guns and vehicles. Start flies it again.
 
-The launchers, guns, soldiers and vehicles are small models outside the voxel grid; the base itself is ordinary destructible structure.
+The launchers, guns, soldiers and vehicles are small block models outside the voxel grid; the base itself is ordinary destructible structure. A destroyed truck or tank is left as a burnt wreck, the tank with its turret knocked off its ring, and everything that dies throws off some of its own blocks.
 
 ## The brute
 
@@ -122,6 +126,7 @@ There is no network model and no API key. Both run in the page, against the same
 - **Rigid bodies:** released sections fall with their exact mass and inertia tensor. They crush what they land on when the load per contact exceeds the material's capacity. A hard impact shatters only the part of the body near the contact, along Voronoi cells, so a toppling tower stays in one piece until it hits something. When more than 60,000 voxels are in the air, large bodies test a rotating sample of their voxels each step.
 - **Rubble:** bodies that come to rest are written back into the grid, and loose fragments settle into piles with a 45° angle of repose, so debris can be walked on and broken again.
 - **Black hole:** the weapon fires a seed that opens where it lands and feeds for five seconds. Voxels are torn loose by random probes inside a reach that grows from 5 to 14 m, likelier near the middle and for weak materials. Fragments and falling bodies spiral in and are swallowed, the solver brings down whatever was standing on the missing structure, and at the end the hole collapses and throws the rest back out. A typical one swallows about 11,000 blocks.
+- **Block models:** the soldiers, gun mounts, truck, tanks, jet and brute are built like the buildings, from small blocks (10 cm for a soldier, 25 cm for the brute). Each part is a short list of painted boxes that is turned into one mesh of its outside faces, with the shade of the corners baked into the vertex colours, so a model costs one draw call per moving part. Soldiers are three instanced meshes (body and two legs that swing from the hip). The titan was always blocks; it now has a waist, thinner upper limbs, a mouth and a furnace open in its chest.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
 - **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
 - **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer, blast or falling debris) explodes a moment later and throws the wreck.
