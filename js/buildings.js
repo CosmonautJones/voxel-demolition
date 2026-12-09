@@ -347,6 +347,23 @@ export function matterlab() {
   B.brick = BRICKS[0]; house(60, 200); B.PX = B.PZ = 0;
 }
 
+// Outbreak: a farmhouse in a fenced yard out in the open, a timber barn, low walls to fight from, a few wrecks and two
+// stacks of fuel. Nothing here is to be destroyed or kept standing. The dead come from every side, and what you hold is yourself.
+export function outbreak() {
+  B.PX = B.PZ = 0; B.brick = BRICKS[2];
+  const fill = (x0, x1, y0, y1, z0, z1, m, t) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, m, t); };
+  house(144, 140); B.PX = B.PZ = 0;
+  for (let k = 92; k <= 228; k++) if (Math.abs(k - 160) > 7) for (let y = 0; y < (k % 8 ? 5 : 7); y++) { put(k, y, 92, WOOD); put(k, y, 228, WOOD); put(92, y, k, WOOD); put(228, y, k, WOOD); }   // a plank fence with a gap in each side
+  for (let y = 0; y <= 14; y++) for (let z = 196; z <= 213; z++) for (let x = 102; x <= 119; x++) {                                   // the barn
+    const wall = x === 102 || x === 119 || z === 196 || z === 213, door = x === 119 && z >= 203 && z <= 206 && y < 10, post = x >= 110 && x <= 111 && z >= 204 && z <= 205;
+    if ((wall && !door) || y === 14 || post) put(x, y, z, WOOD);
+  }
+  fill(124, 127, 0, 4, 200, 203, FUEL); fill(196, 199, 0, 4, 108, 111, FUEL);
+  for (const [x0, x1, z0, z1] of [[130, 146, 190, 191], [174, 190, 190, 191], [130, 146, 124, 125], [174, 190, 124, 125], [118, 119, 150, 166], [200, 201, 150, 166]]) fill(x0, x1, 0, 4, z0, z1, CONC, .9);
+  for (const [cx, cz, ax] of [[196, 204, true], [104, 116, false], [244, 150, false], [150, 60, true]]) car(cx, cz, ax, CARS[cx % CARS.length]);
+  B.PX = B.PZ = 0;
+}
+
 export const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
@@ -358,6 +375,7 @@ export const SCENES = [
   { name: 'Stronghold', build: stronghold, spawn: [320, 630, 320, 320], ext: 100, mission: true, clear: 300, grid: 640, env: 'desert' },
   { name: 'Last stand', build: laststand, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, clear: 205 },
   { name: 'Matter lab', build: matterlab, spawn: [160, 285, 160, 150], ext: 44, hose: true },   // hose: you arrive holding the matter hose
+  { name: 'Outbreak', build: outbreak, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1 },   // zom: the waves are the dead; tod: it is dusk here
 ];
 
 export const CAMP = [

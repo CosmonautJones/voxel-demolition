@@ -11,7 +11,7 @@ export const keys = {};
 export const mission = {
   on: false, begun: false, over: false, win: false, t: 0, targets: [],
   kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0,
-  c: null, hull: true, limit: 0, waves: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
+  c: null, hull: true, limit: 0, waves: false, zom: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
 };
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
 export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0 };
@@ -159,7 +159,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, tab: S.menuTab, glow: S.glowOn, tod: S.tod,
+      stars: S.stars, tab: S.menuTab, glow: S.glowOn, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

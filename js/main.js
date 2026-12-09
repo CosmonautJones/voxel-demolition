@@ -88,6 +88,9 @@ function reset() {
   placeSun(); sc.far = 120 * sk;
   if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
   if (R.env !== (SCENES[S.level].env || '')) setEnv(SCENES[S.level].env);
+  { const t = SCENES[S.level].tod;   // a site with an hour of its own takes it on arrival and gives yours back when you leave
+    if (t != null) { if (S.todWas == null) S.todWas = S.tod; if (S.todSite !== S.level) setTod(t); } else if (S.todWas != null) { setTod(S.todWas); S.todWas = null; }
+    S.todSite = S.level; }
   if (wide && !roads.material.map) paintRoads(LOT, LOTW, W.NX);
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
@@ -123,7 +126,7 @@ Object.assign(hooks, {
   hurt,
   blastHero,
   heroPos,
-  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares }),
+  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom }),
   bigFall,
   addTurret,
   addSoldier,
@@ -219,7 +222,7 @@ window.DEMO = {
   get mat() { return W.mat; },
   SCENES,
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen,
-  mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
+  mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcKill, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
   npc: getNpcArray,
   gibs: getGibs,
   setMission, setTod, CAMP,

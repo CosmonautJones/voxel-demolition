@@ -42,7 +42,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
-| B | Build mode (Last stand) |
+| B | Build mode (Last stand, Outbreak) |
 | X | Drop flares (strike mission) |
 | Shift (in the jet) | Barrel roll: missiles already in the air go for where you were |
 | H | Become the brute, or turn back |
@@ -138,7 +138,7 @@ available on campaign jobs.
 
 ![The matter lab](shots/lab.jpg)
 
-The **Matter lab** (last site in Free play) is a yard of things to try it on, and you arrive holding the hose. A silo
+The **Matter lab** (in Free play) is a yard of things to try it on, and you arrive holding the hose. A silo
 of sand and a tank of water stand on legs: knock a hole in one and it empties, the tank into a walled basin under
 it. A crucible of lava sits near a timber cabin and a stack of fuel, and a brick house with a timber roof stands
 across the yard.
@@ -160,6 +160,20 @@ The other way round: you hold a headquarters tower in a walled yard and the enem
 The enemy finds its way with a second path map, flooded from the ground round the tower instead of from you, so a wall that falls or a tank's breach changes their route within a second.
 
 Everything you fire takes soldiers and vehicles into account: the crosshair lands on them, rockets and bombs go off on them, and both beams cut down whoever stands in them. A blast flattens the men for about twice as far as it breaks concrete, and throws what is left of them the way it was going.
+
+## Outbreak (zombie waves)
+
+The last site in Free play. A farmhouse stands in a fenced yard out in the desert at dusk, with a timber barn, low walls, a few wrecks and two stacks of fuel. Eight waves of the dead come in along the edges of the map, twelve in the first and ninety-six in the last. There is nothing to defend but yourself.
+
+- **How they move:** each walks at you by the path map. Where there is no way through, or the way round is long, it comes straight on and claws at whatever is in front: planks go in a blow or two, concrete in a few seconds with several of them at it. They push each other apart, so a crowd spreads along a wall. From the third wave about one in eight runs.
+- **Wounds stay on the one that took them.** A shot in a leg takes the leg off and it drags itself after you at about two thirds of the pace, low enough that a shot at chest height passes over it. A shot in an arm takes the arm; with one arm it claws less hard, and with none it can only butt at a wall and bite. A shot through the body leaves a hole, chest or gut by where it landed, and the third one puts it down. The shotgun counts double.
+- **What finishes one:** the head, a blast close by or level with it, falling masonry, or about three seconds of fire. The edge of a blast takes one leg or both from those still standing and finishes those already on the ground. What falls keeps the wounds it had.
+- **Traps:** B (or the Build button) opens build mode, with the same cash rules as Last stand: 200 to start, 5 a kill and a bonus for each wave. The gun post, wall and mine are as before. A **fuel drum** (25) goes up when it is shot, or when something claws at it. A **fire pit** (45) is a tray of lava 2.6 m across: whatever walks through it burns, runs on alight for three seconds and drops, and it sets light to timber beside it. Both can also be built in Last stand.
+- **Losing:** each one within arm's reach takes 7 from your hull about once a second. The hull comes back when nothing has touched you for four seconds.
+
+The site sets the hour to dusk when you arrive and gives your own setting back when you leave; L still changes it.
+
+Checked by script only: wave sizes, prices and damage have not been tuned by play.
 
 ## The brute
 

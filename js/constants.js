@@ -54,7 +54,7 @@ export const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM'
 export const CD = [0, .4, 6, 8, 0, 25, 12, 0, .8, 0];
 export const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams', 'Shotgun', 'Matter hose'];
 export const WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams', 'shotgun', 'hose'];
-export const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire'];
+export const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire', 'Zombie waves'];
 
 export const HOLE_T = 5;
 export const HOLE_W = [0, .5, .8, 1, 1, 1, .55, 1, 1, 1, 1];
@@ -68,11 +68,14 @@ export const BRP = [0x3f6f9e, 0x23272e, 0x2c4d70, 0xf2c230, 0x5d8fbd, 0x4a4f57];
 export const SOLP = [0x66704f, 0x4d5a3c, 0xc99872, 0x1e2124, 0x2a2622, 0x3e4a30, 0x7d7250];
 
 export const WAVES = [[8, 0], [12, 0], [16, 1], [20, 1], [26, 1], [30, 2], [36, 2], [42, 2]];
+export const ZWAVES = [12, 18, 26, 36, 48, 62, 78, 96];   // the dead in each wave of an outbreak: as many waves as WAVES
 export const WSP = [[.5, .95], [.95, .5], [.5, .05], [.05, .5]];
 export const BUILDS = [
   { name: 'Gun post', cost: 120, icon: 'post', w: 1.4, h: 2.4 },
   { name: 'Wall', cost: 20, icon: 'wall', w: 3.8, h: 1.6 },
   { name: 'Mine', cost: 30, icon: 'mine', w: .5, h: .16 },
+  { name: 'Fuel drum', cost: 25, icon: 'drum', w: .6, h: 1 },
+  { name: 'Fire pit', cost: 45, icon: 'pit', w: 2.6, h: .22 },
 ];
 
 export const NPC = 160;

@@ -1,13 +1,13 @@
 // ───────────────────────── mission lifecycle, waves, tower defence, turrets, vehicles, soldiers, flow field
 import * as THREE from 'three';
 import {
-  VS, INV, CONC, RUB, STEEL, G, NX0, NZ0, WAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
+  VS, INV, CONC, RUB, STEEL, FUEL, LAVA, G, NX0, NZ0, WAVES, ZWAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
   clampv, wrapA,
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene } from './render.js';
 import { tone, boom } from './audio.js';
-import { W, idx, solidW, raycast } from './world.js';
+import { W, idx, solidW, raycast, damageSphere, matter } from './world.js';
 import { emit, puff, fx, fires, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP } from './buildings.js';
 import { explode, aimP, aim, shots, shoot } from './weapons.js';
@@ -53,7 +53,7 @@ let npcN = 0;
 export const getNpcN = () => npcN;
 export const getNpcArray = () => Array.from({ length: npcN }, (_, i) => ({
   x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i],
-  sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17],
+  sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17], hits: nP[i * NS + 11], lit: nP[i * NS + 12], w: nP[i * NS + 14],
 }));
 
 export const SQ = Array.from({ length: 16 }, () => ({ alert: 0, lx: 0, lz: 0, seen: 99, gren: 0, rout: 0, run: 0, n: 0, n0: 0, m: 0, ax: 0, az: 0, cx: 0, cz: 0 }));
@@ -130,7 +130,7 @@ function gib(x, y, z, yaw, dx, dz, pw, how, hx, hy, hz) {
   blood(x, y + .8, z, dx * 3, 2, dz * 3, 9);
 }
 
-export const getGibs = () => ({ bodies: bodies.length, whole: gB[0].count, holed: gB[1].count + gB[2].count, chest: gB[1].count, gut: gB[2].count, headless: gB[3].count, armless: gB[4].count + gB[5].count, legs: gP[0].count, arms: gP[1].count, heads: gP[2].count, loose: limbs.length });
+export const getGibs = () => ({ zdead: zdead.length, bodies: bodies.length, whole: gB[0].count, holed: gB[1].count + gB[2].count, chest: gB[1].count, gut: gB[2].count, headless: gB[3].count, armless: gB[4].count + gB[5].count, legs: gP[0].count, arms: gP[1].count, heads: gP[2].count, loose: limbs.length });
 
 function stepGibs(dt) {
   if (!bodies.length && !limbs.length) { for (const m of gB) m.count = 0; for (const m of gP) m.count = 0; return; }
@@ -158,6 +158,146 @@ function stepGibs(dt) {
   gB.forEach((m, k) => { m.count = nBody[k]; m.instanceMatrix.needsUpdate = true; }); gP.forEach((m, k) => { m.count = nPart[k]; m.instanceMatrix.needsUpdate = true; }); S.shadowDirty = true;
 }
 
+// ───────────────────────── the dead
+// On a site that asks for them the waves are the dead, not soldiers. They carry nothing and fear nothing: each walks at
+// you by the path map, and where the way round is long or shut it comes straight on and claws through what stands
+// between. A wound stays on the one that took it and seldom stops it: a leg gone and it drags itself, an arm gone and it
+// comes on with the other, a shot through the body leaves a hole and it takes three to put it down. The head finishes it
+// at once; so does a blast close by, and so does fire given a few seconds. They live in the soldiers' store (nP), so
+// every weapon, gun post and mine finds them, and use its spare slots: 11 body hits taken, 12 seconds left alight,
+// 13 pace (-1 clawing or biting), 14 wounds (1 and 2 the legs, 4 and 8 the arms, 16 chest, 32 gut), 17 how fast this one is.
+const ZP = [0x55667a, 0x3f4c5c, 0x8c9a72, 0x2a2622, 0x7a0d0d, 0x1c1714, 0x4a4338];   // shirt, its shadow, dead skin, hair, blood, dark, trousers
+const ZTR = [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7], [-2, 12, 0, 1, 2, 2, 2], [0, 9, -1, 2, 2, 1, 5]];
+const ZHOLE = [[[-2, 10, -1, 4, 4, 3, 5], [-1, 11, -2, 2, 2, 5, 0]], [[-2, 8, -1, 4, 3, 3, 5], [-1, 9, -2, 2, 1, 5, 0]]];   // through the chest, through the gut
+const ZHD = [[-2, 14, -1, 4, 4, 3, 3], [-2, 17, -1, 4, 1, 3, 4], [-2, 16, 1, 4, 1, 1, 4], [-2, 16, -1, 1, 1, 1, 6, 1], [-1, 14, -1, 2, 1, 1, 5]];
+const ZAR = s => [[s < 0 ? -3 : 2, 12, -5, 1, 2, 6, 1], [s < 0 ? -3 : 2, 12, -7, 1, 2, 2, 3]];   // an arm held out in front
+const zg = L => voxGeo(.1, ZP, L, 0, 0, .5);
+const ZTG = [zg(ZTR), zg([...ZTR, ...ZHOLE[0]]), zg([...ZTR, ...ZHOLE[1]]), zg([...ZTR, ...ZHOLE[1], ...ZHOLE[0]])];   // the body: whole, holed in the chest, in the gut, in both
+const ZLG = zg([[-1, -8, -1, 2, 8, 3, 7], [-1, -8, -2, 2, 2, 4, 6], [-1, -1, -1, 2, 1, 3, 2]]);
+const ZPART = [ZLG, voxGeo(.1, ZP, [[0, -4, 0, 1, 4, 2, 1], [0, -7, 0, 1, 3, 2, 3], [0, -1, 0, 1, 1, 2, 5]], .5, 0, 1),   // what flies off one of them: a leg, an arm,
+  voxGeo(.1, ZP, [...ZHD.map(b => [b[0], b[1] - 14, ...b.slice(2)]), [-1, -1, 0, 2, 1, 1, 5]], 0, 0, .5)];                 // a head
+const ZCAP = NPC + 40;
+const zMesh = (g, n = ZCAP) => {
+  const m = new THREE.InstancedMesh(g, VOXM, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m;
+};
+const ZALL = [...ZTG.map(g => zMesh(g)), zMesh(zg(ZHD)), zMesh(zg(ZAR(-1))), zMesh(zg(ZAR(1))), zMesh(ZLG, ZCAP * 2)];   // 0 to 3 the bodies, 4 heads, 5 and 6 arms, 7 legs
+const zN = new Int32Array(8), zdead = [], _zc = [1, 1, 1], _zq = new THREE.Quaternion(), _zq2 = new THREE.Quaternion(), XV = new THREE.Vector3(1, 0, 0), ZV = new THREE.Vector3(0, 0, 1);
+let zCell = new Int16Array(0), zGroan = 0;
+const gibSkin = z => GPART.forEach((g, k) => { gP[k].geometry = z ? ZPART[k] : g; });   // the parts that fly are a soldier's or one of theirs
+const zTint = f => { const v = .8 + .22 * Math.min(1.3, f); _zc[0] = v * .95; _zc[1] = v; _zc[2] = v * .92; };
+
+function zomBorn(i) { const o = i * NS; nP[o + 7] = .5; nP[o + 17] = mission.wave > 2 && Math.random() < .12 ? 1.9 : .75 + Math.random() * .45; }   // from the third wave a few of them run
+
+function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one at o and flies the way the blow was going
+  if (limbs.length >= 48) return; const yaw = nP[o + 3], c = Math.cos(yaw), sn = Math.sin(yaw);
+  limbs.push({ k, x: nP[o] + lx * c, y: nP[o + 1] + ly, z: nP[o + 2] - lx * sn, vx: dx * (2 + pw * 2) + Math.random() * 3 - 1.5, vy: 3.5 + pw * 1.5 + Math.random() * 2, vz: dz * (2 + pw * 2) + Math.random() * 3 - 1.5, yaw, ang: 0, sp: (Math.random() < .5 ? -1 : 1) * (6 + Math.random() * 8), gy: nP[o + 1], rest, t: GIB_T });
+}
+
+function zomDown(o, dx, dz, pw, head, burnt) {   // it is finished: what is left of it goes over where it stood, wounds and all
+  if (zdead.length >= 40) zdead.shift(); zTint(nP[o + 17]);
+  zdead.push({ x: nP[o], y: nP[o + 1], z: nP[o + 2], yaw: nP[o + 3], ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, c: burnt ? [.2, .18, .16] : [_zc[0], _zc[1], _zc[2]] });
+}
+
+// What a blow does to one of them. 1: it is wounded and comes on. 2: it is down and has left its body. 3: it is blown apart.
+function zomHit(i, ex, ez, pw, how, hx, hy, hz) {
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], c = Math.cos(yaw), sn = Math.sin(yaw), l = Math.hypot(ex, ez) + .01, dx = ex / l, dz = ez / l, bits = nP[o + 14], crawl = bits & 3;
+  if (how === 4) { zomDown(o, -sn, -c, 0, 1, true); return 2; }   // burnt through
+  if (how === 3) {
+    if (crawl && hy > 1.15) return 1;   // the shot went over it
+    const side = hx * c - hz * sn, s = side < 0 ? -1 : 1, top = crawl ? .68 : 1.42, arm = s < 0 ? 4 : 8;
+    if (hy >= top) { fling(2, o, 0, top, .2, dx, dz, pw); blood(x, y + top, z, dx * 3, 3, dz * 3, 9); zomDown(o, dx, dz, pw, 0); return 2; }
+    if (!crawl && hy < .8) { nP[o + 14] = bits | (s < 0 ? 1 : 2); nP[o + 4] = .6; fling(0, o, s * .1, .8, .12, dx, dz, pw); blood(x + s * .1 * c, y + .7, z - s * .1 * sn, dx * 3, 1.5, dz * 3, 8); return 1; }
+    if (Math.abs(side) > .19 && !(bits & arm)) { nP[o + 14] = bits | arm; nP[o + 4] = .25; fling(1, o, s * .25, crawl ? .6 : 1.3, .08, dx, dz, pw); blood(x + s * .25 * c, y + (crawl ? .6 : 1.3), z - s * .25 * sn, dx * 3, 2, dz * 3, 8); return 1; }
+    const gut = hy < (crawl ? .35 : 1.02); nP[o + 14] = bits | (gut ? 32 : 16); nP[o + 4] = .35; blood(x + dx * .25, y + (crawl ? .4 : gut ? .95 : 1.15), z + dz * .25, dx * 7, 1, dz * 7, 10);
+    if (!solidW(x + dx * .3, y + .5, z + dz * .3)) { nP[o] += dx * .3; nP[o + 2] += dz * .3; }   // it rocks back a step
+    if ((nP[o + 11] += pw > 1 ? 2 : 1) < 3) return 1;
+    zomDown(o, dx, dz, pw, 1); return 2;
+  }
+  if (!how) return 3;
+  if (crawl) { zomDown(o, dx, dz, pw, 1); return 2; }   // the edge of a blast finishes one already on the ground
+  const keep = how === 2 ? 0 : Math.random() < .5 ? 1 : 2; nP[o + 14] = bits | (3 & ~keep); nP[o + 4] = 1;   // and takes a leg, or both, from one still standing
+  for (let s = -1; s < 2; s += 2) if (!(keep & (s < 0 ? 1 : 2))) fling(0, o, s * .1, .8, .12, dx, dz, pw);
+  blood(x, y + .8, z, dx * 3, 2, dz * 3, 9); return 1;
+}
+
+function zomThink(i, q, dt, air) {   // one of them moves; false when the fire has finished it
+  const o = i * NS, FX = nav.FX, FZ = nav.FZ, bits = nP[o + 14], crawl = bits & 3, arms = (bits & 4 ? 0 : 1) + (bits & 8 ? 0 : 1), lo = crawl ? .25 : .5, hi = crawl ? .7 : 1.3;
+  let x = nP[o], y = nP[o + 1], z = nP[o + 2];
+  nP[o + 13] = 0;
+  if (nP[o + 12] > 0) {
+    if ((nP[o + 12] -= dt) <= 0) return false;
+    if (Math.random() < dt * 24) fx(x + (Math.random() - .5) * .4, y + .2 + Math.random() * (crawl ? .6 : 1.4), z + (Math.random() - .5) * .4, 0, 1.6, 0, .5, .45, 1, 1.4);
+  } else {
+    let lit = W.mat[idx(Math.floor(x * INV), Math.max(0, Math.floor((y - .05) * INV)), Math.floor(z * INV))] === LAVA;
+    for (let k = 0; k < fires.length && !lit; k++) { const f = fires[k], r = f[4] * .6 + .3; lit = (f[0] - x) ** 2 + (f[2] - z) ** 2 < r * r && Math.abs(f[1] - y - .8) < 2.2; }
+    if (lit) nP[o + 12] = 3.2;
+  }
+  const cc = clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1);
+  for (let k = 0; k < 5; k++) {   // they do not walk through each other: the last one seen in this square or the next pushes this one off
+    const j = zCell[cc + (k === 1 ? 1 : k === 2 ? -1 : k === 3 ? FX : k === 4 ? -FX : 0)]; if (!(j >= 0) || j === i || j >= npcN) continue;
+    const px = x - nP[j * NS], pz = z - nP[j * NS + 2], p2 = px * px + pz * pz; if (p2 >= .3 || p2 < 1e-4) continue;
+    const p = Math.sqrt(p2), m = (.55 - p) * .5 / p; if (!solidW(x + px * m, y + lo, z + pz * m)) { x += px * m; z += pz * m; }
+  }
+  zCell[cc] = i;
+  if (!air) { const ex = x - q.x, ez = z - q.z, e2 = ex * ex + ez * ez; if (e2 < .49 && e2 > 1e-4) { const e = .7 / Math.sqrt(e2); x = q.x + ex * e; z = q.z + ez * e; } }   // nor through you
+  nP[o] = x; nP[o + 2] = z; const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01;
+  if (nP[o + 4] > 0) return true;   // rocked by a hit
+  if (!air && d < (crawl ? 1 : 1.25) && Math.abs(pl.y - y) < 1.3) {   // close enough to tear at you
+    nP[o + 3] = Math.atan2(-dx, -dz); nP[o + 13] = -1;
+    if (nP[o + 7] <= 0) { nP[o + 7] = 1.1; hurt(arms ? 7 : 4, x, z); tone('sawtooth', 170, 70, .16, .07); }
+    return true;
+  }
+  const f = nav.fld[cc]; let tx = q.x, tz = q.z;
+  if (!air && f !== 65535 && f <= d * 1.6 + 6 && d > 1.6) { fieldStep(x, z, 0, q.x, q.z); tx = nav.fsx; tz = nav.fsz; }   // by the path map, unless there is no way or it is a long way round
+  const gx = tx - x, gz = tz - z, g = Math.hypot(gx, gz) + .01, ux = gx / g, uz = gz / g;
+  const v = (crawl ? (arms ? 1.1 : .55) : 1.7) * nP[o + 17] * (nP[o + 12] > 0 ? 1.4 : 1), sx = ux * v * dt, sz = uz * v * dt;
+  const free = (ax, az, up) => !solidW(ax, y + lo + up, az) && !solidW(ax, y + hi + up, az);
+  nP[o + 3] += wrapA(Math.atan2(-ux, -uz) - nP[o + 3]) * Math.min(1, 6 * dt); nP[o + 13] = v;
+  if (free(x + sx, z + sz, 0)) { x += sx; z += sz; }
+  else if (free(x + sx, z + sz, .4)) { x += sx; z += sz; y += .4; }
+  else if (Math.abs(ux) > .3 && free(x + sx, z, 0)) x += sx;   // it slides along what it cannot pass
+  else if (Math.abs(uz) > .3 && free(x, z + sz, 0)) z += sz;
+  else {   // shut in front: it claws at it
+    nP[o + 13] = -1;
+    if (nP[o + 7] <= 0) { nP[o + 7] = .5 + Math.random() * .4; damageSphere(x + ux * .25, y + (crawl ? .2 + Math.random() * .5 : .4 + Math.random() * 1.1), z + uz * .25, .36, 30 + 38 * arms, ux, 0, uz, .5, true); }
+  }
+  nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; return true;
+}
+
+function zParts(bits, head) { zPut((bits & 16 ? 1 : 0) | (bits & 32 ? 2 : 0), _gm); if (head) zPut(4, _gm); if (!(bits & 4)) zPut(5, _gm); if (!(bits & 8)) zPut(6, _gm); }
+function zPut(k, m) { const Mh = ZALL[k], n = zN[k]++, C = Mh.instanceColor.array; Mh.setMatrixAt(n, m); C[n * 3] = _zc[0]; C[n * 3 + 1] = _zc[1]; C[n * 3 + 2] = _zc[2]; }
+
+function zomDraw(dt) {   // the walking and the fallen, each drawn from the parts it still has
+  const now = performance.now() * .001; zN.fill(0);
+  for (let i = 0; i < npcN; i++) {
+    const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], bits = nP[o + 14], crawl = bits & 3, pace = nP[o + 13], mv = pace > 0 ? 1 : 0, busy = pace < 0 ? 1 : 0;
+    const ph = now * (crawl ? 5 : 3.2 + pace * 2) + i * 1.7, c = Math.cos(yaw), sn = Math.sin(yaw);
+    if (nP[o + 12] > 0) { const k = .7 + .5 * Math.random(); _zc[0] = 2.4 * k; _zc[1] = 1.1 * k; _zc[2] = .35 * k; } else zTint(nP[o + 17]);
+    _gy.setFromAxisAngle(UPV, yaw); _gs.setScalar(1);
+    _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, (crawl ? -.5 : -.16) - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
+    _gm.compose(_gp.set(x, y + (crawl ? .16 : .8 + Math.abs(Math.cos(ph)) * .03 * mv), z), _gq, _gs).multiply(_gl.makeTranslation(0, -.8, 0));
+    zParts(bits, 1);
+    for (let s = -1; s < 2; s += 2) if (!(bits & (s < 0 ? 1 : 2)))   // a leg it still has walks, or trails behind one that drags itself
+      zPut(7, _gl.compose(_gp.set(x + s * .1 * c, y + (crawl ? .14 : .8), z - s * .1 * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? -1.45 : s * Math.sin(ph) * .55 * mv)), _gs));
+  }
+  for (let i = zdead.length - 1; i >= 0; i--) {
+    const b = zdead[i]; if ((b.t -= dt) <= 0) { zdead.splice(i, 1); continue; }
+    const crawl = b.bits & 3, c = Math.cos(b.yaw), sn = Math.sin(b.yaw); _zc[0] = b.c[0]; _zc[1] = b.c[1]; _zc[2] = b.c[2];
+    if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);
+    _gy.setFromAxisAngle(UPV, b.yaw); _gs.setScalar(Math.min(1, b.t / .5));
+    if (crawl) _gm.compose(_gp.set(b.x, b.y + .16, b.z), _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, -.5 - .6 * b.ang)), _gs).multiply(_gl.makeTranslation(0, -.8, 0));   // one that dragged itself goes down on its face
+    else _gm.compose(_gp.set(b.x, b.y + .18 * Math.sin(b.ang), b.z), _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy), _gs);
+    zParts(b.bits, b.head);
+    for (let s = -1; s < 2; s += 2) if (!(b.bits & (s < 0 ? 1 : 2))) {
+      if (crawl) zPut(7, _gl.compose(_gp.set(b.x + s * .1 * c, b.y + .14, b.z - s * .1 * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, -1.45)), _gs));
+      else zPut(7, _gl.makeTranslation(s * .1, .8, 0).premultiply(_gm));
+    }
+  }
+  ZALL.forEach((m, k) => { m.count = zN[k]; m.visible = zN[k] > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
+  if (npcN || zdead.length) S.shadowDirty = true;
+}
+
 export function resetMissionEntities() {
   for (const t of turrets) scene.remove(t.g);
   for (const V of vehicles) scene.remove(V.g);
@@ -166,7 +306,7 @@ export function resetMissionEntities() {
   build.on = false; ghost.visible = false;
   turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
   npcN = npcM.count = npcL.count = npcR.count = 0;
-  bodies.length = limbs.length = 0; for (const m of gB) m.count = 0; for (const m of gP) m.count = 0;
+  bodies.length = limbs.length = zdead.length = 0; for (const m of gB) m.count = 0; for (const m of gP) m.count = 0; for (const m of ZALL) { m.count = 0; m.visible = false; }
   mission.on = false;
 }
 
@@ -183,9 +323,9 @@ export function heroPos(out) {
 
 // ───────────────────────── waves & tower defence
 export function waveStart() {
-  const M = mission, Wv = WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
+  const M = mission, Wv = M.zom ? [ZWAVES[M.wave++], 0] : WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
   for (let k = 0; k < sides; k++) { const s = SQ[((first + k) & 3) + 4 * (M.wave & 3)]; s.n0 = s.n; s.alert = s.rout = 0; s.seen = 99; }
-  for (let k = 0; k < Wv[0]; k++) { const side = (first + k % sides) & 3; M.q.push({ side, sq: side + 4 * (M.wave & 3), sap: k % 5 > 2 }); }
+  for (let k = 0; k < Wv[0]; k++) { const side = (first + k % sides) & 3; M.q.push({ side, sq: side + 4 * (M.wave & 3), sap: !M.zom && k % 5 > 2 }); }
   for (let k = 0; k < Wv[1]; k++) {
     const side = (first + k) & 3, sx = WSP[side][0] * nav.FX, sz = WSP[side][1] * nav.FZ, l = Math.hypot(M.hq.cx - sx, M.hq.cz - sz), off = ((k >> 2) + 1) * (k & 4 ? -4 : 4) * (k > 3 ? 1 : 0);
     addVehicle(true, [[sx, sz], [M.hq.cx - (M.hq.cx - sx) / l * 13 + (M.hq.cz - sz) / l * off, M.hq.cz - (M.hq.cz - sz) / l * 13 - (M.hq.cx - sx) / l * off]], 0, false, true);
@@ -198,10 +338,11 @@ export function stepWaves(dt) {
   if (M.rest > 0) { if ((M.rest -= dt) <= 0) waveStart(); return; }
   M.age += dt;
   if (M.q.length && (M.spT -= dt) <= 0) {
-    M.spT = .3; const e = M.q.pop(), x = clampv(WSP[e.side][0] * nav.FX + (Math.random() - .5) * 7, 1.5, nav.FX - 1.5), z = clampv(WSP[e.side][1] * nav.FZ + (Math.random() - .5) * 7, 1.5, nav.FZ - 1.5);
-    if (addSoldier(x, z, e.sq, e.sap ? 4 : (M.q.length & 3))) { SQ[e.sq].n0++; SQ[e.sq].n++; } else { M.q.push(e); M.spT = 2; }
+    const e = M.q.pop(), wide = M.zom ? 46 : 7, jx = e.side & 1 ? 7 : wide, jz = e.side & 1 ? wide : 7;   // the dead come in along the whole of a side, not from one point on it
+    M.spT = M.zom ? .2 : .3; const x = clampv(WSP[e.side][0] * nav.FX + (Math.random() - .5) * jx, 1.5, nav.FX - 1.5), z = clampv(WSP[e.side][1] * nav.FZ + (Math.random() - .5) * jz, 1.5, nav.FZ - 1.5);
+    if (addSoldier(x, z, e.sq, e.sap ? 4 : (M.q.length & 3))) { SQ[e.sq].n0++; SQ[e.sq].n++; if (M.zom) zomBorn(npcN - 1); } else { M.q.push(e); M.spT = 2; }
   }
-  if (!M.q.length && npcN && npcN < 6 && M.age > 30) for (let i = 0; i < npcN; i++) nP[i * NS + 16] = 4;
+  if (!M.zom && !M.q.length && npcN && npcN < 6 && M.age > 30) for (let i = 0; i < npcN; i++) nP[i * NS + 16] = 4;
   let foe = npcN + M.q.length; for (const V of vehicles) if (V.hp > 0) foe++;
   M.foe = foe;
   if (!foe) {
@@ -223,7 +364,7 @@ export function buildToggle() {
 }
 
 export function buildFits(item, vx, vz, ax) {
-  const hx = item === 0 ? 3 : item === 1 ? (ax ? 9 : 0) : 0, hz = item === 0 ? 3 : item === 1 ? (ax ? 0 : 9) : 0, top = item === 0 ? 10 : item === 1 ? 7 : 0;
+  const sq = item === 0 ? 3 : item === 3 ? 1 : item === 4 ? 6 : 0, hx = item === 1 ? (ax ? 9 : 0) : sq, hz = item === 1 ? (ax ? 0 : 9) : sq, top = [10, 7, 0, 4, 1][item];
   if (vx - hx < 3 || vz - hz < 3 || vx + hx > W.NX - 5 || vz + hz > W.NZ - 5) return false;
   for (let y = 0; y <= top; y++) for (let z = vz - hz; z <= vz + hz + (item === 1 && ax ? 1 : 0); z++) for (let x = vx - hx; x <= vx + hx + (item === 1 && !ax ? 1 : 0); x++) if (W.mat[idx(x, y, z)]) return false;
   return true;
@@ -238,7 +379,12 @@ export function buildDo(item, vx, vz, ax) {
     for (let y = 2; y <= 10; y++) for (let z = vz - 1; z <= vz + 1; z++) for (let x = vx - 1; x <= vx + 1; x++) put(x, y, z, STEEL);
     addTurret(1, vx, 10, vz, true);
   } else if (item === 1) { for (let y = 0; y < 8; y++) for (let k = -9; k <= 9; k++) for (let w = 0; w < 2; w++) put(ax ? vx + k : vx + w, y, ax ? vz + w : vz + k, CONC, .92); }
-  else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
+  else if (item === 3) {   // a drum of fuel: shoot it, or leave it for something to claw at
+    B.paint = [.62, .13, .1]; for (let y = 0; y < 5; y++) for (let z = vz - 1; z <= vz + 1; z++) for (let x = vx - 1; x <= vx + 1; x++) { const lid = y === 0 || y === 4; if (lid || Math.abs(x - vx) + Math.abs(z - vz) < 2) put(x, y, z, lid ? STEEL : FUEL); }
+  } else if (item === 4) {   // a tray of lava: whatever walks through it burns
+    B.paint = [.2, .2, .22]; for (let z = vz - 6; z <= vz + 6; z++) for (let x = vx - 6; x <= vx + 6; x++) if (Math.max(Math.abs(x - vx), Math.abs(z - vz)) === 6) put(x, 0, z, CONC);
+    matter.fill(2, vx - 5, vx + 5, 0, 0, vz - 5, vz + 5);
+  } else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
   const bpos = { x: (vx + .5) * VS, y: .4, z: (vz + .5) * VS };
   S.structDirty = true; nav.fhT = nav.fldT = 0; boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
 }
@@ -271,15 +417,15 @@ export function stepMines() {
 // ───────────────────────── mission lifecycle
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
-  M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
-  if (M.waves) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
+  M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
+  if (M.waves && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
   for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; nav.fldT = nav.callT = 0; nav.fldC = -1;
   hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = hero.debrisT = 0;
 }
 
 export function missionEnd(win, why) {
   const M = mission, C = M.c; if (M.over) return;
-  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
+  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
     S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
@@ -291,7 +437,7 @@ export function missionEnd(win, why) {
       } else resEl.textContent = `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`;
       hooks.drawMenu(); return;
     }
-    if (M.waves) { resEl.textContent = `${win ? 'All ' + WAVES.length + ' waves beaten' : 'Overrun on wave ' + M.wave + ' of ' + WAVES.length} in ${clock}. Soldiers ${M.kills}, tanks ${M.wrecks}. Score ${(M.score + (win ? 3000 : 0)).toLocaleString('en-US')}. Start tries again.`; return; }
+    if (M.waves) { resEl.textContent = `${win ? 'All ' + WAVES.length + ' waves beaten' : 'Overrun on wave ' + M.wave + ' of ' + WAVES.length} in ${clock}. ${M.zom ? 'Zombies ' + M.kills : 'Soldiers ' + M.kills + ', tanks ' + M.wrecks}. Score ${(M.score + (win ? 3000 : 0)).toLocaleString('en-US')}. Start tries again.`; return; }
     resEl.textContent = `${win ? 'Base destroyed' : 'Mission failed'} in ${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}. Soldiers ${M.kills} of ${M.men0}, guns ${M.guns} of ${M.guns0}, vehicles ${M.wrecks} of ${M.veh0}. Score ${(M.score + (win ? Math.max(0, 3000 - t * 10) : 0)).toLocaleString('en-US')}. Start flies it again.`;
   });
 }
@@ -304,7 +450,7 @@ export function hurt(d, sx, sz) {
     dirEl.style.transform = `rotate(${Math.atan2(cs * vx - sn * vz, -sn * vx - cs * vz)}rad)`; hero.dirT = 1;
   }
   if (hero.hp > 0) return;
-  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false); }
+  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false, mission.zom && !mission.c ? 'THEY GOT YOU' : undefined); }
 }
 
 export function blastHero(x, y, z, s) {
@@ -416,15 +562,16 @@ export function addSoldier(x, z, sq, role) {
   nS[npcN++] = 1; return true;
 }
 
-export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot at (hx, hy, hz) from his feet
-  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
-  if (how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
+export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot at (hx, hy, hz) from his feet, 4 burns
+  const zb = mission.zom ? zomHit(i, ex, ez, pw, how, hx, hy, hz) : 0; if (zb === 1) return;   // one of the dead: wounded, and still coming
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = (zb ? ZTG[0] : SOLG).userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
+  if (zb === 2) { /* it has left its own body */ } else if (!zb && how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
   else {
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   }
   if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
-  mission.kills++; if (mission.on) scored('Soldier', 10); if (mission.waves) mission.cash += 5;
+  mission.kills++; if (mission.on) scored(mission.zom ? 'Zombie' : 'Soldier', 10); if (mission.waves) mission.cash += 5;
 }
 
 export function npcBlast(x, y, z, Rr) {
@@ -464,10 +611,10 @@ export function stepMission(dt) {
     const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true;
     if (S.mode === 'foot') { if (st === 'jet') boardJet(); else if (st === 'brute') bruteToggle(); }
     if (C && C.titan) titanSpawn();
-    hooks.say(C ? C.name.toUpperCase() : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
+    hooks.say(C ? C.name.toUpperCase() : M.zom ? (touchUI ? 'THEY ARE COMING. TAP BUILD FOR TRAPS' : 'THEY ARE COMING. B FOR TRAPS') : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
   }
   const live = M.begun && !M.over && act, q = heroPos(hq), air = S.mode === 'jet';
-  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if ((nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
+  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if (M.hq && (nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
   if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
   if (live && !air && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);
   const low = live && hero.hp < 30;
@@ -555,11 +702,13 @@ export function stepMission(dt) {
       if (d < 60) { const t = raycast(nP[o], nP[o + 1] + 1.5, nP[o + 2], dx / d, dy / d, dz / d, d, 700); if (t < 0 || t > d - 1.5) nP[o + 15] = 0; }
     }
   }
+  if (M.zom) { if (zCell.length !== FX * FZ) zCell = new Int16Array(FX * FZ); zCell.fill(-1); }
   for (let i = npcN - 1; i >= 0; i--) {
     const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0, kn = 0;
     if (live) {
       const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01, s = SQ[nP[o + 10]], see = !air && nP[o + 15] < .6; let pat = false;
       nP[o + 4] -= dt; nP[o + 7] -= dt; nP[o + 15] += dt; s.m++; s.ax += x; s.az += z;
+      if (M.zom) { if (!zomThink(i, q, dt, air)) { npcKill(i, 0, 0, 0, 4); continue; } x = nP[o]; y = nP[o + 1]; z = nP[o + 2]; yaw = nP[o + 3]; } else {
       if (see && s.rout <= 0) {
         if (!s.alert) { s.alert = 1; tone('square', 760, 980, .07, .03); }
         s.seen = 0; for (const t of SQ) if (t.alert) { t.lx = q.x; t.lz = q.z; t.seen = Math.min(t.seen, 4.5); }
@@ -624,6 +773,7 @@ export function stepMission(dt) {
         if (nP[o + 4] <= 0) { nP[o + 4] = 3 + Math.random() * 5; nP[o + 5] = nP[o + 8] + (Math.random() - .5) * 12; nP[o + 6] = nP[o + 9] + (Math.random() - .5) * 12; }
         sp = 1.5;
       }
+      }
       if (sp) {
         const gx = nP[o + 5] - x, gz = nP[o + 6] - z, g = Math.hypot(gx, gz);
         if (g < .4) sp = 0;
@@ -637,6 +787,7 @@ export function stepMission(dt) {
       if (y > 0 && !solidW(x, y - .05, z)) y = Math.max(0, y - 7 * dt); else if (solidW(x, y + .1, z)) y += .2;
       nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
     }
+    if (M.zom) continue;   // the dead are drawn below, from their parts
     const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0);
     A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
     A[a + 12] = x; A[a + 13] = by; A[a + 14] = z; A[a + 15] = 1;
@@ -647,12 +798,16 @@ export function stepMission(dt) {
       LM[a + 12] = x + s * .1 * c; LM[a + 13] = by + .8; LM[a + 14] = z - s * .1 * sn; LM[a + 15] = 1;
     }
   }
-  npcM.count = npcL.count = npcR.count = npcN; npcM.instanceMatrix.needsUpdate = npcL.instanceMatrix.needsUpdate = npcR.instanceMatrix.needsUpdate = true; for (const m of NPCM) m.instanceColor.needsUpdate = true; S.shadowDirty = true;
+  npcM.count = npcL.count = npcR.count = M.zom ? 0 : npcN; npcM.instanceMatrix.needsUpdate = npcL.instanceMatrix.needsUpdate = npcR.instanceMatrix.needsUpdate = true; for (const m of NPCM) m.instanceColor.needsUpdate = true; S.shadowDirty = true;
   let hot = null; for (const s of SQ) { s.n = s.m; if (s.m) { s.cx = s.ax / s.m; s.cz = s.az / s.m; } if (s.alert && s.seen < 2) hot = s; }
   if (!hot || air || !live) nav.callT = 0;
   else if ((nav.callT += dt) > 6) {
     nav.callT = 0; let bs = null, bd = 1e9, out = 0; for (const s of SQ) out += s.alert; if (out < 4) for (const s of SQ) if (!s.alert && s.n && s.rout <= 0) { const d = Math.hypot(s.cx - hot.lx, s.cz - hot.lz); if (d < bd) { bd = d; bs = s; } }
     if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; tone('square', 620, 480, .12, .03); }
+  }
+  if (M.zom) {
+    zomDraw(dt);
+    if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .3 + Math.random() * 3 / Math.sqrt(npcN); const o = ((Math.random() * npcN) | 0) * NS; tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }, .05); }
   }
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }

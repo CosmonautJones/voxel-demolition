@@ -277,9 +277,9 @@ export function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays th
 
 const matCnt = new Int32Array(8), hitCnt = new Int32Array(8);
 
-export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kernel radial damage with per-voxel noise
+export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { // smooth-kernel radial damage with per-voxel noise
   const combat = hooks.getCombat();
-  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(px, py, pz, R * .75 + .3);
+  if (!quiet && (combat.npcN || combat.vehicles.length)) hooks.npcBlast(px, py, pz, R * .75 + .3);   // quiet: the blocks alone, for hands that claw at a wall
   const NX = W.NX, NZ = W.NZ, mat = W.mat, hp = W.hp;
   const R2 = R * R, seed = ++S.hitSeed;
   const x0 = Math.max(1, Math.floor((px - R) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R) * INV));

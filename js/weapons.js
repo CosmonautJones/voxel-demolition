@@ -210,12 +210,12 @@ export const aimP = new THREE.Vector3(), aimD = new THREE.Vector3();
 let foeI = -1;
 
 export function foeRayT(ox, oy, oz, dx, dy, dz, maxT) {
-  const { npcN, nP, vehicles } = hooks.getCombat();
+  const { npcN, nP, vehicles, low } = hooks.getCombat();
   let t = maxT, hit = false; foeI = -1; const h2 = dx * dx + dz * dz;
   if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
     const q = i * NS, u = ((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2; if (u < 0 || u > t) continue;
     const ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
-    if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; foeI = i; hit = true; }
+    if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (low && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; foeI = i; hit = true; }
   }
   for (const V of vehicles) if (V.hp > 0) {
     const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = cx * dx + cy * dy + cz * dz, d2 = cx * cx + cy * cy + cz * cz - u * u;
@@ -225,11 +225,11 @@ export function foeRayT(ox, oy, oz, dx, dy, dz, maxT) {
 }
 
 export function foeLine(ox, oy, oz, dx, dy, dz, far, r) {
-  const { npcN, nP, vehicles } = hooks.getCombat();
+  const { npcN, nP, vehicles, low } = hooks.getCombat();
   const h2 = dx * dx + dz * dz, r2 = r * r;
   if (h2 > 1e-4) for (let i = npcN - 1; i >= 0; i--) {
     const q = i * NS, u = clampv(((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2, 0, far), ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
-    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7, 3, ex, ey, ez);
+    if (ex * ex + ez * ez < r2 && ey > -r && ey < (low && nP[q + 14] & 3 ? 1.05 : 1.8) + r) hooks.npcKill(i, dx, dz, .7, 3, ex, ey, ez);
   }
   for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) {
     const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = clampv(cx * dx + cy * dy + cz * dz, 0, far);
@@ -338,7 +338,7 @@ export function shotgun() {
     if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
       const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
       const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
-      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
+      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (mission.zom && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
     }
     if (who >= 0) { const h = hits.get(who) || [0, 0, 0, 0, 0]; h[0] += t < 20 ? 2 : 1; h[1]++; h[2] += hx; h[3] += hy; h[4] += hz; hits.set(who, h); }   // weight, pellets, and where they landed on him
     else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
