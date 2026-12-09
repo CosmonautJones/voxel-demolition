@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Voxel Front · Battle simulator</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* A war-game table at golden hour: dark glass panels with soft edges, chalk type, each side's colour marking what is theirs. */
+  :root{--ink:17,21,27;--chalk:#f4f1e8;--mute:#aab3bd;--blue:#5b9cff;--red:#ff6a4a;--gold:#ffc04a;--side:var(--blue);--glass:rgba(var(--ink),.62);--line:rgba(244,241,232,.14);--r:14px}
+  body.red{--side:var(--red)}
+  html,body{margin:0;height:100%;overflow:hidden;background:#7d9a63;color:var(--chalk);font:500 15px/1.25 "Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;letter-spacing:.02em;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none}
+  canvas{display:block;touch-action:none}
+  [hidden]{display:none !important}
+  button{font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+  kbd{font:inherit;font-size:.82em;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:rgba(var(--ink),.5);color:var(--mute)}
+  .panel{position:fixed;background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+  h2{margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+  .seg{display:flex;gap:4px;padding:3px;border-radius:10px;background:rgba(0,0,0,.22)}
+  .seg button{flex:1;height:30px;border-radius:8px;color:var(--mute);font-weight:600;transition:background .15s,color .15s}
+  .seg button:hover{color:var(--chalk)} .seg button.on{background:rgba(244,241,232,.14);color:var(--chalk)}
+
+  /* brand */
+  #brand{position:fixed;left:max(18px,env(safe-area-inset-left));top:14px;pointer-events:none;text-shadow:0 2px 14px rgba(0,0,0,.35)}
+  #brand b{display:block;font-size:30px;font-weight:800;letter-spacing:.06em;line-height:1}
+  #brand span{font-size:13px;letter-spacing:.3em;text-transform:uppercase;color:rgba(244,241,232,.8)}
+
+  /* the army panel */
+  #army{left:max(14px,env(safe-area-inset-left));top:74px;width:300px;max-height:calc(100% - 180px);overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin}
+  #sides{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .side{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 6px;padding:9px 10px;border-radius:11px;background:rgba(0,0,0,.2);border:1px solid transparent;text-align:left;transition:border-color .15s,background .15s}
+  .side b{font-size:18px;font-weight:700} .side span{font-size:12.5px;color:var(--mute);text-align:right}
+  .side i{grid-column:1/-1;height:4px;border-radius:2px;background:rgba(244,241,232,.12);overflow:hidden} .side i s{display:block;height:100%;transition:width .25s}
+  .side em{grid-column:1/-1;font-style:normal;font-size:12.5px;color:var(--mute)}
+  .side.blue b{color:var(--blue)} .side.blue i s{background:var(--blue)} .side.red b{color:var(--red)} .side.red i s{background:var(--red)}
+  .side.on{background:rgba(244,241,232,.08)} .side.blue.on{border-color:var(--blue)} .side.red.on{border-color:var(--red)}
+  #cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .card{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px 6px 8px;border-radius:12px;background:rgba(0,0,0,.2);border:1px solid transparent;text-align:left;transition:transform .12s,border-color .15s,background .15s}
+  .card:hover{transform:translateY(-1px);background:rgba(244,241,232,.06)}
+  .card.on{border-color:var(--side);background:rgba(244,241,232,.08);box-shadow:0 0 0 3px color-mix(in srgb,var(--side) 25%,transparent)}
+  .card img{width:100%;aspect-ratio:1;border-radius:8px;display:block;background:#1d242c}
+  .card .nm{font-size:16px;font-weight:700;margin-top:4px} .card .ct{position:absolute;top:10px;right:10px;padding:1px 7px;border-radius:9px;background:rgba(var(--ink),.8);color:var(--gold);font-weight:700;font-size:14px}
+  .card .bl{font-size:12.5px;line-height:1.15;color:var(--mute)} .card kbd{position:absolute;top:10px;left:10px}
+  .card.poor{opacity:.45}
+  .row{display:flex;gap:8px} .row button.act{flex:1;height:34px;border-radius:9px;background:rgba(244,241,232,.1);font-weight:600} .row button.act:hover{background:rgba(244,241,232,.18)}
+  #army .tip{font-size:13px;color:var(--mute);line-height:1.35}
+
+  /* fight */
+  #go{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+  #fight{height:56px;padding:0 54px;border-radius:28px;background:linear-gradient(180deg,#ffd36b,#f2a91c);color:#2a1d05;font-size:26px;font-weight:800;letter-spacing:.14em;box-shadow:0 8px 30px rgba(242,169,28,.45),inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .12s,filter .15s}
+  #fight:hover{transform:translateY(-2px);filter:brightness(1.06)} #fight:disabled{filter:grayscale(1) brightness(.75);box-shadow:none;cursor:default;transform:none}
+  #fightHint{font-size:14px;color:var(--chalk);text-shadow:0 1px 8px rgba(0,0,0,.5)}
+
+  /* battle bar */
+  #bar{top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 14px}
+  #bar .n{min-width:34px;font-size:22px;font-weight:700;text-align:center} #n0{color:var(--blue)} #n1{color:var(--red)}
+  #sbar{position:relative;display:flex;width:min(34vw,360px);height:10px;border-radius:5px;overflow:hidden;background:rgba(0,0,0,.3)}
+  #sb0{background:linear-gradient(90deg,#3a76d8,var(--blue));transition:width .5s} #sb1{background:linear-gradient(90deg,var(--red),#d8452a);transition:width .5s;margin-left:auto}
+  #clock{font-size:18px;font-weight:600;color:var(--mute);min-width:44px;text-align:center}
+  #speed{display:flex;gap:3px;padding:3px;border-radius:9px;background:rgba(0,0,0,.25)} #speed button{min-width:34px;height:26px;border-radius:7px;color:var(--mute);font-weight:600} #speed button.on{background:rgba(244,241,232,.15);color:var(--chalk)}
+  #feed{position:fixed;right:max(16px,env(safe-area-inset-right));top:74px;display:flex;flex-direction:column;gap:5px;align-items:flex-end;pointer-events:none}
+  #feed div{padding:4px 11px;border-radius:11px;background:var(--glass);border-left:3px solid;font-size:14.5px;animation:in .3s ease-out} #feed .blue{border-color:var(--blue)} #feed .red{border-color:var(--red)}
+  @keyframes in{from{opacity:0;transform:translateX(12px)}}
+
+  /* view controls */
+  #view{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;padding:8px 12px}
+  #view label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+  #view input{width:110px;accent-color:var(--gold)}
+  #view button{height:28px;padding:0 10px;border-radius:8px;background:rgba(244,241,232,.08);font-weight:600;font-size:14px} #view button.on{background:var(--gold);color:#2a1d05}
+  #keys{right:max(14px,env(safe-area-inset-right));bottom:64px;padding:12px 14px;font-size:14px;line-height:1.6;color:var(--mute)} #keys b{color:var(--chalk);font-weight:600}
+
+  /* message and stats */
+  #msg{position:fixed;left:50%;top:22%;transform:translateX(-50%);padding:8px 18px;border-radius:20px;background:var(--glass);font-size:19px;font-weight:600;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+  #stats{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);font-size:12px;color:rgba(244,241,232,.8);text-shadow:0 1px 3px #000;pointer-events:none}
+
+  /* result */
+  #end{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(10,12,16,.15),rgba(10,12,16,.55));animation:fade .6s}
+  @keyframes fade{from{opacity:0}}
+  #endc{position:relative;width:min(420px,88vw);padding:26px 28px;text-align:center}
+  #endT{margin:0 0 4px;font-size:40px;font-weight:800;letter-spacing:.03em;line-height:1.05} #endT.blue{color:var(--blue)} #endT.red{color:var(--red)}
+  #endc p{margin:0 0 16px;color:var(--mute);letter-spacing:.2em;font-size:12px;text-transform:uppercase}
+  #endS{display:grid;gap:6px;margin-bottom:20px} #endS div{display:flex;justify-content:space-between;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.2);font-size:16px} #endS span{color:var(--mute)} #endS small{color:var(--mute);font-size:.8em}
+  #endc .row button{flex:1;height:42px;border-radius:11px;font-size:18px;font-weight:700}
+  #again{background:linear-gradient(180deg,#ffd36b,#f2a91c);color:#2a1d05} #edit{background:rgba(244,241,232,.12)}
+
+  /* boot */
+  #boot{position:fixed;inset:0;display:grid;place-items:center;background:#25303a;transition:opacity .9s;z-index:9}
+  #boot.gone{opacity:0;pointer-events:none}
+  #boot div{text-align:center} #boot b{display:block;font-size:44px;font-weight:800;letter-spacing:.08em} #boot span{color:var(--mute);letter-spacing:.3em;text-transform:uppercase;font-size:13px}
+
+  /* phases */
+  body:not([data-phase=setup]) #army, body:not([data-phase=setup]) #go{display:none}
+  body[data-phase=setup] #bar, body[data-phase=setup] #feed{display:none}
+  @media (max-width:760px){
+    #army{top:auto;bottom:96px;left:8px;right:8px;width:auto;max-height:42vh;padding:10px;gap:10px}
+    #cards{grid-template-columns:repeat(4,1fr)} .card .bl,.card kbd{display:none} .card .nm{font-size:13px}
+    #brand b{font-size:22px} #view{display:none} #bar{gap:8px;padding:6px 10px} #sbar{width:28vw}
+    #fight{height:48px;padding:0 40px;font-size:22px}
+  }
+</style>
+</head>
+<body data-phase="setup">
+<div id="brand"><b>VOXEL FRONT</b><span>Battle simulator</span></div>
+
+<aside id="army" class="panel">
+  <div><h2>Battlefield</h2><div id="maps" class="seg"></div></div>
+  <div><h2>Armies <kbd>Tab</kbd></h2><div id="sides"></div></div>
+  <div><h2>Deploy</h2><div id="cards"></div></div>
+  <div><h2>Budget per side</h2><div id="budgets" class="seg"></div></div>
+  <div class="row"><button id="auto" class="act">Auto-fill side</button><button id="clear" class="act">Clear side</button></div>
+  <div class="tip">Click inside your side's zone to set down a squad. Right-click a squad to take it back. Right-drag turns the view, the wheel zooms, WASD pans.</div>
+</aside>
+
+<div id="go"><button id="fight">FIGHT</button><div id="fightHint"></div></div>
+
+<div id="bar" class="panel">
+  <span class="n" id="n0">0</span><div id="sbar"><i id="sb0"></i><i id="sb1"></i></div><span class="n" id="n1">0</span>
+  <span id="clock">0:00</span>
+  <div id="speed"><button data-s="0">❚❚</button><button data-s=".5">½×</button><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="4">4×</button></div>
+</div>
+<div id="feed"></div>
+
+<div id="view" class="panel">
+  <label>Miniature <input id="tilt" type="range" min="0" max="1.5" step=".05" value=".75"></label>
+  <button id="tod" title="Time of day (L)">Light</button>
+  <button id="dir" title="Director camera follows the fighting (C)">Director</button>
+  <button id="help">Keys</button>
+</div>
+<div id="keys" class="panel" hidden>
+  <b>WASD</b> pan · <b>Q E</b> turn · <b>R F</b> tilt · <b>wheel</b> zoom<br>
+  <b>Right-drag</b> turn and tilt · <b>Shift-drag</b> pan<br>
+  <b>1–4</b> pick a unit · <b>Tab</b> switch side · <b>Space</b> fight / pause<br>
+  In battle <b>1–4</b> speed ½× to 4× · <b>C</b> director · <b>L</b> light · <b>T</b> tilt-shift · <b>`</b> stats
+</div>
+
+<div id="msg"></div>
+<div id="stats" hidden></div>
+
+<div id="end" hidden><div id="endc" class="panel" style="position:relative">
+  <h1 id="endT"></h1><p>Battle report</p><div id="endS"></div>
+  <div class="row"><button id="again">Rematch</button><button id="edit">Edit armies</button></div>
+</div></div>
+
+<div id="boot"><div><b>VOXEL FRONT</b><span>Setting out the table</span></div></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/audio.js":"./js/audio.js?v=10","./js/buildings.js":"./js/buildings.js?v=10","./js/constants.js":"./js/constants.js?v=10","./js/fx.js":"./js/fx.js?v=10","./js/matter.js":"./js/matter.js?v=10","./js/physics.js":"./js/physics.js?v=10","./js/render.js":"./js/render.js?v=10","./js/state.js":"./js/state.js?v=10","./js/world.js":"./js/world.js?v=10","./js/rts/config.js":"./js/rts/config.js?v=1","./js/rts/models.js":"./js/rts/models.js?v=1","./js/rts/nav.js":"./js/rts/nav.js?v=1","./js/rts/map.js":"./js/rts/map.js?v=1","./js/rts/post.js":"./js/rts/post.js?v=1","./js/rts/camera.js":"./js/rts/camera.js?v=1","./js/rts/units.js":"./js/rts/units.js?v=1","./js/rts/ui.js":"./js/rts/ui.js?v=1"}}</script>
+<!-- Every module address carries a version tag. The engine's tags match index.html; the battle simulator's (js/rts/) move together when any of its files change. -->
+<script type="module" src="./js/rts/main.js?v=1"></script>
+</body>
+</html>

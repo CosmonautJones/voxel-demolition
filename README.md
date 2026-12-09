@@ -26,6 +26,41 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 |---|---|
 | ![The brute](shots/brute.jpg) | ![The jet](shots/jet-model.jpg) |
 
+## Voxel Front: a tilt-shift battle simulator
+
+**Play it:** open `rts.html` next to `index.html` (on the published site, https://cosmonautjones.github.io/voxel-demolition/rts.html once this is merged).
+
+![Voxel Front on the Farmland map](shots/voxel-front.jpg)
+
+A second game on the same engine: a miniature war on a table top, seen through a tilt-shift lens. Two armies, blue
+in the west and red in the east, are set out in their deployment zones; press Fight and they find their way to
+each other through a destructible village, old town or farmland. Shells open walls, tanks ram through hedges and
+houses, and a building that loses enough of itself comes down under the same structural solver as the sandbox. This
+first version is the battle simulator. Orders, economy and base building come later.
+
+| Input | Action |
+| --- | --- |
+| Click / right click | Place the selected squad in your zone / remove one |
+| 1–4 | Riflemen, rocket team, tank, howitzer (during the battle: speed ½×, 1×, 2×, 4×) |
+| Tab | Switch sides |
+| Space | Fight; during the battle, pause |
+| Mouse wheel, right drag, shift or middle drag | Zoom, turn, pan (WASD pans, Q/E turn, R/F tilt) |
+| C | Director camera, which follows the fighting |
+| T, L | Tilt-shift on or off; time of day |
+
+- **Units:** riflemen (six to a squad) fire only on what they can see. A rocket team fires into the wall an enemy
+  was just seen behind and is the answer to tanks. Tanks fire on armour and walls, rake infantry with the coax gun and
+  run them over. The howitzer stays behind its own troops and lobs shells at anything its side has spotted.
+- **Budget:** each side gets 2,000, 4,000, 8,000 or unlimited points, and Auto-fill spends them on a mixed army.
+- **The end:** a side wins when the other has no one left. Five minutes in, the stronger side wins, or it is a
+  stalemate.
+- **How it is drawn:** the board is 96 m across, a 480² voxel grid. The tilt-shift is a two-pass blur whose radius grows
+  with distance from a focus band; the further out the camera, the stronger the blur and the narrower the band, so
+  the wide view reads as the smallest model. Bloom and a colour grade go on top. Units route on a
+  1 m flow field that is rebuilt as walls fall.
+
+The code is in `js/rts/` and uses the engine's world, solver, physics, effects and audio modules unchanged.
+
 ## Controls
 
 | Input | Action |
