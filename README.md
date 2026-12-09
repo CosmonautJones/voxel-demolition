@@ -41,6 +41,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
+| B | Build mode (Last stand) |
 | X | Drop flares (strike mission) |
 | Shift (in the jet) | Barrel roll: missiles already in the air go for where you were |
 | H | Become the brute, or turn back |
@@ -124,8 +125,9 @@ The other way round: you hold a headquarters tower in a walled yard and the enem
 - **Sappers** wear sand colour. They run to the tower's wall, kneel for two seconds, leave a blinking charge that goes off three seconds later, get clear and come back for another. Two soldiers in five are sappers.
 - **Tanks** arrive from the third wave. They do not use the gates: they drive through your walls, which opens new ways in for everyone behind them, park 13 m out and shell the upper floors. Close to one, every third shell is for you.
 - **Your side:** two gun posts in the yard fire at the nearest soldier they can see inside 20 m. They die with the steel post they stand on. Low walls give you cover, and charges laid in a gateway can be blown under a wave as it comes through.
+- **Building:** B (or the Build button) opens build mode. You start with 200 in cash and earn 5 a soldier, 40 a tank and a bonus for each wave cleared. A gun post costs 120, a 3 m wall 20 and a mine 30. A ghost shows where the piece would go, green if it can; fire places it, and secondary fire or B leaves. Everything built is ordinary blocks: the enemy has to walk round a wall, a tank drives through it, and if you leave no way in at all a sapper sets his charge against whatever stops him. A mine goes off when a soldier comes within two metres. Tanks spare every fourth shell for one of your gun posts.
 - **Losing:** the tower is a real structure, so it does not wear down evenly. Holes high up cost little; lose its footing and it comes down in one go. The job fails when 40% of it is gone, or when you are.
-- **Between waves** there are nine seconds and half your hull back. A wave that is not finished after 80 seconds is joined by the next, and the last few soldiers of a wave stop skirmishing and rush the wall with charges.
+- **Between waves** there are fourteen seconds (twenty before the first) and half your hull back. A wave that is not finished after 80 seconds is joined by the next, and the last few soldiers of a wave stop skirmishing and rush the wall with charges.
 
 The enemy finds its way with a second path map, flooded from the ground round the tower instead of from you, so a wall that falls or a tank's breach changes their route within a second.
 
@@ -168,7 +170,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 
 The stronghold has not been run in a visible window yet. Drawing one frame of it with its shadow pass took 5.9 ms in a background pane on the same machine, against 8.3 ms for Metropolis, and its 140 soldiers cost about half a millisecond a frame.
 
-Last stand has been balanced by script only: a scripted defender that kills four soldiers every five seconds and hits a tank every two wins all eight waves in about four and a half minutes with a fifth of the tower gone, one less than half as quick is overrun in the seventh wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
+Last stand was balanced by script before building was added, and not since: a scripted defender that kills four soldiers every five seconds and hits a tank every two wins all eight waves in about four and a half minutes with a fifth of the tower gone, one less than half as quick is overrun in the seventh wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
 
 ## Known limits
 
