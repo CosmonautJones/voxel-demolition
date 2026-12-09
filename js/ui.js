@@ -82,11 +82,23 @@ document.addEventListener('mousedown', e => {
   if (!active() || e.target !== cv) return;
   if (S.replay) { toggleReplay(); return; }
   if (S.cine) { endCine(); return; }
+  if (e.button === 1) {   // a click of the wheel steps the hammer's power: half, one, two, four times
+    e.preventDefault();
+    if (S.mode === 'foot' && !S.weapon && !build.on) { S.power = S.power >= 4 ? .5 : S.power * 2; tone('square', 500 + S.power * 120, 420, .05, .03); drawBar(); }
+    return;
+  }
   press(e.button);
 });
 document.addEventListener('mouseup', () => { S.firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('wheel', e => { S.power = Math.max(.5, Math.min(4, S.power * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: true });
+let wheelT = 0;
+document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)
+  if (!active() || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
+  const now = performance.now(); if (now - wheelT < 70) return; wheelT = now;   // one step a notch, however fast the wheel spins
+  const dir = e.deltaY > 0 ? 1 : -1, job = mission.on && mission.c;
+  if (build.on) { command('Digit' + ((build.item + dir + BUILDS.length) % BUILDS.length + 1)); return; }
+  for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command('Digit' + (d + 1) % 10); return; } }
+}, { passive: true });
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
   if (!isPaused()) keys[e.code] = true;
