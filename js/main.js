@@ -3,12 +3,12 @@ import {
   VS, OX, OZ, NY, STEP, AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA, BRICKS, LOT, LOTW, TOD, BUILDS, WAVES, T_NAME, clampv,
 } from './constants.js';
 import {
-  S, touchUI, settings, pl, mission, hero, build, cool, fuelQ, hole,
+  S, touchUI, settings, pl, mission, hero, build, cool, fuelQ, lamps, hole,
   timers, runTimers, save, hooks,
 } from './state.js';
 import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
-  placeSun, setTod, setEnv, initPost, stressU, R,
+  placeSun, setTod, setEnv, initPost, stressU, nightU, R,
 } from './render.js';
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo } from './audio.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from './world.js';
 import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
-  fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount,
+  fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
@@ -95,10 +95,10 @@ function reset() {
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
-  fuelQ.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
+  fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
   const C = S.camp >= 0 ? CAMP[S.camp] : null;
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
-  bakeAO();
+  bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
   for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
   solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
@@ -174,7 +174,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
       playGroan(S.peakLoad, { x: S.groanX, y: S.groanY, z: S.groanZ });
     }
   } else if (S.groanT > 0) S.groanT -= dt;
-  stepDust(dt); stepFx(dt); stepFires(dt); stepTracers(dt);
+  stepDust(dt); stepFx(dt); stepFires(dt); stepTracers(dt); stepAir(dt, nightU.value);
   if (S.msgT > 0 && (S.msgT -= rdt) <= 0) msgEl.style.opacity = 0;
   uploadLayers();
 }
@@ -210,7 +210,7 @@ syncSettingsUI();
 addEventListener('resize', resize);
 resize();
 if (S.glowOn) initPost();
-setTod(S.tod);
+setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else setLevel(0);
 requestAnimationFrame(frame);
 

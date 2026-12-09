@@ -49,6 +49,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 | Z | Get into a tank, or out of it |
 | C | Cinematic camera on or off |
 | L | Time of day: afternoon, dusk, night |
+| N | Torch (comes on by itself when you pick night) |
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
@@ -164,7 +165,7 @@ Everything you fire takes soldiers and vehicles into account: the crosshair land
 
 ## Outbreak (zombie waves)
 
-The last site in Free play. A farmhouse stands in a fenced yard out in the desert at dusk, with a timber barn, low walls, a few wrecks and two stacks of fuel. Eight waves of the dead come in along the edges of the map, twelve in the first and ninety-six in the last. There is nothing to defend but yourself.
+The last site in Free play. A farmhouse stands in a fenced yard out in the desert at dusk, with a timber barn, low walls, a few wrecks and two stacks of fuel. Dead trees stand round it, there is a small graveyard inside an iron rail to the west, and a lamp stands inside each gate and by the door: each throws a pool of light on the ground at dusk and at night for as long as its glass survives. A thin mist lies over the ground. Eight waves of the dead come in along the edges of the map, twelve in the first and ninety-six in the last. There is nothing to defend but yourself.
 
 - **How they move:** each walks at you by the path map. Where there is no way through, or the way round is long, it comes straight on and claws at whatever is in front: planks go in a blow or two, concrete in a few seconds with several of them at it. They push each other apart, so a crowd spreads along a wall. From the third wave about one in eight runs.
 - **No two alike:** each has its own shirt, trousers, skin and build, drawn from eight shirts, four trousers, four skins and a height between nine tenths and eleven tenths of a soldier's.
@@ -208,6 +209,7 @@ There is no network model and no API key. Both run in the page, against the same
 - **Machine gun:** the eleventh weapon (the minus key, the wheel, or the swap button). Held down it fires twelve rounds a second, each its own ray with a little scatter that grows as the gun climbs. A round wounds whoever it meets where it lands, chips masonry, breaks glass and timber, and wears a truck down in about seventeen hits; it does nothing to a tank. It is allowed on the Strike, Stronghold and Last stand jobs.
 - **Tracers, flash and cases:** every bullet, yours, the soldiers' and the gun posts', draws a bright streak from the muzzle to where it lands, drawn thicker the further away it is. Your guns flash at the muzzle and light the ground for an instant, throw a spent case, and raise dust where a round hits a wall.
 - **Blood stays:** a wound leaves dark squares on open ground under it and down range, and reddens the blocks of the floor it stood on and of the first wall behind it within about three metres. The ground keeps the last six hundred squares.
+- **Torch:** N (or Torch under More on a phone) switches on a hand torch that points where you look, on foot. Choosing night switches it on.
 - **Sound:** twenty-one short recordings in `snd/` (explosions, shotgun, machine gun, rocket, rifle, a bullet striking, hammer on concrete, steel and timber, glass, rubble, a collapse, a steel creak, zombie voices, flesh), generated with ElevenLabs sound effects from one-line prompts. `js/audio.js` loads them when the audio starts, skips the silence in front of each and brings them to one level. Until a clip has arrived, and for everything without one (beams, the jet, alarms, the nuke), the Web Audio synthesis plays.
 - **Loose matter:** `js/matter.js` steps sand, water and lava as a cellular automaton, forty times a second, over only the cells that are awake. A grain is awake while it moves; it sleeps when it cannot and wakes when a cell beside or below it opens, so a settled heap costs nothing. A grain that moves keeps its instance and only its position changes. The solver treats loose matter as it treats rubble: it props up what sits on it and carries nothing sideways. Eleven thousand grains poured at once on the City cost 1.3 ms a frame on average while about nine thousand were moving.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.

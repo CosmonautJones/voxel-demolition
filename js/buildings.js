@@ -4,7 +4,7 @@ import {
   VS, H, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
   HP0, BRICKS, LOT, CARS, hash3,
 } from './constants.js';
-import { mission, hooks } from './state.js';
+import { mission, lamps, hooks } from './state.js';
 import { W, idx, addVox, delVox, solidW, matter } from './world.js';
 
 const cT = new THREE.Color(), SRGB = THREE.SRGBColorSpace;
@@ -362,6 +362,26 @@ export function outbreak() {
   for (const [x0, x1, z0, z1] of [[130, 146, 190, 191], [174, 190, 190, 191], [130, 146, 124, 125], [174, 190, 124, 125], [118, 119, 150, 166], [200, 201, 150, 166]]) fill(x0, x1, 0, 4, z0, z1, CONC, .9);
   for (const [cx, cz, ax] of [[196, 204, true], [104, 116, false], [244, 150, false], [150, 60, true]]) car(cx, cz, ax, CARS[cx % CARS.length]);
   B.PX = B.PZ = 0;
+  for (const [x, z, h] of [[60, 70, 20], [250, 84, 24], [270, 200, 18], [240, 262, 22], [70, 262, 20], [36, 150, 16], [176, 40, 22], [120, 284, 18], [288, 130, 20], [200, 292, 16], [216, 216, 18], [98, 100, 16]]) {   // dead trees: a trunk and three bare limbs
+    for (let y = 0; y < h; y++) for (let k = 0; k < 4; k++) if (y < h - 3 || k === 0) put(x + (k & 1), y, z + (k >> 1), WOOD, .55);
+    for (let b = 0; b < 3; b++) {   // each limb runs out from the trunk and turns up, every block touching the last by a face so it holds
+      const dx = [1, -1, 0][b], dz = [0, 0, -1][b], y0 = h - 9 + b * 3;
+      for (let k = 1; k <= 5 - b; k++) { const px = x + (dx > 0 ? 1 : 0) + dx * k, pz = z + dz * k, up = Math.max(0, k - 2); put(px, y0 + up, pz, WOOD, .5); if (up) put(px, y0 + up - 1, pz, WOOD, .5); }
+    }
+  }
+  B.paint = [.44, .45, .46];   // the graveyard, west of the fence: stones and timber crosses inside an iron rail
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) {
+    const x = 48 + c * 10, z = 200 + r * 12;
+    if ((c + r) % 3 === 2) { for (let y = 0; y < 7; y++) put(x + 1, y, z, WOOD, .6); for (let k = 0; k < 4; k++) put(x + k - .5 | 0, 4, z, WOOD, .6); }
+    else for (let k = 0; k < 4; k++) for (let y = 0; y < (k === 0 || k === 3 ? 4 : 5); y++) put(x + k, y, z, CONC, .8 + .2 * hash3(x, y, z));
+  }
+  B.paint = [.1, .1, .11];
+  for (let k = 42; k <= 88; k++) for (const z of [194, 232]) { put(k, 2, z, STEEL); if (k % 4 === 2) for (let y = 0; y < 4; y++) put(k, y, z, STEEL); }
+  for (let k = 194; k <= 232; k++) for (const x of [42, 88]) if (x === 42 || Math.abs(k - 213) > 4) { put(x, 2, k, STEEL); if (k % 4 === 2) for (let y = 0; y < 4; y++) put(x, y, k, STEEL); }
+  for (const [x, z] of [[158, 222], [158, 98], [222, 158], [98, 158], [146, 180]]) {   // a lamp inside each gate and one by the door
+    B.paint = [.13, .13, .15]; for (let y = 0; y < 16; y++) put(x, y, z, STEEL); put(x + 1, 15, z, STEEL); put(x + 2, 15, z, STEEL);
+    put(x + 2, 14, z, GLASS); put(x + 2, 13, z, GLASS); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
+  }
 }
 
 export const SCENES = [
@@ -375,7 +395,7 @@ export const SCENES = [
   { name: 'Stronghold', build: stronghold, spawn: [320, 630, 320, 320], ext: 100, mission: true, clear: 300, grid: 640, env: 'desert' },
   { name: 'Last stand', build: laststand, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, clear: 205 },
   { name: 'Matter lab', build: matterlab, spawn: [160, 285, 160, 150], ext: 44, hose: true },   // hose: you arrive holding the matter hose
-  { name: 'Outbreak', build: outbreak, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1 },   // zom: the waves are the dead; tod: it is dusk here
+  { name: 'Outbreak', build: outbreak, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1, mist: true },   // zom: the waves are the dead; tod: it is dusk here
 ];
 
 export const CAMP = [

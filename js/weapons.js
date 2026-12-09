@@ -214,6 +214,8 @@ export const mzFlash = new THREE.Group(), muzzleLight = new THREE.PointLight(0xf
   mzFlash.add(new THREE.Mesh(new THREE.BoxGeometry(.11, .11, .03), m), new THREE.Mesh(new THREE.BoxGeometry(.21, .035, .03), m), new THREE.Mesh(new THREE.BoxGeometry(.035, .21, .03), m), new THREE.Mesh(new THREE.BoxGeometry(.05, .05, .16), m));
 }
 mzFlash.visible = false; vmScene.add(mzFlash); scene.add(muzzleLight);
+export const torch = new THREE.SpotLight(0xfff0d0, 0, 48, .5, .6, 1.5);   // a hand torch: it points where you look, on foot, when S.torch is set
+scene.add(torch, torch.target);
 function muzzle(x, y, z, s) { mzFlash.position.set(x, y, z); mzFlash.rotation.z = Math.random() * 6.283; mzFlash.scale.setScalar(s * (.8 + Math.random() * .5)); S.flashT = .05; muzzleLight.position.copy(camera.position).addScaledVector(aimD, .8); }
 
 export function updateSwing(dt) {
@@ -476,6 +478,8 @@ function hose() {   // the matter hose: sand, water or lava appears above whatev
 }
 
 export function updateWeapons(dt) {
+  torch.intensity = S.torch && S.mode === 'foot' ? 130 : 0;
+  if (torch.intensity) { camera.getWorldDirection(tv); torch.position.copy(camera.position).addScaledVector(tv, .2); torch.target.position.copy(camera.position).addScaledVector(tv, 6); torch.target.updateMatrixWorld(); }
   for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
   S.recoil *= Math.exp(-9 * dt);
   if (S.flashT > 0) S.flashT -= dt; mzFlash.visible = S.flashT > 0 && S.mode === 'foot'; muzzleLight.intensity = S.flashT > 0 ? 70 : 0;

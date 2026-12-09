@@ -18,6 +18,7 @@ export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd
 
 export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 export const fuelQ = [];
+export const lamps = [];   // street lamps on the site: [x, y, z in metres, the block that is the lamp's glass]
 
 // Black hole shared state; Three.js meshes are attached by weapons.js on init
 export const hole = {
