@@ -82,11 +82,6 @@ document.addEventListener('mousedown', e => {
   if (!active() || e.target !== cv) return;
   if (S.replay) { toggleReplay(); return; }
   if (S.cine) { endCine(); return; }
-  if (e.button === 1) {   // a click of the wheel steps the hammer's power: half, one, two, four times
-    e.preventDefault();
-    if (S.mode === 'foot' && !S.weapon && !build.on) { S.power = S.power >= 4 ? .5 : S.power * 2; tone('square', 500 + S.power * 120, 420, .05, .03); drawBar(); }
-    return;
-  }
   press(e.button);
 });
 document.addEventListener('mouseup', () => { S.firing = false; });
@@ -102,7 +97,7 @@ document.addEventListener('wheel', e => {   // the wheel steps through the weapo
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
   if (!isPaused()) keys[e.code] = true;
-  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
   command(e.code);
@@ -116,6 +111,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   if (job && on && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
   if (c === 'Escape' && on) { S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
   else if (c === 'KeyR' && on) hooks.reset();
+  else if (c === 'Tab') { if (on && S.mode === 'foot' && !S.weapon && !build.on) { S.power = S.power >= 4 ? .5 : S.power * 2; tone('square', 500 + S.power * 120, 420, .05, .03); } }   // the hammer's strength: half, one, two, four times
   else if (c === 'KeyC') { S.autoCine = !S.autoCine; say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') S.statsOn = !S.statsOn;
   else if (c === 'KeyL') { setTod(S.tod + 1); save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }

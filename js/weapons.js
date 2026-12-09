@@ -229,7 +229,7 @@ export function foeLine(ox, oy, oz, dx, dy, dz, far, r) {
   const h2 = dx * dx + dz * dz, r2 = r * r;
   if (h2 > 1e-4) for (let i = npcN - 1; i >= 0; i--) {
     const q = i * NS, u = clampv(((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2, 0, far), ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
-    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7);
+    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7, 3);
   }
   for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) {
     const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = clampv(cx * dx + cy * dy + cz * dz, 0, far);
@@ -344,7 +344,7 @@ export function shotgun() {
     else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
     fx(mx, my, mz, dx * 150, dy * 150, dz * 150, .13, Math.min(.3, t / 150), 1, 0);
   }
-  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) hooks.npcKill(i, aimD.x, aimD.z, 1.4);
+  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) hooks.npcKill(i, aimD.x, aimD.z, 1.4, 3);
   for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
     const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }

@@ -41,7 +41,7 @@ import {
   getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
   buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
   blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
-  npcKill, npcBlast, npcScare, dropFlare, stepMission,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs,
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
@@ -220,6 +220,7 @@ window.DEMO = {
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen,
   mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
   npc: getNpcArray,
+  gibs: getGibs,
   setMission, setTod, CAMP,
   camp: () => S.camp,
   stars: () => S.stars,

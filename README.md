@@ -37,7 +37,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 | Left click | Fire the selected weapon (hold for rockets, the shotgun and the beam) |
 | Right click | Heavy hammer smash; with the matter hose, change what it pours |
 | Mouse wheel | Next or previous weapon |
-| Wheel click | Hammer power (×0.5 to ×4) |
+| Tab | Hammer power (×0.5 to ×4) |
 | E / Q | Plant a demolition charge where you are aiming / detonate them in order |
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
