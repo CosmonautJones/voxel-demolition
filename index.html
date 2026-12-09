@@ -1620,7 +1620,8 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => { power = Math.max(.5, Math.min(4, power * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: true });
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
-  keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
+  if (!isPaused()) keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
   command(e.code);
@@ -1631,11 +1632,11 @@ function command(c) {   // one key press, from the keyboard or a touch button
   const on = active(), job = mission.on && mission.c;   // a campaign job limits the loadout
   if (job && on && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
   if (c === 'Escape' && on) { freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
-  else if (c === 'KeyR') reset();
+  else if (c === 'KeyR' && on) reset();
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') statsOn = !statsOn;
   else if (c === 'KeyL') { setTod(tod + 1); save(); say(TOD[tod].name.toUpperCase(), 1.4); }
-  else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
+  else if ((c === 'BracketLeft' || c === 'BracketRight') && on) setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
     const d = +c[5] - 1;
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
