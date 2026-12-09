@@ -360,6 +360,7 @@ def find_stress_hud_indicator(page) -> Optional[Dict[str, Any]]:
           const start = document.getElementById('start');
           const tact = document.getElementById('tact');
           for (const el of document.querySelectorAll('#hud *, body > div, body > span')) {
+            if (el.id === 'hud' || el.id === 'msg') continue;
             if (start && start.contains(el)) continue;
             if (tact && tact.contains(el)) continue;
             if (el.hidden) continue;
@@ -367,7 +368,7 @@ def find_stress_hud_indicator(page) -> Optional[Dict[str, Any]]:
             if (cs.display === 'none' || cs.visibility === 'hidden') continue;
             const op = parseFloat(cs.opacity);
             if (Number.isFinite(op) && op <= 0.05) continue;
-            const txt = (el.textContent || '').trim();
+            const txt = (el.innerText || '').trim();
             if (!txt || txt.length > 80) continue;
             if (/stress/i.test(txt)) {
               const r = el.getBoundingClientRect();

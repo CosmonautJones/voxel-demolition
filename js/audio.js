@@ -75,8 +75,13 @@ export function noiseLoop(freq, q) {   // a filtered noise bed whose gain the ga
   s.connect(f); f.connect(g); g.connect(OUT); s.start(); return g.gain;
 }
 
+function ensureRunning() {
+  if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+}
+
 export function tone(type, f0, f1, dur, vol, pos = null, rolloff = 0.05) {
   if (!AC) return;
+  ensureRunning();
   const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
   if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(f0) || f0 <= 0 || !Number.isFinite(f1) || f1 <= 0) return;
   const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
@@ -87,6 +92,7 @@ export function tone(type, f0, f1, dur, vol, pos = null, rolloff = 0.05) {
 
 export function boom(vol, cutoff, dur, pos = null, rolloff = 0.06) {
   if (!AC) return;
+  ensureRunning();
   const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
   if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cutoff) || cutoff <= 0) return;
   const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
@@ -112,6 +118,7 @@ function matFamily(m) {
 
 export function playMatImpact(matId, count = 1, pos = null, intensity = 1) {
   if (!AC || !Number.isFinite(count) || count <= 0 || !Number.isFinite(intensity)) return;
+  ensureRunning();
   const fam = matFamily(matId);
   if (!fam) return;
   const now = performance.now();
@@ -194,6 +201,7 @@ export function playMatBatch(counts, pos = null, intensity = 1) {
 
 export function playGroan(load, pos = null) {
   if (!AC || !groanG || !Number.isFinite(load)) return;
+  ensureRunning();
   const sp = spatialParams(pos, 0.04);
   if (sp.gain < 0.03) return;
   const stress = clampv((load - 0.65) / 0.35, 0.15, 1);

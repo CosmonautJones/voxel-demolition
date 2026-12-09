@@ -340,8 +340,8 @@ export const SCENES = [
 ];
 
 export const CAMP = [
-  { name: 'First contract', site: 1, brief: 'Bring the tower down. Hammer and charges only.', w: [0], can: 'EQ', limit: 150, par: [40, 80], whole: ['Tower', .5, 0] },
-  { name: 'Clean drop', site: 2, brief: 'Drop the middle tower and leave its neighbours standing.', w: [0], can: 'EQ', limit: 180, par: [50, 100],
+  { name: 'First contract', site: 1, brief: 'Bring the tower down. Hammer and charges only.', w: [0], can: 'EQ', stress: true, limit: 150, par: [40, 80], whole: ['Tower', .5, 0] },
+  { name: 'Clean drop', site: 2, brief: 'Drop the middle tower and leave its neighbours standing.', w: [0], can: 'EQ', stress: true, limit: 180, par: [50, 100],
     build: () => [40, 85, 130].forEach((ox, k) => track(k === 1 ? 'Middle tower' : k ? 'East tower' : 'West tower', k === 1 ? .5 : 0, k === 1 ? 0 : .3, () => tower(OX + ox, OZ + 48, 13, 24, 6))) },
   { name: 'Strike', site: 6, brief: 'Fly in and destroy the bunker, the radar and the fuel depot.', w: [0, 1, 7, 8], can: 'EQFZ', start: 'jet', hull: true, par: [100, 200] },
   { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [60, 120], whole: ['City', 0, .5], titan: true },
@@ -349,3 +349,5 @@ export const CAMP = [
   { name: 'Stronghold', site: 7, brief: 'Take the fortress apart: citadel, hangars, fuel depot and radar.', w: [0, 1, 2, 7, 8], can: 'EQFZH', start: 'jet', hull: true, par: [300, 480] },
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8], can: 'EQ', hull: true, par: [330, 420] },
 ];
+
+export function stressAllowed() { return Boolean(mission.on && mission.c && mission.c.stress); }

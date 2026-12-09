@@ -4,12 +4,12 @@ import {
   TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, WAVES, NS, T_DEAD, T_NAME, clampv,
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, build, cool, save, hooks } from './state.js';
-import { camera, cv, setTod, initPost, R } from './render.js';
+import { camera, cv, setTod, initPost, stressU, R } from './render.js';
 import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
-import { SCENES, CAMP } from './buildings.js';
+import { SCENES, CAMP, stressAllowed } from './buildings.js';
 import { endCine, toggleReplay } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
@@ -20,7 +20,7 @@ const hudQ = id => document.getElementById(id);
 const startEl = hudQ('start');
 const altEl = hudQ('talt'), fireEl = hudQ('tfire'), tactEl = hudQ('tact'), wnameEl = hudQ('wname');
 const barEl = hudQ('bar'), msgEl = hudQ('msg');
-const pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
+const pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hStressEl = hudQ('hStress'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
 const markersEl = hudQ('markers'), hudEl = hudQ('hud');
 const hullEl = hudQ('hHull'), objEl = hudQ('hObj'), bossEl = hudQ('boss'), bossFillEl = bossEl.querySelector('s'), bossTxtEl = bossEl.querySelector('span'), noteEl = hudQ('note'), oCineEl = hudQ('oCine');
 const scenesEl = hudQ('scenes'), ledeEl = hudQ('lede'), tabEl = hudQ('tabs');
@@ -28,6 +28,15 @@ const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'),
 
 // ───────────────────────── announcements
 export function say(s, t = 2.6) { msgEl.textContent = s; msgEl.style.opacity = 1; S.msgT = t; }
+
+export function setStressView(on, silent = true) {
+  const next = !!(on && stressAllowed());
+  S.stressView = next;
+  stressU.value = next ? 1 : 0;
+  if (!silent) say('STRESS VIEW ' + (next ? 'ON' : 'OFF'), 1.4);
+  drawHud();
+  return next;
+}
 
 // ───────────────────────── pause & input helpers
 export const active = () => S.freeLook || document.pointerLockElement === cv;
@@ -109,6 +118,10 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
     else if (c === 'KeyX') dropFlare();
     else if (c === 'KeyB' && S.mode === 'foot' && mission.on && mission.waves) buildToggle();
+    else if (c === 'KeyU') {
+      if (stressAllowed()) setStressView(!S.stressView, false);
+      else if (job) say('NOT ON THIS JOB', 1);
+    }
     else if ((c === 'ShiftLeft' || c === 'ShiftRight') && S.mode === 'jet') jetRoll();
     else if (c === 'Space' && S.mode === 'jet') jetNuke();
   }
@@ -140,8 +153,9 @@ const ICON = {
   wall: svg('M3 7h18v11H3zM3 12.5h18M9 7v5.5M15 7v5.5M6 12.5V18M12 12.5V18M18 12.5V18'),
   mine: svg('M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2', 'M12 7.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9z'),
   shotgun: svg('M2 9.5h13.5v3H10l-1.2 2.2H5.6l.7-2.2H2zM15.5 9.5H22M15.5 12H21M6 14.7l-1.5 4.8'),
+  stress: svg('M4 18h16M5 14l4.5-4.5 4 3 5-6.5', 'M18.5 5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
 };
-tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyB', 'build', 'Build'], ['KeyV', 'replay', 'Replay'], ['Escape', 'menu', 'Menu']]
+tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyB', 'build', 'Build'], ['KeyV', 'replay', 'Replay'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 
@@ -158,8 +172,8 @@ export function drawBar() {
     : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
     : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="Digit${i + 1}">${ICON[n]}<u>${i + 1}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   for (const b of tactEl.children) {
-    const k = b.dataset.k; b.classList.toggle('on', k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyH' && big);
-    b.hidden = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves);
+    const k = b.dataset.k; b.classList.toggle('on', k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyH' && big);
+    b.hidden = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyU' && !stressAllowed();
     if (k === 'KeyQ') b.lastChild.textContent = charges.length;
   }
 }
@@ -294,6 +308,7 @@ export function updateMarkers() {
 export function drawHud() {
   const ld = Math.round(S.peakLoad * 100), T = titan, n = charges.length;
   hSceneEl.textContent = SCENES[S.level].name; hFillEl.style.width = Math.min(100, ld) + '%'; hPctEl.textContent = 'Load ' + ld + '%'; pillEl.className = ld >= 100 ? 'hot' : ld >= 75 ? 'warm' : '';
+  hStressEl.hidden = !S.stressView;
   hChEl.hidden = !n; hChEl.textContent = n + (n === 1 ? ' charge set' : ' charges set');
   hMoreEl.hidden = !S.statsOn;
   if (S.statsOn) hMoreEl.innerHTML = [S.fps + ' fps', (LS.m.count + LG.m.count).toLocaleString('en-US') + ' blocks', chunks.length + ' falling, ' + getPc() + ' fragments', 'Solver ' + S.solveMs.toFixed(1) + ' ms', 'Hammer ×' + S.power.toFixed(1)].map(t => `<span>${t}</span>`).join('');

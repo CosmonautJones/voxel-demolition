@@ -21,7 +21,7 @@
   svg .f{fill:currentColor;stroke:none}
   /* status: site name and how close the worst structure is to failing; everything else is behind a toggle */
   #hud{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none}
-  #pill,#hCh,#hHull{display:flex;align-items:center;gap:9px;height:30px;padding:0 12px;border-radius:15px;background:var(--glass);border:1px solid var(--line)}
+  #pill,#hCh,#hHull,#hStress{display:flex;align-items:center;gap:9px;height:30px;padding:0 12px;border-radius:15px;background:var(--glass);border:1px solid var(--line)}
   #pill b{font-weight:600;font-size:16px}
   #hLoad,#hHull i{width:72px;height:6px;border-radius:3px;background:rgba(243,241,234,.2);overflow:hidden}
   #hHull b{font-weight:600;font-size:16px} #hHull s{display:block;height:100%;background:var(--haz);transition:width .2s} #hHull.low s{background:var(--alarm)}
@@ -36,6 +36,7 @@
   #pill.warm #hLoad s{background:var(--haz)}
   #pill.hot #hLoad s{background:repeating-linear-gradient(-45deg,var(--alarm) 0 4px,#14181d 4px 7px)}
   #hPct,#hCh{color:var(--steel);font-size:14px}
+  #hStress{border-color:var(--haz)} #hStress b{font-weight:600;font-size:15px} #hStress i{width:54px;height:6px;border-radius:3px;background:linear-gradient(90deg,#3d4d61,#1fad52,#f2d11f,#fa6b14,#ff1f14)} #hStress span{color:var(--steel);font-size:13px}
   #hMore{display:grid;gap:1px;padding:8px 12px;border-radius:10px;background:var(--glass);border:1px solid var(--line);color:var(--steel);font-size:13.5px}
   #boss{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);display:flex;align-items:center;gap:10px;height:30px;padding:0 14px;border-radius:15px;background:var(--glass);border:1px solid var(--line);pointer-events:none}
   #boss b{font-weight:600;font-size:16px} #boss span{color:var(--steel);font-size:14px;min-width:54px}
@@ -151,7 +152,7 @@
 </style>
 </head>
 <body>
-<div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
+<div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hStress" hidden><b>Stress</b><i></i><span>U</span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
 <div id="vig"></div><div id="markers"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
 <div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div>
 <div id="cross"></div><div id="dock"><div id="wname"></div><div id="bar"></div></div>
@@ -177,7 +178,7 @@
     <div><dt><kbd>T</kbd></dt><dd>AI engineer</dd></div><div><dt><kbd>G</kbd></dt><dd>Wake the titan</dd></div><div><dt><kbd>F</kbd></dt><dd>Fly the jet</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Become the brute</dd></div><div><dt><kbd>Z</kbd></dt><dd>Drive a tank</dd></div><div><dt><kbd>B</kbd></dt><dd>Brute hand beams</dd></div><div><dt><kbd>V</kbd></dt><dd>Replay</dd></div>
     <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>L</kbd></dt><dd>Time of day</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
-    <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div>
+    <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div><div><dt><kbd>U</kbd></dt><dd>Stress view</dd></div>
   </dl></details>
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
     <li>Left thumb moves. Push to the edge to run.</li>

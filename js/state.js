@@ -42,6 +42,7 @@ export const S = {
   groanT: 0,
   crushT: 0,
   hitSeed: 0,
+  stressView: false,
 
   power: 1,
   shake: 0,

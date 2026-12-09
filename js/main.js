@@ -8,7 +8,7 @@ import {
 } from './state.js';
 import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
-  placeSun, setTod, initPost, R,
+  placeSun, setTod, initPost, stressU, R,
 } from './render.js';
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo } from './audio.js';
 import {
@@ -20,7 +20,7 @@ import {
   fires, resetFx, stepFx, stepFires,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
-import { B, tower, highrise, track, SCENES, CAMP } from './buildings.js';
+import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay } from './cinema.js';
 import {
   hammer, gun, sgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
@@ -44,7 +44,7 @@ import {
   npcKill, npcBlast, npcScare, dropFlare, stepMission,
 } from './mission.js';
 import {
-  active, isPaused, onPause, press, say, drawBar, drawHud, drawMenu,
+  active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
   syncSettingsUI, hideMarkers, updateMarkers, getMarkers,
 } from './ui.js';
 
@@ -72,7 +72,7 @@ function reset() {
   for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;
   W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
   if ((SCENES[S.level].grid || 320) !== W.NX) setGrid(SCENES[S.level].grid || 320);
-  for (const L of LAYERS) { L.m.count = 0; resizeLayer(L, 65536); }
+  for (const L of LAYERS) { L.m.count = 0; if (L.stress) L.stress.fill(0); resizeLayer(L, 65536); }
   resetDust(); tX0.fill(W.NX); tX1.fill(-1); tZ0.fill(W.NZ); tZ1.fill(-1);
   for (const sh of shots) scene.remove(sh.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = 0; resetFx();
@@ -96,7 +96,9 @@ function reset() {
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
   bakeAO();
   for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
-  solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); drawHud();
+  solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C);
+  if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
+  drawHud();
 }
 
 function setLevel(i) { S.camp = -1; S.level = i; reset(); drawMenu(); }
@@ -229,6 +231,15 @@ window.DEMO = {
   fldH: getFldH,
   markers: getMarkers,
   updateMarkers,
+  get stressView() { return S.stressView; },
+  stressAllowed,
+  setStressView,
+  stressStats: () => {
+    const st = LS.stress, n = LS.m.count;
+    let nonZero = 0, max = 0;
+    for (let i = 0; i < n; i++) { const v = st[i]; if (v > 0) { nonZero++; if (v > max) max = v; } }
+    return { active: S.stressView, allowed: stressAllowed(), count: n, nonZero, max, uStressOn: stressU.value };
+  },
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!W.mat[i] || inst(i) !== c || ((i / W.NXZ) | 0) >= W.yUse) bad++; } return { bad, voxels: n, table: W.ihN }; },
   set: o => {
     if ('weapon' in o) S.weapon = o.weapon;

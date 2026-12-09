@@ -48,7 +48,7 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
 
 export function analyse(x0, x1, z0, z1) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
-  const cnt = LS.m.count, cell = LS.cell, done = [], kill = [];
+  const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, done = [], kill = [];
   let peak = -1, peakX = 0, peakY = 0, peakZ = 0;
   for (let c = 0; c < cnt; c++) {
     const i0 = cell[c];
@@ -61,6 +61,11 @@ export function analyse(x0, x1, z0, z1) {
         const n = v + NB[k]; if (n < 0 || n >= N || seenHas(n)) continue;
         const mn = mat[n]; if (mn && mn !== RUB && sup[n] > 0) { seenSet(n); comp.push(n); }
       }
+    }
+    for (const v of comp) {
+      if (mat[v] === GLASS) continue;
+      const q = inst(v);
+      if (stress[q] !== 0) { stress[q] = 0; LS.blk[q >> 10] = 1; LS.dirty = true; }
     }
     if (comp.length < 60) continue;
     lvM.fill(0); lvX.fill(0); lvZ.fill(0); lvMax.fill(-1e9); lvMin.fill(1e9);
@@ -82,6 +87,12 @@ export function analyse(x0, x1, z0, z1) {
       const cx = SX / M, cz = SZ / M;
       for (let k = 0; k < KD; k++) { const p = cx * DCX[k] + cz * DCZ[k]; if (p > lvMax[o + k] + TIP_TOL || p < lvMin[o + k] - TIP_TOL) { fail = s; break; } }
       const r = sectionStress(bi, hi, M, cx, cz);
+      for (let j = bi; j < hi; j++) {
+        const bv = bearV[j];
+        if (mat[bv] === GLASS) continue;
+        const q = inst(bv), val = bearS[j] > 0 ? bearS[j] : 0;
+        if (stress[q] !== val) { stress[q] = val; LS.blk[q >> 10] = 1; LS.dirty = true; }
+      }
       if (r > peak) { peak = r; peakX = cx * VS; peakY = (s + .5) * VS; peakZ = cz * VS; }
       if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }

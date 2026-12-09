@@ -106,7 +106,7 @@ def read_gl_roi(
     h_frac: float = 0.30,
     grid: int = 16,
 ) -> Dict[str, Any]:
-    """Sample a grid x grid ROI from the Three.js WebGL canvas (canvas:not(#rep)) inside rAF."""
+    """Sample a compact grid x grid patch centered in the ROI via gl.readPixels() inside rAF."""
     return page.evaluate(
         """({ xf, yf, wf, hf, grid }) => new Promise((resolve, reject) => {
           requestAnimationFrame(() => {
@@ -115,37 +115,34 @@ def read_gl_roi(
               if (!cv) { reject(new Error('No WebGL canvas found')); return; }
               const gl = cv.getContext('webgl2') || cv.getContext('webgl');
               if (!gl) { reject(new Error('No WebGL context on canvas')); return; }
-              const W = gl.drawingBufferWidth || cv.width;
-              const H = gl.drawingBufferHeight || cv.height;
-              const x0 = Math.max(0, Math.min(W - 1, Math.floor(xf * W)));
-              const y0Top = Math.max(0, Math.min(H - 1, Math.floor(yf * H)));
-              const rw = Math.max(1, Math.min(W - x0, Math.floor(wf * W)));
-              const rh = Math.max(1, Math.min(H - y0Top, Math.floor(hf * H)));
-              const glY0 = Math.max(0, H - y0Top - rh);
-              const buf = new Uint8Array(rw * rh * 4);
-              gl.readPixels(x0, glY0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+              const W = gl.drawingBufferWidth || cv.width || 1;
+              const H = gl.drawingBufferHeight || cv.height || 1;
+              const g = Math.max(4, Math.min(20, grid));
+              const cx = Math.floor((xf + wf * 0.5) * W);
+              const cyTop = Math.floor((yf + hf * 0.5) * H);
+              const x0 = Math.max(0, Math.min(W - g, cx - Math.floor(g / 2)));
+              const y0Top = Math.max(0, Math.min(H - g, cyTop - Math.floor(g / 2)));
+              const glY0 = Math.max(0, H - y0Top - g);
+
+              const buf = new Uint8Array(g * g * 4);
+              gl.readPixels(x0, glY0, g, g, gl.RGBA, gl.UNSIGNED_BYTE, buf);
 
               const pixels = [];
               let nonBlack = 0;
               let sumR = 0, sumG = 0, sumB = 0;
               let warmCount = 0;
               let satSum = 0;
-              const g = Math.max(1, grid);
-              for (let gy = 0; gy < g; gy++) {
-                const py = Math.min(rh - 1, Math.floor(((gy + 0.5) / g) * rh));
-                for (let gx = 0; gx < g; gx++) {
-                  const px = Math.min(rw - 1, Math.floor(((gx + 0.5) / g) * rw));
-                  const idx = (py * rw + px) * 4;
-                  const r = buf[idx], gr = buf[idx + 1], b = buf[idx + 2];
-                  pixels.push(r, gr, b);
-                  if (r > 6 || gr > 6 || b > 6) nonBlack++;
-                  sumR += r; sumG += gr; sumB += b;
-                  const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b);
-                  satSum += (mx - mn);
-                  if (r > b + 20 && (r > 100 || gr > 100)) warmCount++;
-                }
-              }
               const total = g * g;
+              for (let i = 0; i < total; i++) {
+                const idx = i * 4;
+                const r = buf[idx], gr = buf[idx + 1], b = buf[idx + 2];
+                pixels.push(r, gr, b);
+                if (r > 6 || gr > 6 || b > 6) nonBlack++;
+                sumR += r; sumG += gr; sumB += b;
+                const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b);
+                satSum += (mx - mn);
+                if (r > b + 20 && (r > 100 || gr > 100)) warmCount++;
+              }
               resolve({
                 width: W,
                 height: H,

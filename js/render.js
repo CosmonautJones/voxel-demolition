@@ -139,6 +139,24 @@ solidMat.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);');
 };
+export const stressU = { value: 0 };
+export const lsMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
+lsMat.customProgramCacheKey = () => 'solid-stress';
+lsMat.onBeforeCompile = s => {
+  s.uniforms.uStressOn = stressU;
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aStress;\nvarying float vStress;\nvarying vec3 vLp;varying vec3 vWq;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStress=aStress;\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uStressOn;\nvarying float vStress;\nvarying vec3 vLp;varying vec3 vWq;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+if(uStressOn>.5){
+  float st=max(vStress,0.);
+  vec3 sc=st<.001?vec3(.24,.30,.38):st<.25?mix(vec3(.24,.30,.38),vec3(.12,.68,.32),st/.25):st<.65?mix(vec3(.12,.68,.32),vec3(.95,.82,.12),(st-.25)/.40):st<.85?mix(vec3(.95,.82,.12),vec3(.98,.42,.08),(st-.65)/.20):mix(vec3(.98,.42,.08),vec3(1.,.12,.08),min(1.,(st-.85)/.15));
+  diffuseColor.rgb=mix(diffuseColor.rgb,sc,.88);
+}
+vec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);`);
+};
 export const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
 // glass reflects the sky: one small cube map of the sky dome alone, redrawn when the time of day changes
 export const skyCube = new THREE.CubeCamera(1, 3000, new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType })); skyCube.layers.set(1); glassMat.envMap = skyCube.renderTarget.texture;
