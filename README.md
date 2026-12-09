@@ -1,6 +1,6 @@
 # Voxel Demolition
 
-A first-person demolition sandbox in one HTML file and one small module. Walk a voxel city with a sledgehammer, call in an airstrike, fly a strike against a defended enemy base, wake a titan, become an 8 m giant yourself, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
+A first-person demolition sandbox in one HTML page and a handful of plain JavaScript modules, with no build step. Walk a voxel city with a sledgehammer, call in an airstrike, fly a strike against a defended enemy base, wake a titan, become an 8 m giant yourself, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
@@ -187,6 +187,7 @@ There is no network model and no API key. Both run in the page, against the same
 - **Black hole:** the weapon fires a seed that opens where it lands and feeds for five seconds. Voxels are torn loose by random probes inside a reach that grows from 5 to 14 m, likelier near the middle and for weak materials. Fragments and falling bodies spiral in and are swallowed, the solver brings down whatever was standing on the missing structure, and at the end the hole collapses and throws the rest back out. A typical one swallows about 11,000 blocks.
 - **Block models:** the soldiers, gun mounts, truck, tanks, jet and brute are built like the buildings, from small blocks (10 cm for a soldier, 25 cm for the brute). Each part is a short list of painted boxes that is turned into one mesh of its outside faces, with the shade of the corners baked into the vertex colours, so a model costs one draw call per moving part. Soldiers are three instanced meshes (body and two legs that swing from the hip). The titan was always blocks; it now has a waist, thinner upper limbs, a mouth and a furnace open in its chest.
 - **Soldier tactics:** one flood fill from the player's position gives the walking distance from every metre of open ground, so 72 soldiers share one path map: closing in is a step to the lowest neighbour, and going round a side is the same step biased along the contour. A way between two squares only counts if every block on the line between their middles is clear, so a wall thinner than a square still blocks it, and soldiers walk those checked lines. Sight is one voxel ray per soldier, eight soldiers a frame in turn. Cover is a spot a few metres away with a wall between it and the player and a clear walk to it; the firing position is a step or two out to the side with a clear line. All of it costs about a third of a millisecond a frame.
+- **Modules:** the code is sixteen native ES modules under `js/`, loaded as they are. Each address carries a version tag, set in `index.html` (the import map and the script tag); change them all together whenever a module changes, so that no browser runs a mix of old and new files.
 - **Loose matter:** `js/matter.js` steps sand, water and lava as a cellular automaton, forty times a second, over only the cells that are awake. A grain is awake while it moves; it sleeps when it cannot and wakes when a cell beside or below it opens, so a settled heap costs nothing. A grain that moves keeps its instance and only its position changes. The solver treats loose matter as it treats rubble: it props up what sits on it and carries nothing sideways. Eleven thousand grains poured at once on the City cost 1.3 ms a frame on average while about nine thousand were moving.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
 - **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
@@ -224,6 +225,6 @@ The only code dependency is three.js r160, loaded from a CDN through an import m
 python -m http.server 8765
 ```
 
-Then open http://localhost:8765. Opening `index.html` directly from disk should also work in most browsers.
+Then open http://localhost:8765. It has to be served this way: a browser will not load the modules from a page opened straight from disk.
 
 `window.DEMO` exposes a small console API (`DEMO.explode(x, y, z)`, `DEMO.setLevel(n)`, `DEMO.nukeCall()`, `DEMO.titanSpawn()`, `DEMO.bruteToggle()`, `DEMO.stats()`) for experiments.

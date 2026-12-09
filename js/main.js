@@ -169,7 +169,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
       S.groanT = 1.9 - stress * 1.05 + Math.random() * 0.6;
       playGroan(S.peakLoad, { x: S.groanX, y: S.groanY, z: S.groanZ });
     }
-  } else S.groanT = 0;
+  } else if (S.groanT > 0) S.groanT -= dt;
   stepDust(dt); stepFx(dt); stepFires(dt);
   if (S.msgT > 0 && (S.msgT -= rdt) <= 0) msgEl.style.opacity = 0;
   uploadLayers();
