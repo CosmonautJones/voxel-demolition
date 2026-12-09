@@ -1,14 +1,14 @@
 // ───────────────────────── mission lifecycle, waves, tower defence, turrets, vehicles, soldiers, flow field
 import * as THREE from 'three';
 import {
-  VS, INV, CONC, RUB, STEEL, FUEL, LAVA, G, NX0, NZ0, WAVES, ZWAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
+  VS, INV, CONC, GLASS, RUB, STEEL, FUEL, LAVA, G, NX0, NZ0, WAVES, ZWAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
   clampv, wrapA,
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene } from './render.js';
 import { tone, boom, sample } from './audio.js';
-import { W, idx, solidW, raycast, damageSphere, matter } from './world.js';
-import { emit, puff, fx, fires, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
+import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
+import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP } from './buildings.js';
 import { explode, aimP, aim, shots, shoot } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, bruteCarve, tankGeo, tankParts } from './vehicles.js';
@@ -111,7 +111,20 @@ const gibMesh = (g, n) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.cou
 const gB = GBODY.map(g => gibMesh(g, GIBN)), gP = GPART.map((g, k) => gibMesh(g, k ? GIBN : GIBN * 2));
 const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _ga = new THREE.Vector3(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .06, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
-const blood = (x, y, z, vx, vy, vz, n) => { for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
+const blood = (x, y, z, vx, vy, vz, n) => { stain(x, y, z, vx, vz, n >> 1); for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
+
+function stain(x, y, z, dx, dz, n) {   // what a wound leaves behind: on the floor under it and down range, and on the first wall behind
+  const l = Math.hypot(dx, dz) + .01, ux = dx / l, uz = dz / l;
+  const red = (px, py, pz) => {
+    const vx = Math.floor(px * INV), vy = Math.floor(py * INV), vz = Math.floor(pz * INV); if (vx < 0 || vy < 0 || vz < 0 || vx >= W.NX || vz >= W.NZ || vy >= W.yUse) return;
+    const i = idx(vx, vy, vz), m = W.mat[i]; if (m && m < FUEL && m !== GLASS) tintVox(i, .3 + Math.random() * .16, .02, .02);
+  };
+  const down = raycast(x, y, z, 0, -1, 0, 2.4);
+  if (down < 0 || y - down < .03) { if (y < 2.4) splat(x, z, n, .8, ux, uz); }   // open ground: squares of it on the sand or the paving
+  else for (let k = 0; k < n; k++) red(x + ux * Math.random() * .8 + (Math.random() - .5) * .5, y - down - .05, z + uz * Math.random() * .8 + (Math.random() - .5) * .5);
+  const t = raycast(x, y, z, ux, -.08, uz, 3.2);
+  if (t >= 0) for (let k = 0; k < n + 2; k++) red(x + ux * (t + .06) + (Math.random() - .5) * .5, y - .08 * t + (Math.random() - .5) * .7, z + uz * (t + .06) + (Math.random() - .5) * .5);
+}
 
 // how: 1 a blast takes a leg, 2 both, 3 he is shot; (dx, dz) is the way the blow was going; (hx, hy, hz) is where a shot landed, from his feet
 function gib(x, y, z, yaw, dx, dz, pw, how, hx, hy, hz) {
@@ -168,28 +181,38 @@ function stepGibs(dt) {
 // at once; so does a blast close by, and so does fire given a few seconds. They live in the soldiers' store (nP), so
 // every weapon, gun post and mine finds them, and use its spare slots: 11 body hits taken, 12 seconds left alight,
 // 13 pace (-1 clawing or biting), 14 wounds (1 and 2 the legs, 4 and 8 the arms, 16 chest, 32 gut), 17 how fast this one is.
-const ZP = [0x55667a, 0x3f4c5c, 0x8c9a72, 0x2a2622, 0x7a0d0d, 0x1c1714, 0x4a4338];   // shirt, its shadow, dead skin, hair, blood, dark, trousers
+const ZP = [0xc8c8c8, 0x9c9c9c, 0xd6d6c6, 0x3a3530, 0x9a1010, 0x2a2420, 0xbcbcbc];    // drawn pale and tinted one by one: shirt, its shadow, skin, hair, blood, dark, trousers
+const ZPF = [0x55667a, 0x3f4c5c, 0x8c9a72, 0x2a2622, 0x7a0d0d, 0x1c1714, 0x4a4338];   // the same in fixed colours, for what flies off one and what is left when one bursts
 const ZTR = [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7], [-2, 12, 0, 1, 2, 2, 2], [0, 9, -1, 2, 2, 1, 5]];
 const ZHOLE = [[[-2, 10, -1, 4, 4, 3, 5], [-1, 11, -2, 2, 2, 5, 0]], [[-2, 8, -1, 4, 3, 3, 5], [-1, 9, -2, 2, 1, 5, 0]]];   // through the chest, through the gut
 const ZHD = [[-2, 14, -1, 4, 4, 3, 3], [-2, 17, -1, 4, 1, 3, 4], [-2, 16, 1, 4, 1, 1, 4], [-2, 16, -1, 1, 1, 1, 6, 1], [-1, 14, -1, 2, 1, 1, 5]];
-const ZAR = s => [[s < 0 ? -3 : 2, 12, -5, 1, 2, 6, 1], [s < 0 ? -3 : 2, 12, -7, 1, 2, 2, 3]];   // an arm held out in front
+const ZAR = s => [[s < 0 ? -3 : 2, 12, -7, 1, 2, 8, 3]];   // a bare arm held out in front
+const ZLEG = [[-1, -8, -1, 2, 8, 3, 7], [-1, -8, -2, 2, 2, 4, 6], [-1, -1, -1, 2, 1, 3, 2]];
 const zg = L => voxGeo(.1, ZP, L, 0, 0, .5);
 const ZTG = [zg(ZTR), zg([...ZTR, ...ZHOLE[0]]), zg([...ZTR, ...ZHOLE[1]]), zg([...ZTR, ...ZHOLE[1], ...ZHOLE[0]])];   // the body: whole, holed in the chest, in the gut, in both
-const ZLG = zg([[-1, -8, -1, 2, 8, 3, 7], [-1, -8, -2, 2, 2, 4, 6], [-1, -1, -1, 2, 1, 3, 2]]);
-const ZPART = [ZLG, voxGeo(.1, ZP, [[0, -4, 0, 1, 4, 2, 1], [0, -7, 0, 1, 3, 2, 3], [0, -1, 0, 1, 1, 2, 5]], .5, 0, 1),   // what flies off one of them: a leg, an arm,
-  voxGeo(.1, ZP, [...ZHD.map(b => [b[0], b[1] - 14, ...b.slice(2)]), [-1, -1, 0, 2, 1, 1, 5]], 0, 0, .5)];                 // a head
+const ZBURST = voxGeo(.1, ZPF, ZTR, 0, 0, .5);
+const ZPART = [voxGeo(.1, ZPF, ZLEG, 0, 0, .5), voxGeo(.1, ZPF, [[0, -7, 0, 1, 7, 2, 3], [0, -1, 0, 1, 1, 2, 5]], .5, 0, 1),   // what flies off one of them: a leg, an arm,
+  voxGeo(.1, ZPF, [...ZHD.map(b => [b[0], b[1] - 14, ...b.slice(2)]), [-1, -1, 0, 2, 1, 1, 5]], 0, 0, .5)];              // a head
 const ZCAP = NPC + 40;
 const zMesh = (g, n = ZCAP) => {
   const m = new THREE.InstancedMesh(g, VOXM, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
   m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m;
 };
-const ZALL = [...ZTG.map(g => zMesh(g)), zMesh(zg(ZHD)), zMesh(zg(ZAR(-1))), zMesh(zg(ZAR(1))), zMesh(ZLG, ZCAP * 2)];   // 0 to 3 the bodies, 4 heads, 5 and 6 arms, 7 legs
-const zN = new Int32Array(8), zdead = [], _zc = [1, 1, 1], _zq = new THREE.Quaternion(), _zq2 = new THREE.Quaternion(), XV = new THREE.Vector3(1, 0, 0), ZV = new THREE.Vector3(0, 0, 1);
+const ZALL = [...ZTG.map(g => zMesh(g)), zMesh(zg(ZHD)), zMesh(zg(ZAR(-1))), zMesh(zg(ZAR(1))), zMesh(zg(ZLEG), ZCAP * 2)];   // 0 to 3 the bodies, 4 heads, 5 and 6 arms, 7 legs
+const zN = new Int32Array(8), zdead = [], _zs = [1, 1, 1], _zk = [1, 1, 1], _zl = [1, 1, 1], _zq = new THREE.Quaternion(), _zq2 = new THREE.Quaternion(), XV = new THREE.Vector3(1, 0, 0), ZV = new THREE.Vector3(0, 0, 1);
 let zCell = new Int16Array(0), zGroan = 0, zBite = 0;
 const gibSkin = z => GPART.forEach((g, k) => { gP[k].geometry = z ? ZPART[k] : g; });   // the parts that fly are a soldier's or one of theirs
-const zTint = f => { const v = .8 + .22 * Math.min(1.3, f); _zc[0] = v * .95; _zc[1] = v; _zc[2] = v * .92; };
+// No two of them need look alike: shirt, trousers, skin and build all come from the one number each is born with.
+const ZSHIRT = [[.42, .5, .62], [.6, .22, .2], [.3, .45, .3], [.75, .72, .66], [.7, .58, .25], [.38, .32, .5], [.85, .45, .15], [.3, .32, .36]];
+const ZLEGC = [[.3, .28, .25], [.22, .26, .36], [.4, .36, .28], [.16, .16, .18]], ZSKIN = [[.56, .62, .46], [.5, .58, .5], [.62, .6, .5], [.44, .5, .42]], frac = v => v - Math.floor(v);
+function zLook(f, lit, burnt) {   // sets the three tints for one of them (shirt, skin, trousers) and gives back its size
+  if (burnt) { _zs[0] = _zk[0] = _zl[0] = .2; _zs[1] = _zk[1] = _zl[1] = .18; _zs[2] = _zk[2] = _zl[2] = .16; }
+  else if (lit) { const k = .7 + .5 * Math.random(); _zs[0] = _zk[0] = _zl[0] = 2.4 * k; _zs[1] = _zk[1] = _zl[1] = 1.1 * k; _zs[2] = _zk[2] = _zl[2] = .35 * k; }
+  else { const a = ZSHIRT[(frac(f * 97.13) * 8) | 0], b = ZLEGC[(frac(f * 411.7) * 4) | 0], c = ZSKIN[(frac(f * 1713.3) * 4) | 0]; for (let k = 0; k < 3; k++) { _zs[k] = a[k]; _zl[k] = b[k]; _zk[k] = c[k]; } }
+  return .9 + .22 * frac(f * 53.71);
+}
 
-function zomBorn(i) { const o = i * NS; nP[o + 7] = .5; nP[o + 17] = mission.wave > 2 && Math.random() < .12 ? 1.9 : .75 + Math.random() * .45; }   // from the third wave a few of them run
+function zomBorn(i) { const o = i * NS; nP[o + 7] = .5; nP[o + 17] = mission.wave > 2 && Math.random() < .12 ? 1.8 + Math.random() * .2 : .75 + Math.random() * .45; }   // from the third wave a few of them run
 
 function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one at o and flies the way the blow was going
   if (limbs.length >= 48) return; const yaw = nP[o + 3], c = Math.cos(yaw), sn = Math.sin(yaw);
@@ -197,8 +220,8 @@ function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one a
 }
 
 function zomDown(o, dx, dz, pw, head, burnt) {   // it is finished: what is left of it goes over where it stood, wounds and all
-  if (zdead.length >= 40) zdead.shift(); zTint(nP[o + 17]);
-  zdead.push({ x: nP[o], y: nP[o + 1], z: nP[o + 2], yaw: nP[o + 3], ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, c: burnt ? [.2, .18, .16] : [_zc[0], _zc[1], _zc[2]] });
+  if (zdead.length >= 40) zdead.shift();
+  zdead.push({ x: nP[o], y: nP[o + 1], z: nP[o + 2], yaw: nP[o + 3], ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
 }
 
 // What a blow does to one of them. 1: it is wounded and comes on. 2: it is down and has left its body. 3: it is blown apart.
@@ -269,26 +292,25 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
 }
 
 function zParts(bits, head) { zPut((bits & 16 ? 1 : 0) | (bits & 32 ? 2 : 0), _gm); if (head) zPut(4, _gm); if (!(bits & 4)) zPut(5, _gm); if (!(bits & 8)) zPut(6, _gm); }
-function zPut(k, m) { const Mh = ZALL[k], n = zN[k]++, C = Mh.instanceColor.array; Mh.setMatrixAt(n, m); C[n * 3] = _zc[0]; C[n * 3 + 1] = _zc[1]; C[n * 3 + 2] = _zc[2]; }
+function zPut(k, m) { const Mh = ZALL[k], n = zN[k]++, C = Mh.instanceColor.array, c = k < 4 ? _zs : k < 7 ? _zk : _zl; Mh.setMatrixAt(n, m); C[n * 3] = c[0]; C[n * 3 + 1] = c[1]; C[n * 3 + 2] = c[2]; }
 
 function zomDraw(dt) {   // the walking and the fallen, each drawn from the parts it still has
   const now = performance.now() * .001; zN.fill(0);
   for (let i = 0; i < npcN; i++) {
     const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], bits = nP[o + 14], crawl = bits & 3, pace = nP[o + 13], mv = pace > 0 ? 1 : 0, busy = pace < 0 ? 1 : 0;
-    const ph = now * (crawl ? 5 : 3.2 + pace * 2) + i * 1.7, c = Math.cos(yaw), sn = Math.sin(yaw);
-    if (nP[o + 12] > 0) { const k = .7 + .5 * Math.random(); _zc[0] = 2.4 * k; _zc[1] = 1.1 * k; _zc[2] = .35 * k; } else zTint(nP[o + 17]);
-    _gy.setFromAxisAngle(UPV, yaw); _gs.setScalar(1);
+    const ph = now * (crawl ? 5 : 3.2 + pace * 2) + i * 1.7, c = Math.cos(yaw), sn = Math.sin(yaw), sc = zLook(nP[o + 17], nP[o + 12] > 0, 0);
+    _gy.setFromAxisAngle(UPV, yaw); _gs.setScalar(sc);
     _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, (crawl ? -.5 : -.16) - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
-    _gm.compose(_gp.set(x, y + (crawl ? .16 : .8 + Math.abs(Math.cos(ph)) * .03 * mv), z), _gq, _gs).multiply(_gl.makeTranslation(0, -.8, 0));
+    _gm.compose(_gp.set(x, y + (crawl ? .16 : .8 * sc + Math.abs(Math.cos(ph)) * .03 * mv), z), _gq, _gs).multiply(_gl.makeTranslation(0, -.8, 0));
     zParts(bits, 1);
     for (let s = -1; s < 2; s += 2) if (!(bits & (s < 0 ? 1 : 2)))   // a leg it still has walks, or trails behind one that drags itself
-      zPut(7, _gl.compose(_gp.set(x + s * .1 * c, y + (crawl ? .14 : .8), z - s * .1 * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? -1.45 : s * Math.sin(ph) * .55 * mv)), _gs));
+      zPut(7, _gl.compose(_gp.set(x + s * .1 * sc * c, y + (crawl ? .14 : .8 * sc), z - s * .1 * sc * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? -1.45 : s * Math.sin(ph) * .55 * mv)), _gs));
   }
   for (let i = zdead.length - 1; i >= 0; i--) {
     const b = zdead[i]; if ((b.t -= dt) <= 0) { zdead.splice(i, 1); continue; }
-    const crawl = b.bits & 3, c = Math.cos(b.yaw), sn = Math.sin(b.yaw); _zc[0] = b.c[0]; _zc[1] = b.c[1]; _zc[2] = b.c[2];
+    const crawl = b.bits & 3, c = Math.cos(b.yaw), sn = Math.sin(b.yaw), sc = zLook(b.f, 0, b.burnt);
     if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);
-    _gy.setFromAxisAngle(UPV, b.yaw); _gs.setScalar(Math.min(1, b.t / .5));
+    _gy.setFromAxisAngle(UPV, b.yaw); _gs.setScalar(sc * Math.min(1, b.t / .5));
     if (crawl) _gm.compose(_gp.set(b.x, b.y + .16, b.z), _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, -.5 - .6 * b.ang)), _gs).multiply(_gl.makeTranslation(0, -.8, 0));   // one that dragged itself goes down on its face
     else _gm.compose(_gp.set(b.x, b.y + .18 * Math.sin(b.ang), b.z), _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy), _gs);
     zParts(b.bits, b.head);
@@ -569,10 +591,10 @@ export function addSoldier(x, z, sq, role) {
 
 export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot at (hx, hy, hz) from his feet, 4 burns
   const zb = mission.zom ? zomHit(i, ex, ez, pw, how, hx, hy, hz) : 0; if (zb === 1) return;   // one of the dead: wounded, and still coming
-  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = (zb ? ZTG[0] : SOLG).userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = (zb ? ZBURST : SOLG).userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
   if (zb === 2) { /* it has left its own body */ } else if (!zb && how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
   else {
-  wet('gore', x, y, z, .8);
+  wet('gore', x, y, z, .8); stain(x, y + .9, z, ux, uz, 6);
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   }
@@ -592,7 +614,7 @@ export function npcScare(x, z, Rr) {
 export function bullet(x, y, z, q, dmg, acc) {
   const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
   if (t >= 0 && t < d - 1.5) return;
-  fx(x, y, z, dx / d * 120, dy / d * 120, dz / d * 120, .3, Math.min(.6, d / 120), 1, 0);
+  tracer(x, y, z, dx / d, dy / d, dz / d, d, .05, 170, 9);
   if (Math.random() < .3 && !sample('rifle', Math.min(.45, 5 / (6 + d)), { x, y, z }, 0, 1, 80)) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
   if (Math.random() < acc) hurt(dmg, x, z);
 }
@@ -657,7 +679,7 @@ export function stepMission(dt) {
       }
       if (b < 0) continue;
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
-      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
+      tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
       if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
       continue;
     }

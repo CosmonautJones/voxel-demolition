@@ -112,7 +112,7 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore'];
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'ric'];
 const smp = {}, smpAt = {};
 function loadSamples() {
   for (const n of SND) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {

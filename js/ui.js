@@ -96,7 +96,7 @@ document.addEventListener('wheel', e => {   // the wheel steps through the weapo
 function cycle(dir) {   // the next weapon you may use here, or in build mode the next thing to build
   const job = mission.on && mission.c;
   if (build.on) { command('Digit' + ((build.item + dir + BUILDS.length) % BUILDS.length + 1)); return; }
-  for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command('Digit' + (d + 1) % 10); return; } }
+  for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
 }
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
@@ -120,8 +120,8 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if (c === 'Backquote') S.statsOn = !S.statsOn;
   else if (c === 'KeyL') { setTod(S.tod + 1); save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }
   else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
-  else if (/^Digit\d$/.test(c)) {   // scenes while the menu is up, weapons in play (0 is the tenth)
-    const d = (+c[5] + 9) % 10;
+  else if (/^Digit\d$/.test(c) || c === 'Minus') {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
+    const d = c === 'Minus' ? 10 : (+c[5] + 9) % 10;
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BUILDS.length) { build.item = d; tone('square', 950, 700, .04, .025); } }
     else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
@@ -168,6 +168,7 @@ const ICON = {
   drum: svg('M7 4.5h10v15H7zM7 9.5h10M7 14.5h10M10.5 4.5V3h3v1.5'),
   pit: svg('M3 20h18M5.5 20v-2.5h13V20', 'M12 4c.6 2.6 3.6 4.2 3.6 7.6a3.6 3.6 0 0 1-7.2 0c0-1.6.8-2.6 1.7-3.5c.1 1.5.7 2.3 1.5 2.5c.3-2.2-.5-4.3.4-6.6z'),
   shotgun: svg('M2 9.5h13.5v3H10l-1.2 2.2H5.6l.7-2.2H2zM15.5 9.5H22M15.5 12H21M6 14.7l-1.5 4.8'),
+  mg: svg('M2 9h11v3.5H2zM13 10h9M13 11.6h7M4.5 12.5l-1.2 4.5M8.5 12.5v5.5h3.2v-5.5M17 11.6l-1.5 5M17 11.6l1.5 5'),
   hose: svg('M3 16c4 0 4-7 8-7h4M15 6.5v5h4v-5z', 'M20.5 14c1 1.4 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.6 1.5-3z'),
   stress: svg('M4 18h16M5 14l4.5-4.5 4 3 5-6.5', 'M18.5 5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
   more: svg('M4 12h0', 'M5 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM12 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM19 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2z'),
@@ -188,7 +189,7 @@ export function drawBar() {
     : drv ? `<div class="chips"><b>Tank</b>${hint('W A S D', 'Drive')}${hint('LMB', 'Fire')}${hint('Z', 'Get out')}</div>`
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
-    : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="Digit${(i + 1) % 10}">${ICON[n]}<u>${(i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
+    : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[n]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
     const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);

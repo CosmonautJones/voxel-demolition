@@ -17,13 +17,13 @@ import {
 } from './world.js';
 import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
-  fx, fires, resetFx, stepFx, stepFires,
+  fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay } from './cinema.js';
 import {
-  hammer, gun, sgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
+  hammer, gun, sgun, mgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
   updateCharges, aimP, aim, shots, shoot, stepShots, flyby, fire,
   airstrike, meteors, nukeCall, updateWeapons, holeOpen, stepHole,
   nkBall, nkRing, nukeDetonate, stepNuke,
@@ -174,7 +174,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
       playGroan(S.peakLoad, { x: S.groanX, y: S.groanY, z: S.groanZ });
     }
   } else if (S.groanT > 0) S.groanT -= dt;
-  stepDust(dt); stepFx(dt); stepFires(dt);
+  stepDust(dt); stepFx(dt); stepFires(dt); stepTracers(dt);
   if (S.msgT > 0 && (S.msgT -= rdt) <= 0) msgEl.style.opacity = 0;
   uploadLayers();
 }
@@ -232,7 +232,7 @@ window.DEMO = {
   get settings() { return { ...settings }; },
   audioInit,
   audio: getAudioInfo,
-  viewmodels: { hammer, gun, sgun, hands },
+  viewmodels: { hammer, gun, sgun, mgun, hands }, fxCount,
   sapM,
   fldH: getFldH,
   markers: getMarkers,

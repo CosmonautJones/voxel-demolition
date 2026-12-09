@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { VS, HALF, G, GLASS, FUEL, SAND, hash3 } from './constants.js';
 import { fuelQ, hole } from './state.js';
-import { scene, boxGeo, solidMat } from './render.js';
+import { scene, camera, boxGeo, solidMat } from './render.js';
 import { W, inst, LS, LG, layerOf, solidW, placeRubble } from './world.js';
 
 // ───────────────────────── shared FX primitives (used by weapons, vehicles, mission, ai)
@@ -156,7 +156,7 @@ export const fxMat = new THREE.ShaderMaterial({
   fragmentShader: 'varying float vA;varying float vH;uniform float uLin;void main(){vec2 c=gl_PointCoord-.5;float a=smoothstep(1.,0.,dot(c,c)*4.);vec3 k=mix(vec3(.11,.1,.095),mix(vec3(2.6,.75,.08),vec3(3.2,2.8,2.),smoothstep(.55,1.,vH)),smoothstep(0.,.5,vH));gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA);}'
 });
 export const fxPts = new THREE.Points(fxGeo, fxMat); fxPts.frustumCulled = false; fxPts.renderOrder = 2; scene.add(fxPts);
-export function resetFx() { fLife.fill(0); fLive = true; fires.length = 0; }
+export function resetFx() { fLife.fill(0); fLive = true; fires.length = 0; tr.length = 0; trM.count = 0; spI = 0; spM.count = 0; }
 export function fx(x, y, z, vx, vy, vz, size, life, heat, up) {
   const i = fHead, o = i * 3; fHead = (fHead + 1) % MAXF; fLive = true;
   fPos[o] = x; fPos[o + 1] = y; fPos[o + 2] = z; fVel[o] = vx; fVel[o + 1] = vy; fVel[o + 2] = vz;
@@ -189,6 +189,39 @@ export function stepFires(dt) {
     if (Math.random() < dt * 14) fx(f[0] + (Math.random() - .5) * f[4], f[1], f[2] + (Math.random() - .5) * f[4], Math.random() - .5, 1.5 + Math.random() * 2, Math.random() - .5, f[4] * (1 + Math.random()), 2.5 + Math.random() * 3, Math.random() < .4 ? .7 : .12, 1.6);
   }
 }
+
+// ───────────────────────── tracers
+// Every bullet draws a bright streak from the muzzle to where it lands, long enough to follow by eye. A streak a long
+// way off is drawn thicker, so a shot from across the yard is as easy to see as one from beside you.
+const TRN = 192, tr = [], trM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.9, .7), fog: false, toneMapped: false }), TRN);
+trM.count = 0; trM.frustumCulled = false; scene.add(trM);
+const _trM = new THREE.Matrix4(), _trQ = new THREE.Quaternion(), _trP = new THREE.Vector3(), _trS = new THREE.Vector3(), _trD = new THREE.Vector3(), _trF = new THREE.Vector3(0, 0, -1);
+export function tracer(x, y, z, dx, dy, dz, dist, w = .045, spd = 200, len = 8) { if (tr.length >= TRN) tr.shift(); tr.push([x, y, z, dx, dy, dz, dist, w, spd, len, 0]); }
+export function stepTracers(dt) {
+  let n = 0; const cp = camera.position;
+  for (let i = tr.length - 1; i >= 0; i--) {
+    const b = tr[i], far = (b[10] += dt) * b[8], head = Math.min(b[6], far), tail = Math.max(0, far - b[9]);
+    if (tail >= b[6]) { tr.splice(i, 1); continue; }
+    const mid = (head + tail) / 2, w = b[7] * Math.max(1, Math.hypot(b[0] + b[3] * mid - cp.x, b[1] + b[4] * mid - cp.y, b[2] + b[5] * mid - cp.z) / 12);
+    _trQ.setFromUnitVectors(_trF, _trD.set(b[3], b[4], b[5]));
+    trM.setMatrixAt(n++, _trM.compose(_trP.set(b[0] + b[3] * tail, b[1] + b[4] * tail, b[2] + b[5] * tail), _trQ, _trS.set(w, w, Math.max(.05, head - tail))));
+  }
+  trM.count = n; if (n) trM.instanceMatrix.needsUpdate = true;
+}
+
+// ───────────────────────── blood on the ground: flat squares on the block grid, the oldest painted over once there are enough
+const SPN = 600, spM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c0909, roughness: .32, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SPN);
+spM.count = 0; spM.frustumCulled = false; spM.receiveShadow = true; scene.add(spM);
+let spI = 0;
+export function splat(x, z, n, spread, dx = 0, dz = 0) {   // n squares round (x, z), thrown the way (dx, dz) points
+  for (let k = 0; k < n; k++) {
+    const r = Math.random() * spread * 1.6, s = VS * (Math.random() < .3 ? 2 : 1), i = spI++ % SPN;
+    const px = (Math.floor((x + dx * r + (Math.random() - .5) * spread) / VS) + (s > VS ? 1 : .5)) * VS, pz = (Math.floor((z + dz * r + (Math.random() - .5) * spread) / VS) + (s > VS ? 1 : .5)) * VS;
+    spM.setMatrixAt(i, _trM.makeScale(s, 1, s).setPosition(px, .012 + (i % 7) * .0006, pz));
+  }
+  spM.count = Math.min(SPN, spI); spM.instanceMatrix.needsUpdate = true;
+}
+export const fxCount = () => ({ tracers: tr.length, splats: spM.count });
 
 // ───────────────────────── block models
 // Soldiers, guns, vehicles, the jet and the brute are built the way the buildings are, from small blocks.
