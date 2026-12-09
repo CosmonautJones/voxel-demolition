@@ -55,7 +55,7 @@ In the jet: it flies toward wherever you look, W and S are the throttle, left cl
 
 As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
-The menu has two tabs. **Campaign** is six jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
+The menu has two tabs. **Campaign** is seven jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
 
 Sites: office block, tower, domino row, house, city (nine lots, 239,000 voxels), Metropolis (614,000 voxels, towers up to 57 m) and the enemy base, which is a mission.
 
@@ -80,7 +80,7 @@ Touch support has been played on one recent iPhone, where the City scene ran at 
 
 ## The campaign
 
-Six jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
+Seven jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
 
 1. **First contract:** bring the tower down with the hammer and charges.
 2. **Clean drop:** drop the middle tower of three and keep both neighbours standing.
@@ -88,6 +88,7 @@ Six jobs built from the same pieces. Each limits what you may use, some run agai
 4. **Titan:** kill the titan before half the city is gone.
 5. **Rampage:** flatten the base as the brute before the clock runs out.
 6. **Stronghold:** the whole fortress, described below. Jet, tank, brute, charges, rockets, airstrikes, hand beams and the shotgun are all allowed.
+7. **Last stand:** wave defence, described below. Hammer, rockets, airstrikes, hand beams, the shotgun and charges.
 
 ## The stronghold
 
@@ -111,6 +112,21 @@ The enemy base is the one site with a goal. You start in the jet, inbound, and h
 - **Ending:** winning or failing returns you to the menu with the time, a score and a count of soldiers, guns and vehicles. Start flies it again.
 
 The launchers, guns, soldiers and vehicles are small block models outside the voxel grid; the base itself is ordinary destructible structure. A destroyed truck or tank is left as a burnt wreck, the tank with its turret knocked off its ring, and everything that dies throws off some of its own blocks.
+
+## Last stand (wave defence)
+
+![A wave inside the walls at dusk](shots/laststand.jpg)
+
+The other way round: you hold a headquarters tower in a walled yard and the enemy comes to you, eight waves from the edges of the map, from one side at first and from all four by the end. It is in Free play and is the seventh campaign job.
+
+- **Riflemen** close on the tower and hold a ring round it; the ones near you fight you with the usual squad tactics.
+- **Sappers** wear sand colour. They run to the tower's wall, kneel for two seconds, leave a blinking charge that goes off three seconds later, get clear and come back for another. Two soldiers in five are sappers.
+- **Tanks** arrive from the third wave. They do not use the gates: they drive through your walls, which opens new ways in for everyone behind them, park 13 m out and shell the upper floors. Close to one, every third shell is for you.
+- **Your side:** two gun posts in the yard fire at the nearest soldier they can see inside 20 m. They die with the steel post they stand on. Low walls give you cover, and charges laid in a gateway can be blown under a wave as it comes through.
+- **Losing:** the tower is a real structure, so it does not wear down evenly. Holes high up cost little; lose its footing and it comes down in one go. The job fails when 40% of it is gone, or when you are.
+- **Between waves** there are nine seconds and half your hull back. A wave that is not finished after 80 seconds is joined by the next, and the last few soldiers of a wave stop skirmishing and rush the wall with charges.
+
+The enemy finds its way with a second path map, flooded from the ground round the tower instead of from you, so a wall that falls or a tank's breach changes their route within a second.
 
 ## The brute
 
@@ -138,7 +154,7 @@ There is no network model and no API key. Both run in the page, against the same
 - **Rubble:** bodies that come to rest are written back into the grid, and loose fragments settle into piles with a 45° angle of repose, so debris can be walked on and broken again.
 - **Black hole:** the weapon fires a seed that opens where it lands and feeds for five seconds. Voxels are torn loose by random probes inside a reach that grows from 5 to 14 m, likelier near the middle and for weak materials. Fragments and falling bodies spiral in and are swallowed, the solver brings down whatever was standing on the missing structure, and at the end the hole collapses and throws the rest back out. A typical one swallows about 11,000 blocks.
 - **Block models:** the soldiers, gun mounts, truck, tanks, jet and brute are built like the buildings, from small blocks (10 cm for a soldier, 25 cm for the brute). Each part is a short list of painted boxes that is turned into one mesh of its outside faces, with the shade of the corners baked into the vertex colours, so a model costs one draw call per moving part. Soldiers are three instanced meshes (body and two legs that swing from the hip). The titan was always blocks; it now has a waist, thinner upper limbs, a mouth and a furnace open in its chest.
-- **Soldier tactics:** one flood fill from the player's position gives the walking distance from every metre of open ground, so 72 soldiers share one path map: closing in is a step to the lowest neighbour, and going round a side is the same step biased along the contour. Sight is one voxel ray per soldier, eight soldiers a frame in turn. Cover is a spot a few metres away with a wall between it and the player and a clear walk to it; the firing position is a step or two out to the side with a clear line. All of it costs about a third of a millisecond a frame.
+- **Soldier tactics:** one flood fill from the player's position gives the walking distance from every metre of open ground, so 72 soldiers share one path map: closing in is a step to the lowest neighbour, and going round a side is the same step biased along the contour. A way between two squares only counts if every block on the line between their middles is clear, so a wall thinner than a square still blocks it, and soldiers walk those checked lines. Sight is one voxel ray per soldier, eight soldiers a frame in turn. Cover is a spot a few metres away with a wall between it and the player and a clear walk to it; the firing position is a step or two out to the side with a clear line. All of it costs about a third of a millisecond a frame.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
 - **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
 - **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer, blast or falling debris) explodes a moment later and throws the wreck.
@@ -148,6 +164,8 @@ There is no network model and no API key. Both run in the page, against the same
 Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standing still, 59 during a titan rampage, 57 for the first seconds of a nuke, 58 in the jet, 59 with the brute running through it and 59 with a black hole open. The glow pass made no measurable difference to those numbers on that machine; it has not been measured on a phone. The city holds 60 throughout. Memory actually touched by the page, read ten seconds after a scene loads: 117 MB for the Tower, 172 MB for the City and 244 MB for Metropolis. It has not been measured on weaker hardware; the page lowers its render resolution on its own if the frame rate drops below 26.
 
 The stronghold has not been run in a visible window yet. Drawing one frame of it with its shadow pass took 5.9 ms in a background pane on the same machine, against 8.3 ms for Metropolis, and its 140 soldiers cost about half a millisecond a frame.
+
+Last stand has been balanced by script only: a scripted defender that kills about one soldier a second and hits a tank every second wins all eight waves in about four and a half minutes, slower ones are overrun in the last wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
 
 ## Known limits
 
