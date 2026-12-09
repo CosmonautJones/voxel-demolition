@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   VS, INV, NY, GLASS, WATER, G, PW, PH, BRP, clampv, wrapA, ease, lerp,
 } from './constants.js';
-import { S, touchUI, pl, keys, mission, hero, later, hooks } from './state.js';
+import { S, touchUI, settings, pl, keys, mission, hero, later, hooks } from './state.js';
 import { scene, camera, skyHit } from './render.js';
 import { tone, boom } from './audio.js';
 import { W, delVox, solidW, raycast, damageSphere } from './world.js';
@@ -141,7 +141,10 @@ export function updateJet(dt) {
   if (J.pilot) {
     pl.yaw += (((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0)) * 1.4 - S.tS * 2) * dt;
     pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.2, 1.2);
-    if (touchUI) J.thr = 50 + S.tF * (S.tF > 0 ? 35 : 24);
+    if (touchUI) {   // touch: the left stick flies the jet by itself, across to turn and up or down for the nose, so the right thumb is free for Fire; speed holds at cruise
+      if (Math.abs(S.tF) > .12) pl.pitch = clampv(pl.pitch + S.tF * (settings.invY ? -1 : 1) * .8 * dt, -1.2, 1.2);
+      J.thr = 50;
+    }
     else J.thr = clampv(J.thr + ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0)) * 30 * dt, 26, 85);
     if (Math.hypot(J.pos.x - W.CX, J.pos.z - W.CZ) > 440) pl.yaw += clampv(wrapA(Math.atan2(J.pos.x - W.CX, J.pos.z - W.CZ) - pl.yaw), -1, 1) * 1.8 * dt;
     if (J.pos.y > 240) pl.pitch = Math.min(pl.pitch, -.15);

@@ -75,7 +75,7 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **Fire:** hold to shoot, and drag from the button to aim with the same thumb. Smash is the heavy hammer blow and Jump jumps.
 - **Bottom row:** the nine weapons, as icons. The name shows for a moment when you switch.
 - **Top right:** Charge, Blow (appears once charges are set), Engineer, Titan, Jet, Brute, Tank, Replay and Menu. A campaign job hides the ones it does not allow. Rebuilding the site and the cinematic camera switch are in the menu. Tap the site name for frame rate and block counts.
-- **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, Fire launches missiles and Nuke drops one. On a strike the buttons are Bomb and Flare.
+- **In the jet:** the left stick flies it, across to turn and up or down for the nose (the Invert Y setting flips that), at a steady cruising speed; the right thumb can still tilt the nose and aim, Fire launches missiles and Nuke drops one. On a strike the buttons are Bomb and Flare.
 - **As the brute:** Fire becomes Punch, Smash becomes Slam (a dive when you are in the air), Jump is the leap and a Beam button appears: hold it to fire.
 - **Hammer power:** tap the hammer again to step it through ×1, ×2, ×4 and ×0.5.
 
