@@ -1,8 +1,15 @@
 // ───────────────────────── audio (synthesised Web Audio)
-import { clampv } from './constants.js';
-import { settings } from './state.js';
+import { CONC, BRICK, WOOD, GLASS, RUB, STEEL, clampv } from './constants.js';
+import { S, settings } from './state.js';
+import { camera } from './render.js';
 
-let AC = null, OUT = null, masterG = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null;
+let AC = null, OUT = null, masterG = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null, groanG = null;
+
+// Read-only telemetry & per-material-family cooldowns
+let lastPan = 0, lastDist = 0, lastMat = null, groanCount = 0;
+const matEvents = { glass: 0, steel: 0, wood: 0, masonry: 0 };
+const matCool = { glass: 0, steel: 0, wood: 0, masonry: 0 };
+const MAT_CD = { glass: 55, steel: 65, wood: 65, masonry: 75 };
 
 export function applyVolume() {
   if (!AC || !masterG) return;
@@ -22,9 +29,44 @@ export function audioInit() {
     masterG = AC.createGain();
     applyVolume();
     OUT.connect(masterG); masterG.connect(AC.destination);
+    groanG = AC.createGain(); groanG.gain.value = 1; groanG.connect(OUT);
     engG = noiseLoop(240, .6); humG = noiseLoop(1500, 8);
     if (AC.state === 'suspended') AC.resume().catch(() => {});
-  } catch (e) { AC = OUT = masterG = engG = humG = null; }
+  } catch (e) { AC = OUT = masterG = engG = humG = groanG = null; }
+}
+
+function spatialParams(pos, rolloff = 0.06) {
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+    return { pan: 0, gain: 1, dist: 0 };
+  }
+  const cp = camera.position, q = camera.quaternion;
+  if (
+    !Number.isFinite(cp.x) || !Number.isFinite(cp.y) || !Number.isFinite(cp.z) ||
+    !Number.isFinite(q.x) || !Number.isFinite(q.y) || !Number.isFinite(q.z) || !Number.isFinite(q.w)
+  ) {
+    return { pan: 0, gain: 1, dist: 0 };
+  }
+  const rx = 1 - 2 * (q.y * q.y + q.z * q.z);
+  const ry = 2 * (q.x * q.y + q.z * q.w);
+  const rz = 2 * (q.x * q.z - q.y * q.w);
+  const dx = pos.x - cp.x, dy = pos.y - cp.y, dz = pos.z - cp.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(dist)) return { pan: 0, gain: 1, dist: 0 };
+  const rawPan = dist > 0.25 ? (dx * rx + dy * ry + dz * rz) / dist : 0;
+  const pan = Number.isFinite(rawPan) ? clampv(rawPan, -1, 1) : 0;
+  const rawGain = Number.isFinite(rolloff) && rolloff > 0 ? 1 / (1 + dist * rolloff) : 1;
+  const gain = Number.isFinite(rawGain) ? clampv(rawGain, 0, 1) : 1;
+  lastPan = pan;
+  lastDist = dist;
+  return { pan, gain, dist };
+}
+
+function destFor(pos, pan, bus = OUT) {
+  if (!pos || typeof AC.createStereoPanner !== 'function') return bus;
+  const p = AC.createStereoPanner();
+  p.pan.setValueAtTime(Number.isFinite(pan) ? clampv(pan, -1, 1) : 0, AC.currentTime);
+  p.connect(bus);
+  return p;
 }
 
 export function noiseLoop(freq, q) {   // a filtered noise bed whose gain the game drives (jet engine, beam)
@@ -33,26 +75,154 @@ export function noiseLoop(freq, q) {   // a filtered noise bed whose gain the ga
   s.connect(f); f.connect(g); g.connect(OUT); s.start(); return g.gain;
 }
 
-export function tone(type, f0, f1, dur, vol) {
+export function tone(type, f0, f1, dur, vol, pos = null, rolloff = 0.05) {
   if (!AC) return;
+  const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
+  if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(f0) || f0 <= 0 || !Number.isFinite(f1) || f1 <= 0) return;
   const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
-  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  o.connect(g); g.connect(OUT); o.start(t); o.stop(t + dur);
+  o.type = type; o.frequency.setValueAtTime(Math.max(1, f0), t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(destFor(pos, sp.pan)); o.start(t); o.stop(t + dur);
 }
 
-export function boom(vol, cutoff, dur) {
+export function boom(vol, cutoff, dur, pos = null, rolloff = 0.06) {
   if (!AC) return;
+  const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
+  if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cutoff) || cutoff <= 0) return;
   const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  const cf = pos && Number.isFinite(rolloff) && rolloff > 0 ? Math.max(80, cutoff * (0.45 + 0.55 * sp.gain)) : cutoff;
   s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass';
-  f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(Math.max(50, cutoff * .15), t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(OUT); s.start(t, Math.random(), dur);
+  f.frequency.setValueAtTime(cf, t); f.frequency.exponentialRampToValueAtTime(Math.max(50, cf * .15), t + dur);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); s.start(t, Math.random(), dur);
 }
 
-export function boomThrottled(vol, cutoff, dur, ms = 70) {
+export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0.06) {
   const now = performance.now();
-  if (now - lastBoom > ms) { lastBoom = now; boom(vol, cutoff, dur); }
+  if (now - lastBoom > ms) { lastBoom = now; boom(vol, cutoff, dur, pos, rolloff); }
+}
+
+function matFamily(m) {
+  if (m === GLASS) return 'glass';
+  if (m === STEEL) return 'steel';
+  if (m === WOOD) return 'wood';
+  if (m === CONC || m === BRICK || m === RUB) return 'masonry';
+  return null;
+}
+
+export function playMatImpact(matId, count = 1, pos = null, intensity = 1) {
+  if (!AC || !Number.isFinite(count) || count <= 0 || !Number.isFinite(intensity)) return;
+  const fam = matFamily(matId);
+  if (!fam) return;
+  const now = performance.now();
+  if (now - matCool[fam] < MAT_CD[fam]) return;
+  const sp = spatialParams(pos, 0.055);
+  const scale = clampv(intensity * (0.45 + Math.min(1, Math.log10(count + 1) * 0.55)), 0.15, 1.2) * sp.gain;
+  if (!Number.isFinite(scale) || scale < 0.015) return;
+  matCool[fam] = now;
+  lastMat = fam;
+  matEvents[fam]++;
+
+  const t = AC.currentTime, dest = destFor(pos, sp.pan);
+  if (fam === 'glass') {
+    const dur = 0.16 + Math.min(0.16, count * 0.004);
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+    s.buffer = noiseBuf; s.loop = true; f.type = 'highpass';
+    f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(1800, t + dur);
+    g.gain.setValueAtTime(0.22 * scale, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random(), dur);
+    const pings = count > 6 ? 3 : 2;
+    for (let k = 0; k < pings; k++) {
+      const st = t + k * (0.022 + Math.random() * 0.018), pd = 0.07 + Math.random() * 0.07;
+      const o = AC.createOscillator(), og = AC.createGain();
+      const f0 = 2300 + Math.random() * 3200;
+      o.type = k & 1 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(f0, st); o.frequency.exponentialRampToValueAtTime(f0 * 0.88, st + pd);
+      og.gain.setValueAtTime(0.06 * scale, st); og.gain.exponentialRampToValueAtTime(0.001, st + pd);
+      o.connect(og); og.connect(dest); o.start(st); o.stop(st + pd);
+    }
+  } else if (fam === 'steel') {
+    const jitter = 0.9 + Math.random() * 0.2;
+    const freqs = [420 * jitter, 1180 * jitter, 2310 * jitter];
+    const amps = [0.09, 0.07, 0.045];
+    const durs = [0.34, 0.26, 0.19];
+    for (let k = 0; k < 3; k++) {
+      const o = AC.createOscillator(), og = AC.createGain();
+      o.type = k === 1 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(freqs[k], t); o.frequency.exponentialRampToValueAtTime(freqs[k] * 0.96, t + durs[k]);
+      og.gain.setValueAtTime(amps[k] * scale, t); og.gain.exponentialRampToValueAtTime(0.001, t + durs[k]);
+      o.connect(og); og.connect(dest); o.start(t); o.stop(t + durs[k]);
+    }
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+    s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = 1600 * jitter; f.Q.value = 3;
+    g.gain.setValueAtTime(0.16 * scale, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+    s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random(), 0.065);
+  } else if (fam === 'wood') {
+    const o = AC.createOscillator(), og = AC.createGain(), wd = 0.09 + Math.random() * 0.05;
+    const f0 = 240 + Math.random() * 60;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(105 + Math.random() * 25, t + wd);
+    og.gain.setValueAtTime(0.18 * scale, t); og.gain.exponentialRampToValueAtTime(0.001, t + wd);
+    o.connect(og); og.connect(dest); o.start(t); o.stop(t + wd);
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), nd = 0.11 + Math.random() * 0.07;
+    s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = 600 + Math.random() * 140; f.Q.value = 2.2;
+    g.gain.setValueAtTime(0.18 * scale, t); g.gain.exponentialRampToValueAtTime(0.001, t + nd);
+    s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random(), nd);
+  } else {
+    const nd = 0.14 + Math.min(0.14, count * 0.004);
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+    s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass';
+    f.frequency.setValueAtTime(920, t); f.frequency.exponentialRampToValueAtTime(180, t + nd);
+    g.gain.setValueAtTime(0.22 * scale, t); g.gain.exponentialRampToValueAtTime(0.001, t + nd);
+    s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random(), nd);
+    const o = AC.createOscillator(), og = AC.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(122 + Math.random() * 20, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.11);
+    og.gain.setValueAtTime(0.14 * scale, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    o.connect(og); og.connect(dest); o.start(t); o.stop(t + 0.11);
+  }
+}
+
+export function playMatBatch(counts, pos = null, intensity = 1) {
+  if (!AC || !counts) return;
+  const g = counts[GLASS], st = counts[STEEL], w = counts[WOOD], ma = counts[CONC] + counts[BRICK] + counts[RUB];
+  if (g > 0) playMatImpact(GLASS, g, pos, intensity);
+  if (st > 0) playMatImpact(STEEL, st, pos, intensity);
+  if (w > 0) playMatImpact(WOOD, w, pos, intensity);
+  if (ma > 0) playMatImpact(CONC, ma, pos, intensity);
+}
+
+export function playGroan(load, pos = null) {
+  if (!AC || !groanG || !Number.isFinite(load)) return;
+  const sp = spatialParams(pos, 0.04);
+  if (sp.gain < 0.03) return;
+  const stress = clampv((load - 0.65) / 0.35, 0.15, 1);
+  const amp = stress * 0.22 * sp.gain;
+  if (!Number.isFinite(amp) || amp < 0.004) return;
+  const t = AC.currentTime, dur = 0.95 + Math.random() * 0.55;
+  groanG.gain.cancelScheduledValues(t);
+  groanG.gain.setValueAtTime(1, t);
+  groanCount++;
+
+  const dest = destFor(pos, sp.pan, groanG);
+  const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
+  const f0 = 62 + Math.random() * 32;
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f0 * (0.72 + Math.random() * 0.1), t + dur);
+  f.type = 'bandpass'; f.frequency.setValueAtTime(145 + stress * 105, t); f.Q.value = 4.2;
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(amp, t + 0.09);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(f); f.connect(g); g.connect(dest); o.start(t); o.stop(t + dur);
+
+  const s = AC.createBufferSource(), nf = AC.createBiquadFilter(), ng = AC.createGain();
+  s.buffer = noiseBuf; s.loop = true;
+  nf.type = 'bandpass'; nf.frequency.value = 210 + stress * 120; nf.Q.value = 3.5;
+  ng.gain.setValueAtTime(0.001, t);
+  ng.gain.linearRampToValueAtTime(amp * 0.35, t + 0.12);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(nf); nf.connect(ng); ng.connect(dest); s.start(t, Math.random(), dur);
 }
 
 export function silenceLoops() {
@@ -60,6 +230,10 @@ export function silenceLoops() {
   const t = AC.currentTime;
   engG.setTargetAtTime(0, t, .05);
   humG.setTargetAtTime(0, t, .05);
+  if (groanG) {
+    groanG.gain.cancelScheduledValues(t);
+    groanG.gain.setTargetAtTime(0, t, .04);
+  }
 }
 
 export function setEngGain(v, tc = .15) {
@@ -71,5 +245,15 @@ export function setHumGain(v, tc = .05) {
 }
 
 export function getAudioInfo() {
-  return { ready: !!AC, state: AC ? AC.state : null, gain: masterG ? masterG.gain.value : null };
+  return {
+    ready: !!AC,
+    state: AC ? AC.state : null,
+    gain: masterG ? masterG.gain.value : null,
+    lastPan,
+    lastDist,
+    lastMat,
+    matEvents: { ...matEvents },
+    groanCount,
+    groanPos: { load: S.peakLoad, x: S.groanX, y: S.groanY, z: S.groanZ },
+  };
 }

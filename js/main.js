@@ -10,7 +10,7 @@ import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
   placeSun, setTod, initPost, R,
 } from './render.js';
-import { applyVolume, audioInit, setEngGain, getAudioInfo } from './audio.js';
+import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo } from './audio.js';
 import {
   W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, setGrid,
   resizeLayer, anyDirty, bakeAO, uploadLayers, damageSphere,
@@ -23,7 +23,7 @@ import { solve, solveAll, chunks, stepChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay } from './cinema.js';
 import {
-  updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
+  hammer, gun, sgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
   updateCharges, aimP, aim, shots, shoot, stepShots, flyby, fire,
   airstrike, meteors, nukeCall, updateWeapons, holeOpen, stepHole,
   nkBall, nkRing, nukeDetonate, stepNuke,
@@ -83,7 +83,7 @@ function reset() {
   S.nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = R.HEMI;
   titan.on = false; titan.root.visible = tBeam.visible = false;
   jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; S.mode = 'foot'; S.firing = false;
-  eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); S.cineCool = 0; S.timeScale = 1; cool.fill(0); S.solveWait = 0;
+  eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); S.cineCool = 0; S.timeScale = 1; cool.fill(0); S.solveWait = 0; S.peakLoad = 0; S.groanT = 0;
   const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, res = (wide || SCENES[S.level].grid > 320) && !touchUI ? 4096 : 2048, sk = ext / 27;
   placeSun(); sc.far = 120 * sk;
   if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
@@ -160,6 +160,13 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
     const t0 = performance.now(); solve(); S.solveMs = performance.now() - t0; S.solveWait = Math.min(.45, S.solveMs * .003);
     S.structDirty = anyDirty(); if (!S.structDirty) S.blast = null;
   } else if (!S.structDirty) S.blast = null;
+  if (S.peakLoad >= 0.65 && LS.m.count > 60) {
+    if ((S.groanT -= dt) <= 0) {
+      const stress = clampv((S.peakLoad - 0.65) / 0.35, 0, 1);
+      S.groanT = 1.9 - stress * 1.05 + Math.random() * 0.6;
+      playGroan(S.peakLoad, { x: S.groanX, y: S.groanY, z: S.groanZ });
+    }
+  } else S.groanT = 0;
   stepDust(dt); stepFx(dt); stepFires(dt);
   if (S.msgT > 0 && (S.msgT -= rdt) <= 0) msgEl.style.opacity = 0;
   uploadLayers();
@@ -217,6 +224,7 @@ window.DEMO = {
   get settings() { return { ...settings }; },
   audioInit,
   audio: getAudioInfo,
+  viewmodels: { hammer, gun, sgun, hands },
   sapM,
   fldH: getFldH,
   markers: getMarkers,

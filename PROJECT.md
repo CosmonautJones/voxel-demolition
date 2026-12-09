@@ -31,8 +31,8 @@ Every Survey feature assigned a milestone (none unassigned).
 |---|------|-------|-------------|--------|
 | M1 | Batch 1A: Pause, Settings & Falling Debris Damage | F1, F2, F3 on `index.html` | none | DONE (`503c807`, Iter 2 Gate PASS) |
 | M2 | Batch 1B: Objective Markers, Threat Warnings & Sealed-Yard Sapper Breach | F4, F5, F6 on `index.html` | M1 | DONE (`be83407`, Iter 2 Gate PASS) |
-| M3 | Native ES Module Split | F7: split `index.html` into `js/*.js` | M2 | DONE (Iter 1 Gate PASS: 15-module acyclic DAG, Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers CONFIRMED) |
-| M4 | Batch 2A: Audio Pass & Block-Built Hammer/Launcher | F8, F9 on modularized `js/*.js` | M3 | PLANNED |
+| M3 | Native ES Module Split | F7: split `index.html` into `js/*.js` | M2 | DONE (`0ff49e9`, Iter 1 Gate PASS) |
+| M4 | Batch 2A: Audio Pass & Block-Built Hammer/Launcher | F8, F9 on modularized `js/*.js` | M3 | DONE (Iter 2 Gate PASS: Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers PASS) |
 | M5 | Batch 2B: Stress View | F10 on modularized `js/*.js` | M4 | PLANNED |
 | E2E | E2E Testing Track (parallel) | Opaque-box Python + Playwright E2E test suite (`tests/`, `TEST_INFRA.md`, `TEST_READY.md`) covering F1–F10 across Tiers 1–4 | none | IN_PROGRESS (`0699a18781822dbdb6061ba9e2b33984`) |
 | M6 | Final Milestone: E2E Tiers 1–4 + Tier 5 Adversarial | F11: Pass 100% E2E Tiers 1–4, then Tier 5 adversarial hardening | M5, E2E (`TEST_READY.md`) | PLANNED |

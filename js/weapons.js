@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, build, cool, fuelQ, hole, later, hooks } from './state.js';
 import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
-import { tone, boom, setHumGain } from './audio.js';
+import { tone, boom, setHumGain, playMatImpact } from './audio.js';
 import {
   W, idx, seenHas, seenSet, seenClr, LS, LG, LAYERS, NB, delVox,
   raycast, rayLong, damageSphere,
@@ -27,11 +27,19 @@ export function strike(heavy) {
   const o = camera.position, t = raycast(o.x, o.y, o.z, tv.x, tv.y, tv.z, heavy ? 3.7 : 3.2);
   if (t < 0) { boom(.06, 1200, .12); return; }
   const hx = o.x + tv.x * t, hy = o.y + tv.y * t, hz = o.z + tv.z * t;
+  const hitPos = { x: hx, y: hy, z: hz };
   const Rr = (heavy ? .85 : .5) * Math.pow(S.power, .4), Pw = (heavy ? 260 : 150) * S.power;
   const n = damageSphere(hx + tv.x * HALF, hy + tv.y * HALF, hz + tv.z * HALF, Rr, Pw, tv.x, tv.y, tv.z);
+  if (n === 0) {
+    const vx = Math.floor((hx + tv.x * HALF) * INV), vy = Math.floor((hy + tv.y * HALF) * INV), vz = Math.floor((hz + tv.z * HALF) * INV);
+    if (vx >= 0 && vx < W.NX && vy >= 0 && vy < W.yUse && vz >= 0 && vz < W.NZ) {
+      const m = W.mat[idx(vx, vy, vz)];
+      if (m) playMatImpact(m, 1, hitPos, heavy ? 0.9 : 0.6);
+    }
+  }
   puff(hx - tv.x * .1, hy - tv.y * .1, hz - tv.z * .1, 5 + Math.min(24, n >> 1), Rr * .9, .8 + Rr);
   S.shake = Math.min(.07, S.shake + .012 + Rr * .02);
-  boom(.45, 2200, .12); boom(.55 + Rr * .2, 320, .22 + Rr * .25);
+  boom(.45, 2200, .12, hitPos, 0.04); boom(.55 + Rr * .2, 320, .22 + Rr * .25, hitPos, 0.04);
 }
 
 // ───────────────────────── demolition charges & explosions
@@ -54,7 +62,7 @@ for (let k = 0; k < 5; k++) {
 export function plantChargeAt(x, y, z) {
   if (charges.length + detQueue.length >= 90) return;
   const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.rotation.y = pl.yaw;
-  scene.add(m); charges.push(m); boom(.12, 4000, .04);
+  scene.add(m); charges.push(m); boom(.12, 4000, .04, { x, y, z }, 0.05);
 }
 
 export function plantCharge() {
@@ -66,6 +74,7 @@ export function plantCharge() {
 export function detonate() { detQueue.push(...charges.splice(0)); }
 
 export function explode(x, y, z, s = 1) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(s) || s <= 0) return;
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
   const combat = hooks.getCombat();
   if (combat.npcN || combat.vehicles.length) hooks.npcBlast(x, y, z, 2.2 * s + .6);
@@ -81,9 +90,9 @@ export function explode(x, y, z, s = 1) {
     const a = Math.random() * 6.283, e = Math.random() * 1.35, v = (9 + Math.random() * 13) * Math.sqrt(s), c = Math.cos(e);
     fx(x, y, z, Math.cos(a) * c * v, Math.sin(e) * v + 2, Math.sin(a) * c * v, .2 + Math.random() * .16, .7 + Math.random() * .9, 1, -12);
   }
-  const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
+  const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z), pos = { x, y, z };
   S.shake = Math.min(.12, S.shake + .25 * s / (1 + d * .35));
-  boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s);
+  boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7, pos, 0); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s, pos, 0);
   if (S.mode === 'foot') {
     const pd = Math.hypot(x - pl.x, z - pl.z) + .5;
     if (pd < 4 * s && Math.abs(y - pl.y) < 4 * s) { const j = 7 * s / (1 + pd); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .6; pl.ground = false; }
@@ -123,23 +132,41 @@ export function updateCharges(dt) {
 
 // ───────────────────────── viewmodels (hammer, rocket launcher, hands, shotgun)
 export const hammer = new THREE.Group();
-{
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.02, .024, .78, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: .7 }));
-  handle.position.y = .39;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(.13, .13, .3), new THREE.MeshStandardMaterial({ color: 0x6b7078, roughness: .45, metalness: .25 }));
-  head.position.y = .76;
-  const band = new THREE.Mesh(new THREE.BoxGeometry(.135, .05, .12), new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: .5, metalness: .25 }));
-  band.position.y = .76;
-  hammer.add(handle, head, band);
-}
+hammer.add(new THREE.Mesh(voxGeo(.016, [0x8a5a2b, 0x6b4420, 0x2b2f35, 0x6b7078, 0x3a3d42, 0x9aa0a8], [
+  [-1, 0, -1, 2, 48, 2, 1],    // hickory shaft (0..0.768 m, handle-bottom pivot at y=0)
+  [-2, 0, -2, 4, 2, 4, 2],     // pommel cap
+  [-2, 3, -2, 4, 13, 4, 3],    // dark rubber grip wrap
+  [-2, 40, -2, 4, 4, 4, 5],    // steel neck collar below head
+  [-4, 43, -9, 8, 8, 18, 4],   // forged steel sledge head
+  [-5, 45, -4, 10, 4, 8, 5],   // reinforced center band
+  [-3, 44, -10, 6, 6, 1, 6],   // front striking face
+  [-3, 44, 9, 6, 6, 1, 6],     // rear striking face
+  [-1, 51, -2, 2, 1, 4, 5],    // top wedge tang
+], 0, 0, 0), VOXM));
 hammer.position.set(.36, -.7, -.78); vmScene.add(hammer);
 
 export const gun = new THREE.Group();
 {
-  const dark = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: .5, metalness: .4 });
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(.05, .16, .07), dark); grip.position.set(0, -.11, .12);
-  const sight = new THREE.Mesh(new THREE.BoxGeometry(.03, .05, .12), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); sight.position.set(0, .08, -.1);
-  gun.add(new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .9, 12).rotateX(Math.PI / 2), dark), grip, sight);
+  const body = new THREE.Mesh(voxGeo(.016, [0x3d463b, 0x33373d, 0x1c1e22, 0x565c64, 0xff7a1a, 0xd8a628], [
+    [-3, -3, -28, 6, 6, 56, 1],   // main launch tube
+    [-4, -2, -28, 8, 4, 56, 1],   // octagonal side flats
+    [-2, -4, -28, 4, 8, 56, 1],   // octagonal top/bottom flats
+    [-4, -4, -29, 8, 8, 4, 2],    // flared muzzle shroud
+    [-2, -2, -29, 4, 4, 2, 3],    // dark muzzle bore
+    [-4, -4, 24, 8, 8, 5, 2],     // rear exhaust bell
+    [-2, -2, 28, 4, 4, 1, 3],     // rear venturi bore
+    [-4, -4, -18, 8, 8, 3, 2],    // front reinforcing band
+    [-4, -4, -14, 8, 8, 2, 6],    // amber hazard stripe
+    [-4, -4, 6, 8, 8, 3, 2],      // rear reinforcing band
+    [-1, -13, 5, 2, 9, 4, 2],     // rear pistol grip
+    [-1, -7, 1, 2, 2, 4, 3],      // trigger guard
+    [-1, -10, -14, 2, 6, 3, 2],   // forward support grip
+    [-1, 4, -12, 2, 2, 12, 4],    // top optic rail
+    [-1, 6, -10, 2, 3, 7, 5],     // bright orange sight block
+  ], 0, 0, 0), VOXM);
+  const sightPip = new THREE.Mesh(new THREE.BoxGeometry(.016, .016, .016), new THREE.MeshBasicMaterial({ color: 0xff9a3a }));
+  sightPip.position.set(0, .12, -.11);
+  gun.add(body, sightPip);
 }
 gun.position.set(.3, -.26, -.62); gun.visible = false; vmScene.add(gun);
 
@@ -244,9 +271,9 @@ export function stepShots(dt) {
       const tg = sh.decoy ? sh.decoy.p : hooks.heroPos(_hq), ms = Math.min(84, v.length() + 60 * dt); tv.copy(tg).sub(p); const md = tv.length();
       v.lerp(tv.multiplyScalar(ms / md), 1 - Math.exp(-1.5 * dt)).setLength(ms);
       if (!sh.decoy && S.mode === 'jet') hero.lockT = Math.max(hero.lockT, .3);
-      if (md < 5 || sh.t > 9) { scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, 1.2); boom(.6, 700, .5); if (md < 5 && !sh.decoy) hooks.hurt(20, p.x, p.z); continue; }
+      if (md < 5 || sh.t > 9) { scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, 1.2); boom(.6, 700, .5, p, 0.03); if (md < 5 && !sh.decoy) hooks.hurt(20, p.x, p.z); continue; }
     } else if (sh.k === 6 && sh.t >= sh.fuse) {
-      scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, .6); boom(.25, 900, .25); if (S.mode === 'jet' && jet && p.distanceTo(jet.pos) < 8) hooks.hurt(3, p.x, p.z); continue;
+      scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, .6); boom(.25, 900, .25, p, 0.03); if (S.mode === 'jet' && jet && p.distanceTo(jet.pos) < 8) hooks.hurt(3, p.x, p.z); continue;
     }
     const sp = v.length(), len = sp * dt, dx = v.x / sp, dy = v.y / sp, dz = v.z / sp;
     let t = raycast(p.x, p.y, p.z, dx, dy, dz, len);
@@ -282,7 +309,9 @@ export function fire() {
   const t = aim(500), d = aimD, o = camera.position;
   if (S.weapon === 1) {
     tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    shoot(0, o.x + d.x * .9 + tv.x * .3, o.y + d.y * .9 - .22, o.z + d.z * .9 + tv.z * .3, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
+    const mx = o.x + d.x * .9 + tv.x * .3, my = o.y + d.y * .9 - .22, mz = o.z + d.z * .9 + tv.z * .3;
+    shoot(0, mx, my, mz, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
+    for (let k = 0; k < 3; k++) fx(mx, my, mz, d.x * (6 + k * 4), d.y * (6 + k * 4) + .4, d.z * (6 + k * 4), .55 - k * .1, .12 + k * .03, 1, .4);
     boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
   } else if (S.weapon === 8) shotgun();
   else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
@@ -430,7 +459,8 @@ export function updateWeapons(dt) {
 export function holeOpen(x, y, z) {
   const H = hole; if (H.on) return;
   H.on = true; H.t = H.ate = H.tick = 0; H.x = x; H.y = y; H.z = z; H.g.position.set(x, y, z); H.g.scale.setScalar(.01); H.g.visible = true; H.light.position.set(x, y, z);
-  hooks.say('SINGULARITY', 2); tone('sawtooth', 70, 34, HOLE_T, .16); tone('sine', 140, 420, HOLE_T + .4, .05); boom(.7, 140, 1.2);
+  const pos = { x, y, z };
+  hooks.say('SINGULARITY', 2); tone('sawtooth', 70, 34, HOLE_T, .16, pos, 0.03); tone('sine', 140, 420, HOLE_T + .4, .05, pos, 0.03); boom(.7, 140, 1.2, pos, 0.03);
 }
 
 export function stepHole(dt) {
@@ -484,8 +514,8 @@ export function stepHole(dt) {
       H.on = false; H.g.visible = false; H.r2 = 0; H.wt = 0; H.wave.position.set(x, y, z); H.wave.visible = true;
       damageSphere(x, y, z, 5.2, 2600, 0, .3, 0, 3); hooks.titanHit(x, y, z, 6); puff(x, y, z, 40, 6, 5);
       S.blast = new THREE.Vector3(x, y, z); S.blast.s = 3.2; for (const c of chunks) if (!c.dead) kick(c);
-      const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-      S.shake = Math.min(.12, S.shake + .8 / (1 + cd * .3)); boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2); tone('sine', 900, 40, .9, .12);
+      const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z), pos = { x, y, z };
+      S.shake = Math.min(.12, S.shake + .8 / (1 + cd * .3)); boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2, pos, 0); tone('sine', 900, 40, .9, .12, pos, 0.03);
       if (S.mode !== 'jet') { const pd = Math.hypot(x - pl.x, z - pl.z) + .5; if (pd < 14) { const j = 16 / (1 + pd * .3); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
       later(.08, () => { for (let q = 0; q < 10; q++) { const a = q / 10 * 6.283, ox = Math.cos(a), oz = Math.sin(a); damageSphere(x + ox * 7, y, z + oz * 7, 3, 1300, ox, .4, oz, 3); } });
       const pc = getPc();
@@ -526,7 +556,8 @@ export function nukeDetonate(x, y, z) {
   if (S.mode === 'foot') { const pd = Math.hypot(pl.x - x, pl.z - z) + 1; if (pd < 70) { const j = 500 / (pd + 12); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
   for (let k = 0; k < 14 && fires.length < 40; k++) { const a = Math.random() * 6.28, r = 8 + Math.random() * 26; fires.push([x + Math.cos(a) * r, .5, z + Math.sin(a) * r, 14 + Math.random() * 16, 2.5]); }
   nkBall.visible = nkRing.visible = true; nkRing.position.set(x, .35, z);
-  S.shake = .14; boom(1, 3000, .6); boom(1, 140, 8); later(.5, () => boom(1, 70, 9));
+  const pos = { x, y, z };
+  S.shake = .14; boom(1, 3000, .6, pos, 0.01); boom(1, 140, 8, pos, 0.01); later(.5, () => boom(1, 70, 9, pos, 0.01));
   tv2.set(x, 22, z); shot(tv2.clone(), 150, 34, 6.5, .5);
 }
 

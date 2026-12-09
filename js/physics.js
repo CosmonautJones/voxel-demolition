@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
-import { boom, boomThrottled } from './audio.js';
+import { boom, boomThrottled, playMatImpact, playMatBatch } from './audio.js';
 import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1,
   HOFF, NB, addVox, delVox, placeRubble,
@@ -49,7 +49,7 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
 export function analyse(x0, x1, z0, z1) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
   const cnt = LS.m.count, cell = LS.cell, done = [], kill = [];
-  let peak = -1;
+  let peak = -1, peakX = 0, peakY = 0, peakZ = 0;
   for (let c = 0; c < cnt; c++) {
     const i0 = cell[c];
     if (seenHas(i0) || mat[i0] === RUB || sup[i0] <= 0) continue;
@@ -81,19 +81,22 @@ export function analyse(x0, x1, z0, z1) {
       if (M < 30 || hi === bi) continue;
       const cx = SX / M, cz = SZ / M;
       for (let k = 0; k < KD; k++) { const p = cx * DCX[k] + cz * DCZ[k]; if (p > lvMax[o + k] + TIP_TOL || p < lvMin[o + k] - TIP_TOL) { fail = s; break; } }
-      const r = sectionStress(bi, hi, M, cx, cz); if (r > peak) peak = r;
+      const r = sectionStress(bi, hi, M, cx, cz);
+      if (r > peak) { peak = r; peakX = cx * VS; peakY = (s + .5) * VS; peakZ = cz * VS; }
       if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }
     if (fail >= 0) { for (const v of comp) if (((v / NXZ) | 0) > fail) sup[v] = 0; }
     else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) kill.push(bearV[j]);
   }
   for (const comp of done) for (const v of comp) seenClr(v);
-  if (peak >= 0) S.peakLoad = peak;
+  if (peak >= 0) { S.peakLoad = peak; S.groanX = peakX; S.groanY = peakY; S.groanZ = peakZ; }
+  else if (x0 <= 1 && x1 >= NX - 2 && z0 <= 1 && z1 >= NZ - 2) S.peakLoad = 0;
   if (kill.length) {                         // crushed masonry; look again shortly, because the load has moved
     let px = 0, py = 0, pz = 0;
     for (const v of kill) { px += v % NX; pz += ((v / NX) | 0) % NZ; py += (v / NXZ) | 0; shed(v, 1.6, 0, .4, 0, .6); delVox(v); }
-    const k = VS / kill.length; puff((px + .5) * k, (py + .5) * k, (pz + .5) * k, Math.min(14, 3 + (kill.length >> 2)), 1.6, 1.8);
-    boom(Math.min(.5, .12 + kill.length / 300), 600, .3); S.crushT = .07;
+    const k = VS / kill.length, cx = (px + .5) * k, cy = (py + .5) * k, cz = (pz + .5) * k;
+    puff(cx, cy, cz, Math.min(14, 3 + (kill.length >> 2)), 1.6, 1.8);
+    boom(Math.min(.5, .12 + kill.length / 300), 600, .3, { x: cx, y: cy, z: cz }, 0.04); S.crushT = .07;
   }
 }
 
@@ -136,10 +139,13 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
   const list = [];
   for (const L of LAYERS) { const cnt = L.m.count, cell = L.cell; for (let c = 0; c < cnt; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }
   if (!list.length) return true;
-  let released = 0;
+  let released = 0, rx = 0, ry = 0, rz = 0, glassN = 0, gx = 0, gy = 0, gz = 0;
   for (const i0 of list) {
     const m0 = mat[i0]; if (!m0 || sup[i0] < 0) continue;
-    if (m0 === GLASS || m0 === RUB) { shed(i0, 1.2, 0, 0, 0, .8); delVox(i0); continue; }
+    if (m0 === GLASS || m0 === RUB) {
+      if (m0 === GLASS) { glassN++; gx += i0 % NX + .5; gy += ((i0 / NXZ) | 0) + .5; gz += (((i0 / NX) | 0) % NZ) + .5; }
+      shed(i0, 1.2, 0, 0, 0, .8); delVox(i0); continue;
+    }
     const comp = [], stack = [i0]; sup[i0] = -1;
     while (stack.length) {
       const v = stack.pop(); comp.push(v);
@@ -149,11 +155,20 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
       }
     }
     const m = comp.length; released += m;
-    if (m <= 4 || (chunks.length >= MAX_CHUNKS && m < 80)) { for (const v of comp) { shed(v, 1, 0, 0, 0, .7); delVox(v); } continue; }
-    if (chunks.length >= MAX_CHUNKS * 2 && m < 4000) { pancake(comp); continue; }
-    const c = releaseBody(comp, 1); if (m > 5000) hooks.bigFall(c, m);
+    if (m <= 4 || (chunks.length >= MAX_CHUNKS && m < 80)) {
+      rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
+      for (const v of comp) { shed(v, 1, 0, 0, 0, .7); delVox(v); } continue;
+    }
+    if (chunks.length >= MAX_CHUNKS * 2 && m < 4000) {
+      rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
+      pancake(comp); continue;
+    }
+    const c = releaseBody(comp, 1);
+    rx += c.mesh.position.x * m; ry += c.mesh.position.y * m; rz += c.mesh.position.z * m;
+    if (m > 5000) hooks.bigFall(c, m);
   }
-  if (released > 150) boom(Math.min(.8, .15 + released / 4000), 240, 1.4);
+  if (glassN > 0) playMatImpact(GLASS, glassN, { x: gx / glassN * VS, y: gy / glassN * VS, z: gz / glassN * VS }, clampv(0.4 + glassN / 60, 0.4, 1.1));
+  if (released > 150) boom(Math.min(.8, .15 + released / 4000), 240, 1.4, { x: rx / released, y: ry / released, z: rz / released }, 0.03);
   return true;
 }
 
@@ -166,6 +181,7 @@ const tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tP = new THREE.Vector
 const tV = new THREE.Vector3(), tA = new THREE.Vector3(), tJ = new THREE.Vector3(), tT = new THREE.Vector3(), tW = new THREE.Vector3();
 const tq = new THREE.Quaternion(), m4 = new THREE.Matrix4();
 const cK = new Int32Array(LS.max), cS = new Int32Array(LS.max), kills = new Int32Array(LS.max);
+const chunkMatCnt = new Int32Array(8);
 
 export function kick(c, lift = .45) {
   tv.copy(c.mesh.position).sub(S.blast); const l = tv.length() + .3, dv = 16 * S.blast.s / (1 + l * l * .5) * Math.min(1, Math.cbrt(300 / c.n));
@@ -391,7 +407,7 @@ export function stepChunk(c, dt) {
           const lx = r00 * dx + r10 * dy + r20 * dz, ly = r01 * dx + r11 * dy + r21 * dz, lz = r02 * dx + r12 * dy + r22 * dz;
           if (chunkHitsLocal(L, n, es, lx, ly, lz, pR * pR)) {
             const imp = Math.sqrt(spd2) * Math.sqrt(c.mass), dmg = clampv(10 + imp * .14, 12, 42);
-            hero.debrisT = .45; hooks.hurt(dmg, p.x, p.z); boom(Math.min(.65, .25 + dmg / 80), 220, .25);
+            hero.debrisT = .45; hooks.hurt(dmg, p.x, p.z); boom(Math.min(.65, .25 + dmg / 80), 220, .25, p, 0);
           }
         }
       }
@@ -409,19 +425,20 @@ export function stepChunk(c, dt) {
     const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
     const stable = p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
     let remaining = 0, resist = 0, nk = 0, broke = 0, keyed = 0;
+    chunkMatCnt.fill(0);
     for (let j = 0; j < cn; j++) {
       const s = cS[j], k = cK[j], rnd = .6 + .8 * Math.random();
       if (s >= 0) {
         const ms = mat[s];
         if (ms) {
           if (F > CAP[ms] * (.6 + .8 * hash3(s, 5, 9))) {
-            resist += CAP[ms]; broke++;
+            resist += CAP[ms]; broke++; chunkMatCnt[ms]++;
             if (Math.random() < .06) puff((s % NX + .5) * VS, (((s / NXZ) | 0) + .5) * VS, ((((s / NX) | 0) % NZ) + .5) * VS, 2, .5, 1.3);
             shed(s, 2, v.x * .3, v.y * .3, v.z * .3, .5); delVox(s); S.structDirty = true;
           } else { remaining++; keyed++; }
         }
       } else remaining++;
-      if (F > CAP[c.M[k]] * rnd * 1.15) kills[nk++] = k;
+      if (F > CAP[c.M[k]] * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
     }
     if (vn < 0) {
       const j = remaining ? -1.12 * vn * meff : Math.min(resist * TAU * .35, -vn * meff * .9);
@@ -439,7 +456,9 @@ export function stepChunk(c, dt) {
       if (vn < -1.2) {
         const d = tP.distanceTo(camera.position), e2 = Math.min(1, c.mass * -vn / 3000);
         S.shake = Math.min(.05, S.shake + e2 * .05 / (1 + d * .15));
-        boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70);
+        boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70, tP, 0);
+        if (broke || nk) playMatBatch(chunkMatCnt, tP, clampv(e2, 0.3, 1));
+        else if (cn) playMatImpact(c.M[cK[0]], Math.min(cn, 6), tP, clampv(e2 * 0.7, 0.25, 0.85));
         if (Math.random() < .5) puff(tP.x, tP.y + .1, tP.z, 2 + (e2 * 8 | 0), .8 + e2 * 2, 1 + e2 * 2);
       }
     }

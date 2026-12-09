@@ -1,10 +1,11 @@
 // ───────────────────────── voxel grid, instanced layers, raycast, radial damage
 import * as THREE from 'three';
 import {
-  VS, INV, NY, NX0, NZ0, CX0, CZ0, AIR, GLASS, RUB, HP0, TILE, AO_F, DX, DZ, hash3,
+  VS, INV, NY, NX0, NZ0, CX0, CZ0, AIR, GLASS, RUB, HP0, TILE, AO_F, DX, DZ, clampv, hash3,
 } from './constants.js';
 import { S, hooks } from './state.js';
 import { scene, boxGeo, solidMat, glassMat, R } from './render.js';
+import { playMatBatch } from './audio.js';
 
 const initNXZ = NX0 * NZ0, initN = initNXZ * NY;
 
@@ -235,6 +236,8 @@ export function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays th
   return tg >= 0 && tg <= maxT ? tg : -1;
 }
 
+const matCnt = new Int32Array(8), hitCnt = new Int32Array(8);
+
 export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kernel radial damage with per-voxel noise
   const combat = hooks.getCombat();
   if (combat.npcN || combat.vehicles.length) hooks.npcBlast(px, py, pz, R * .75 + .3);
@@ -243,7 +246,8 @@ export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smoot
   const x0 = Math.max(1, Math.floor((px - R) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R) * INV));
   const y0 = Math.max(0, Math.floor((py - R) * INV)), y1 = Math.min(NY - 2, W.yUse - 1, Math.floor((py + R) * INV));
   const z0 = Math.max(1, Math.floor((pz - R) * INV)), z1 = Math.min(NZ - 2, Math.floor((pz + R) * INV));
-  let broken = 0;
+  let broken = 0, damaged = 0;
+  matCnt.fill(0); hitCnt.fill(0);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const i = (y * NZ + z) * NX + x, m = mat[i]; if (!m) continue;
     const ex = (x + .5) * VS - px, ey = (y + .5) * VS - py, ez = (z + .5) * VS - pz, d2 = ex * ex + ey * ey + ez * ez;
@@ -252,12 +256,17 @@ export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smoot
     if (dmg >= hp[i]) {
       const l = Math.sqrt(d2) + .05, sp = (1.5 + 2.5 * f) * kick;
       hooks.shed(i, 2.5, ex / l * sp + dx * 3 * f, ey / l * sp + dy * 3 * f + 1, ez / l * sp + dz * 3 * f, m === GLASS ? 1 : .55);
-      delVox(i); broken++;
+      delVox(i); broken++; matCnt[m]++;
     } else {
-      hp[i] -= dmg;
+      hp[i] -= dmg; damaged++; hitCnt[m]++;
       const L = m === GLASS ? LG : LS, q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
     }
   }
-  if (broken) S.structDirty = true;
+  if (broken) {
+    S.structDirty = true;
+    playMatBatch(matCnt, { x: px, y: py, z: pz }, clampv(Pw / 400, 0.35, 1.2));
+  } else if (damaged) {
+    playMatBatch(hitCnt, { x: px, y: py, z: pz }, clampv(Pw / 600, 0.25, 0.7));
+  }
   return broken;
 }

@@ -144,7 +144,8 @@ export function stepWaves(dt) {
 
 export function sapCharge(x, y, z) {
   const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set(x, y + .25, z); m.scale.setScalar(1.8); m.userData.t = 3; scene.add(m); sapM.push(m);
-  for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { tone('square', 1250, 1250, .05, .03); m.visible = !m.visible; } });
+  const pos = { x, y: y + .25, z };
+  for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { tone('square', 1250, 1250, .05, .03, pos, 0.05); m.visible = !m.visible; } });
   later(3, () => { const i = sapM.indexOf(m); if (i < 0) return; sapM.splice(i, 1); scene.remove(m); explode(x, y + .6, z, 1); });
 }
 
@@ -170,7 +171,8 @@ export function buildDo(item, vx, vz, ax) {
     addTurret(1, vx, 10, vz, true);
   } else if (item === 1) { for (let y = 0; y < 8; y++) for (let k = -9; k <= 9; k++) for (let w = 0; w < 2; w++) put(ax ? vx + k : vx + w, y, ax ? vz + w : vz + k, CONC, .92); }
   else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
-  S.structDirty = true; nav.fhT = nav.fldT = 0; boom(.3, 500, .15); tone('square', 300, 520, .08, .05); puff((vx + .5) * VS, .4, (vz + .5) * VS, 8, 1.2, 1.5); hooks.drawHud(); return true;
+  const bpos = { x: (vx + .5) * VS, y: .4, z: (vz + .5) * VS };
+  S.structDirty = true; nav.fhT = nav.fldT = 0; boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
 }
 
 export function stepBuild(dt) {
@@ -367,7 +369,7 @@ export function bullet(x, y, z, q, dmg, acc) {
   const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
   if (t >= 0 && t < d - 1.5) return;
   fx(x, y, z, dx / d * 120, dy / d * 120, dz / d * 120, .3, Math.min(.6, d / 120), 1, 0);
-  if (Math.random() < .3) boom(Math.min(.2, 3 / (4 + d)), 2600, .05);
+  if (Math.random() < .3) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
   if (Math.random() < acc) hurt(dmg, x, z);
 }
 
@@ -430,7 +432,7 @@ export function stepMission(dt) {
       }
       if (b < 0) continue;
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
-      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06);
+      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
       if (Math.random() < .12) npcKill(b, ex, ez);
       continue;
     }
@@ -443,7 +445,7 @@ export function stepMission(dt) {
         if ((t.bt -= dt) <= 0) {
           t.bt = .11; t.n--; const J = jet, c = Math.cos(J.pitch), tg = d / 130, sp = 7 + d * .05;
           const ax = q.x - Math.sin(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.x, ay = q.y + Math.sin(J.pitch) * J.spd * tg + (Math.random() - .5) * sp - p.y - .8, az = q.z - Math.cos(J.yaw) * c * J.spd * tg + (Math.random() - .5) * sp - p.z, l = Math.hypot(ax, ay, az);
-          shoot(6, p.x, p.y + .8, p.z, ax / l * 130, ay / l * 130, az / l * 130, .5); shots[shots.length - 1].fuse = l / 130; boom(Math.min(.3, 12 / (20 + d)), 1400, .08);
+          shoot(6, p.x, p.y + .8, p.z, ax / l * 130, ay / l * 130, az / l * 130, .5); shots[shots.length - 1].fuse = l / 130; boom(Math.min(.3, 12 / (20 + d)), 1400, .08, p, 0);
         }
       } else if (d < 260 && t.cd <= 0) { t.cd = 3.5 + Math.random() * 3; t.n = 3; }
     } else if (d < 70 && t.cd <= 0) { t.cd = .3 + Math.random() * .3; bullet(p.x, p.y + .7, p.z, q, 3, .13); }
@@ -453,17 +455,17 @@ export function stepMission(dt) {
     if (V.hp <= 0 || !live) continue;
     const g = V.g, w = V.path[V.k], dx = w[0] - g.position.x, dz = w[1] - g.position.z, d = Math.hypot(dx, dz), sp = V.tank ? 3 : 6;
     if (d < .6) { if (!V.once || V.k < V.path.length - 1) V.k = (V.k + 1) % V.path.length; }
-    else { g.rotation.y += wrapA(Math.atan2(-dx, -dz) - g.rotation.y) * (1 - Math.exp(-4 * dt)); g.position.x -= Math.sin(g.rotation.y) * sp * dt; g.position.z -= Math.cos(g.rotation.y) * sp * dt; if (V.once && bruteCarve(g.position.x, 0, g.position.z, -Math.sin(g.rotation.y), -Math.cos(g.rotation.y), true) > 30 && Math.random() < .2) boom(.3, 500, .2); }
+    else { g.rotation.y += wrapA(Math.atan2(-dx, -dz) - g.rotation.y) * (1 - Math.exp(-4 * dt)); g.position.x -= Math.sin(g.rotation.y) * sp * dt; g.position.z -= Math.cos(g.rotation.y) * sp * dt; if (V.once && bruteCarve(g.position.x, 0, g.position.z, -Math.sin(g.rotation.y), -Math.cos(g.rotation.y), true) > 30 && Math.random() < .2) boom(.3, 500, .2, g.position, 0.04); }
     const pd = Math.hypot(q.x - g.position.x, q.z - g.position.z);
     if (V.once && M.hq && (air || pd > 22 || pd < 5.5 || V.n % 3)) {
       let post = null; if (V.n % 4 === 3) for (const t of turrets) if (t.mine && Math.hypot(t.g.position.x - g.position.x, t.g.position.z - g.position.z) < 30) post = t;
       let ex = (post ? post.g.position.x : M.hq.cx) - g.position.x, ez = (post ? post.g.position.z : M.hq.cz) - g.position.z; const e = Math.hypot(ex, ez);
       V.tur.rotation.y = Math.atan2(-ex, -ez) - g.rotation.y;
-      if ((V.cd -= dt) <= 0 && e < 34) { V.cd = 6.5; V.n++; const ey = post ? 1.4 : 4 + Math.random() * 11, sc = post ? 1.2 : 5; ex += (Math.random() - .5) * sc; ez += (Math.random() - .5) * sc; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5); }
+      if ((V.cd -= dt) <= 0 && e < 34) { V.cd = 6.5; V.n++; const ey = post ? 1.4 : 4 + Math.random() * 11, sc = post ? 1.2 : 5; ex += (Math.random() - .5) * sc; ez += (Math.random() - .5) * sc; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5, { x: g.position.x, y: 1.3, z: g.position.z }, 0.03); }
     } else if (V.tank && !air) {
       let ex = q.x - g.position.x, ez = q.z - g.position.z; const e = Math.hypot(ex, ez);
       V.tur.rotation.y = Math.atan2(-ex, -ez) - g.rotation.y;
-      if ((V.cd -= dt) <= 0 && e < 70 && e > 5) { V.cd = 4.5; V.n++; const ey = q.y - 1.6; ex += (Math.random() - .5) * 5; ez += (Math.random() - .5) * 5; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5); }
+      if ((V.cd -= dt) <= 0 && e < 70 && e > 5) { V.cd = 4.5; V.n++; const ey = q.y - 1.6; ex += (Math.random() - .5) * 5; ez += (Math.random() - .5) * 5; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5, { x: g.position.x, y: 1.3, z: g.position.z }, 0.03); }
     }
   }
   const big = S.mode === 'brute' || S.mode === 'tank', A = npcM.instanceMatrix.array, AL = npcL.instanceMatrix.array, AR = npcR.instanceMatrix.array, now = performance.now() * .001;

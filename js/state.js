@@ -36,6 +36,10 @@ export const S = {
 
   structDirty: false,
   peakLoad: 0,
+  groanX: 0,
+  groanY: 0,
+  groanZ: 0,
+  groanT: 0,
   crushT: 0,
   hitSeed: 0,
 

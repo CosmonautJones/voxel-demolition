@@ -57,7 +57,10 @@ export function titanBuild() {
   T.hp = 0; for (const P of T.parts) T.hp += P.n; T.hp0 = T.hp;
 }
 
-export function roar(v = 1) { tone('sawtooth', 95, 38, 1.9, .28 * v); tone('square', 61, 30, 2.2, .12 * v); boom(.7 * v, 300, 1.8); }
+export function roar(v = 1) {
+  const pos = titan.on ? titan.root.position : null;
+  tone('sawtooth', 95, 38, 1.9, .28 * v, pos, 0.02); tone('square', 61, 30, 2.2, .12 * v, pos, 0.02); boom(.7 * v, 300, 1.8, pos, 0.02);
+}
 
 export function titanSpawn() {
   const T = titan;
@@ -114,7 +117,7 @@ export function titanDie() {
 
 function titanThink() {
   const T = titan, p = T.root.position;
-  if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (S.mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; tone('sawtooth', 200, 900, .9, .1); } }
+  if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (S.mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; tone('sawtooth', 200, 900, .9, .1, p, 0.02); } }
   if (T.hunt > 0) { const q = S.mode === 'jet' ? jet.pos : pl; T.tx = clampv(q.x, 6, W.NX * VS - 6); T.tz = clampv(q.z, 6, W.NZ * VS - 6); T.th = 0; if (T.state === T_SMASH && (T.th0 || Math.hypot(T.tx - p.x, T.tz - p.z) > 11)) T.state = T_SEEK; return; }
   for (let i = T.done.length - 1; i >= 0; i--) if ((T.done[i][2] -= .6) <= 0) T.done.splice(i, 1);
   if (T.state !== T_SEEK) return;
@@ -132,7 +135,7 @@ function titanThink() {
 function titanBlow(x, y, z, Rr, P, fX, fY, fZ) {
   damageSphere(x, y, z, Rr, P, fX, fY, fZ, 3); puff(x, y, z, 18, Rr * 1.4, Rr * 1.2);
   const d = Math.hypot(x - camera.position.x, z - camera.position.z);
-  S.shake = Math.min(.1, S.shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9);
+  S.shake = Math.min(.1, S.shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9, { x, y, z }, 0);
   if (S.mode !== 'jet') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < Rr + 3 && pl.y < y + 4) { pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
 }
 
@@ -145,11 +148,11 @@ export function updateTitan(dt) {
     if (p.y >= 0) { T.state = T_SEEK; T.think = 0; }
   } else if (T.state === T_DEAD) {
     T.torso.g.rotation.x = Math.min(.5, T.t * .35); p.y = -T.t * 1.2;
-    if (Math.random() < dt * 9) { T.torso.g.getWorldPosition(tt3); burst(tt3.x + (Math.random() - .5) * 8, tt3.y + Math.random() * 10, tt3.z + (Math.random() - .5) * 5, 1.6); boom(.5, 500, .4); }
+    if (Math.random() < dt * 9) { T.torso.g.getWorldPosition(tt3); burst(tt3.x + (Math.random() - .5) * 8, tt3.y + Math.random() * 10, tt3.z + (Math.random() - .5) * 5, 1.6); boom(.5, 500, .4, tt3, 0.02); }
     if (T.t > 1.7) {
       T.torso.g.getWorldPosition(tt3);
       for (const P of T.parts) { while (P.n) titanShed(P, P.n - 1, 11); P.m.count = 0; }
-      burst(tt3.x, tt3.y + 5, tt3.z, 4); puff(tt3.x, tt3.y, tt3.z, 40, 9, 7); boom(1, 200, 3); S.shake = .12; fires.push([tt3.x, 1, tt3.z, 14, 3]);
+      burst(tt3.x, tt3.y + 5, tt3.z, 4); puff(tt3.x, tt3.y, tt3.z, 40, 9, 7); boom(1, 200, 3, tt3, 0.015); S.shake = .12; fires.push([tt3.x, 1, tt3.z, 14, 3]);
       T.on = false; T.root.visible = false;
     }
   } else {
