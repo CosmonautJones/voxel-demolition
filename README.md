@@ -29,8 +29,8 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | WASD | Move |
 | Mouse or arrow keys | Look |
 | Shift / Space | Run / jump |
-| 1–8 | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke, black hole, hand beams |
-| Left click | Fire the selected weapon (hold for rockets and the beam) |
+| 1–9 | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke, black hole, hand beams, shotgun |
+| Left click | Fire the selected weapon (hold for rockets, the shotgun and the beam) |
 | Right click | Heavy hammer smash |
 | Mouse wheel | Hammer power (×0.5 to ×4) |
 | E / Q | Plant a demolition charge where you are aiming / detonate them in order |
@@ -66,7 +66,7 @@ On a phone or tablet the page switches to touch controls (add `?touch` to the ad
 - **Left thumb:** a move stick appears wherever it lands. A half push walks, a full push runs.
 - **Right thumb:** drag to look.
 - **Fire:** hold to shoot, and drag from the button to aim with the same thumb. Smash is the heavy hammer blow and Jump jumps.
-- **Bottom row:** the eight weapons, as icons. The name shows for a moment when you switch.
+- **Bottom row:** the nine weapons, as icons. The name shows for a moment when you switch.
 - **Top right:** Charge, Blow (appears once charges are set), Engineer, Titan, Jet, Brute, Tank, Replay and Menu. A campaign job hides the ones it does not allow. Rebuilding the site and the cinematic camera switch are in the menu. Tap the site name for frame rate and block counts.
 - **In the jet:** the left stick turns and sets the speed (forward fast, back slow, let go for cruise), the right thumb tilts the nose and aims, Fire launches missiles and Nuke drops one. On a strike the buttons are Bomb and Flare.
 - **As the brute:** Fire becomes Punch, Smash becomes Slam (a dive when you are in the air), Jump is the leap and a Beam button appears: hold it to fire.
@@ -95,7 +95,9 @@ The enemy base is the one site with a goal. You start in the jet, inbound, and h
 - **Air defences:** three missile launchers and four gun towers. A launcher fires a homing missile every few seconds while you are in range; flares pull missiles off you. The gun towers lead the jet and fuse their flak to burst where it should be. Every one of them is bolted to a steel block and dies when that block goes, so you can shoot the mount or drop the tower under it.
 - **Hull:** you have 100. A missile costs 20 and a flak burst 3, and you carry eight flares. A red arc shows where a hit came from. Lose the jet and you carry on on foot with a fresh hull; lose that and the mission fails. On the ground it mends after a few quiet seconds. The brute takes 15% of the damage.
 - **Bombs:** on a strike the jet's second weapon is a bomb, not the nuke.
-- **Soldiers:** 72 patrol the compound. They shoot when you are in range and in view, run from explosions and from the brute, and climb low rubble. Anything that breaks blocks in a radius takes out the soldiers inside it.
+- **Soldiers:** 72 patrol the compound in nine squads. Against the jet they stand and shoot. Against you on the ground they fight as squads: whoever sees you tells the rest, half the squad takes cover behind a wall and leans out to fire bursts, and the other half goes round one side. Lose them and they close on where you were last seen, half a squad moving while the other half kneels and covers, and someone lobs a grenade at the place. A squad in a fight calls in the nearest idle one, up to four at once, and a squad cut to a third of its strength breaks and runs. Firing a gun brings the squads in earshot. They still run from explosions and from the brute, and anything that breaks blocks in a radius takes out the soldiers inside it.
+- **Shotgun:** weapon 9 fires nine pellets in a cone. It drops a soldier out to about 20 m, chips walls and wrecks a truck in two shells; it does nothing to a tank. Lose the jet on a strike and it is in your hands when you land.
+- **The clearing:** the base stands in open ground, with the skyline starting 200 m out, so the run in is clear.
 - **Vehicles:** two trucks drive a loop and a tank shells anyone on the ground.
 - **Ending:** winning or failing returns you to the menu with the time, a score and a count of soldiers, guns and vehicles. Start flies it again.
 
@@ -127,6 +129,7 @@ There is no network model and no API key. Both run in the page, against the same
 - **Rubble:** bodies that come to rest are written back into the grid, and loose fragments settle into piles with a 45° angle of repose, so debris can be walked on and broken again.
 - **Black hole:** the weapon fires a seed that opens where it lands and feeds for five seconds. Voxels are torn loose by random probes inside a reach that grows from 5 to 14 m, likelier near the middle and for weak materials. Fragments and falling bodies spiral in and are swallowed, the solver brings down whatever was standing on the missing structure, and at the end the hole collapses and throws the rest back out. A typical one swallows about 11,000 blocks.
 - **Block models:** the soldiers, gun mounts, truck, tanks, jet and brute are built like the buildings, from small blocks (10 cm for a soldier, 25 cm for the brute). Each part is a short list of painted boxes that is turned into one mesh of its outside faces, with the shade of the corners baked into the vertex colours, so a model costs one draw call per moving part. Soldiers are three instanced meshes (body and two legs that swing from the hip). The titan was always blocks; it now has a waist, thinner upper limbs, a mouth and a furnace open in its chest.
+- **Soldier tactics:** one flood fill from the player's position gives the walking distance from every metre of open ground, so 72 soldiers share one path map: closing in is a step to the lowest neighbour, and going round a side is the same step biased along the contour. Sight is one voxel ray per soldier, eight soldiers a frame in turn. Cover is a spot a few metres away with a wall between it and the player and a clear walk to it; the firing position is a step or two out to the side with a clear line. All of it costs about a third of a millisecond a frame.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
 - **Nuke:** an 11 m core is removed outright, then a shock front sweeps outward through the voxels in order of distance, stripping weak materials first. The frames it leaves behind are then brought down by the solver.
 - **Cars:** steel shell, glass cabin, and a fuel tank under the boot. A ruptured tank (charge, hammer, blast or falling debris) explodes a moment later and throws the wreck.
@@ -143,7 +146,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 - The ground is not destructible, and debris does not hurt the player.
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
-- Soldiers stay at ground level and do not find their way around buildings; a blocked one picks another direction. Falling debris does not hurt them, the vehicles or you.
+- Soldiers stay at ground level. They path round walls toward you on a one-metre map of open ground, but a run to cover or back to their post is a straight line, and a blocked one picks another direction. Their grenades burst on the first thing they touch, including the wall in front of the thrower's friends. Falling debris does not hurt them, the vehicles or you.
 - Difficulty, par times and time limits have only been checked by script, not by play.
 - The titan is tough: about 20 seconds of sustained rockets, or one nuke.
 - The brute cannot be hurt, cannot climb (it leaps instead) and stays inside the destructible grid. Falling debris passes through it.

@@ -292,7 +292,7 @@ function paintRoads(lots, lotW) {   // asphalt, lane dashes down each street, ke
 }
 
 // ───────────────────────── distant skyline: static towers around the destructible grid (windows are drawn in the shader)
-const SKY = [], nightU = { value: 0 };   // SKY: x0, x1, z0, z1, height per tower, what the jet and its missiles can run into; nightU: how lit the windows are
+const SKY = [], nightU = { value: 0 }; let skyR = 0, skyClear = null;   // SKY: x0, x1, z0, z1, height per tower, what the jet and its missiles can run into; nightU: how lit the windows are
 {
   const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m4s = new THREE.Matrix4(), c = new THREE.Color(), list = [];
   for (let gx = -14; gx <= 14; gx++) for (let gz = -14; gz <= 14; gz++) {
@@ -314,8 +314,13 @@ const SKY = [], nightU = { value: 0 };   // SKY: x0, x1, z0, z1, height per towe
     const v = .55 + .35 * hash3(k, 3, 5), f = SKYC[(hash3(k, 9, 2) * SKYC.length) | 0]; sky.setColorAt(k, c.setRGB(f[0] * v, f[1] * v, f[2] * v));
   }
   sky.frustumCulled = false; scene.add(sky);
+  skyClear = R => {   // no towers within R metres of the middle (0 puts them all back)
+    skyR = R;
+    for (let i = 0, k = 0; i < list.length; i += 5, k++) { const v = Math.hypot(list[i] - CX, list[i + 1] - CZ) < R ? 0 : 1; m4s.makeScale(list[i + 2] * v, list[i + 4] * v, list[i + 3] * v).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s); }
+    sky.instanceMatrix.needsUpdate = true;
+  };
 }
-function skyHit(x, y, z) { for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return true; return false; }
+function skyHit(x, y, z) { for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return !skyR || Math.hypot((SKY[i] + SKY[i + 1]) / 2 - CX, (SKY[i + 2] + SKY[i + 3]) / 2 - CZ) >= skyR; return false; }
 
 // ───────────────────────── instanced voxel layers
 // one cube = 8 shared corners instead of 24 vertices: flat shading derives the face normals in the fragment shader,
@@ -610,7 +615,7 @@ const SCENES = [
   { name: 'House', build: () => house(OX + 74, OZ + 44), spawn: [OX + 97.5, OZ + 18, OX + 97.5, OZ + 44] },
   { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true, ext: 48 },
   { name: 'Metropolis', build: metropolis, spawn: [112, 132, 160, 160], city: true, ext: 70 },
-  { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true },
+  { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true, clear: 205 },
 ];
 let level = 0;
 
@@ -1412,7 +1417,8 @@ function updateSwing(dt) {
   const bob = Math.sin(walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4);
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
   hammer.visible = weapon === 0; gun.visible = weapon > 0 && weapon < 6; gun.position.set(.3, -.26 + bob, -.62 + recoil * .12); gun.rotation.x = recoil * .14;
-  hands.visible = weapon >= 6; hands.position.set(0, bob, recoil * .1); orb.visible = weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, walkT, performance.now() * .004);
+  hands.visible = weapon === 6 || weapon === 7; hands.position.set(0, bob, recoil * .1);
+  const pump = cool[8] / CD[8]; sgun.visible = weapon === 8; sgun.position.set(.25, -.23 + bob, -.42 + recoil * .1); sgun.rotation.x = recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, walkT, performance.now() * .004);
 }
 
 // ───────────────────────── player
@@ -1548,8 +1554,9 @@ const ICON = {
   replay: svg('M11 6.5L4 12l7 5.5zM20 6.5L13 12l7 5.5z'),
   menu: svg('M4 7h16M4 12h16M4 17h16'),
   tank: svg('M2.5 14.5h19v4h-19zM6.5 14.5v-4h7.5l2 4M13 11.5h8.5'),
+  shotgun: svg('M2 9.5h13.5v3H10l-1.2 2.2H5.6l.7-2.2H2zM15.5 9.5H22M15.5 12H21M6 14.7l-1.5 4.8'),
 };
-const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams'], WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams'];
+const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams', 'Shotgun'], WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams', 'shotgun'];
 tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
@@ -1691,6 +1698,7 @@ function reset() {
   eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); cineCool = 0; timeScale = 1; cool.fill(0); solveWait = 0;
   const wide = !!SCENES[level].city, sc = sun.shadow.camera, ext = SCENES[level].ext || 27, res = wide && !touchUI ? 4096 : 2048, sk = ext / 27;
   placeSun(); sc.far = 120 * sk;   // taller scenes need the light further back
+  if (skyR !== (SCENES[level].clear || 0)) skyClear(SCENES[level].clear || 0);
   if (wide && !roads.material.map) paintRoads(LOT, LOTW);
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
@@ -1725,18 +1733,18 @@ function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or 
   aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
 }
 
-// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3), a black hole seed (4), and the enemy's: missile (5), flak (6), tank shell (7)
+// ───────────────────────── projectiles: rockets and missiles (0), bombs (1), meteors (2), the nuke (3), a black hole seed (4), and the enemy's: missile (5), flak (6), tank shell (7), grenade (8)
 const shots = [], rocketGeo = new THREE.CylinderGeometry(.11, .15, 1.3, 6).rotateX(Math.PI / 2), bombGeo = new THREE.CapsuleGeometry(.3, 1, 3, 8).rotateX(Math.PI / 2), rockGeo = new THREE.IcosahedronGeometry(1, 0);
 const shellMat = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: .5, metalness: .3 }), hotMat = new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false, fog: false });
 function shoot(k, x, y, z, vx, vy, vz, s, home) {
   const m = new THREE.Mesh(k === 2 || k === 4 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : k === 4 ? hole.core.material : shellMat);
-  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36); else if (k >= 5) m.scale.setScalar(k === 5 ? .7 : .32);
+  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36); else if (k >= 5) m.scale.setScalar(k === 5 ? .7 : k === 8 ? .2 : .32);
   scene.add(m); shots.push({ k, m, v: new THREE.Vector3(vx, vy, vz), s, home, t: 0 });
 }
 function stepShots(dt) {
   for (let i = shots.length - 1; i >= 0; i--) {
     const S = shots[i], p = S.m.position, v = S.v; S.t += dt;
-    if (S.k === 1 || S.k === 3 || S.k === 7) { v.y -= G * dt; if (S.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }   // the nuke is retarded, so the aircraft that dropped it gets clear
+    if (S.k === 1 || S.k === 3 || S.k > 6) { v.y -= G * dt; if (S.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }   // the nuke is retarded, so the aircraft that dropped it gets clear
     else if (S.home) {   // steer toward the point that was under the crosshair
       const sp = v.length(); tv.copy(S.home).sub(p); const d = tv.length();
       if (d < 7) S.home = null; else v.lerp(tv.multiplyScalar(sp / d), 1 - Math.exp(-5 * dt)).setLength(sp);
@@ -1773,7 +1781,7 @@ function stepShots(dt) {
 }
 
 // ───────────────────────── weapons
-const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE', 'BLACK HOLE', 'HAND BEAMS'], CD = [0, .4, 6, 8, 0, 25, 12, 0], cool = [0, 0, 0, 0, 0, 0, 0, 0];
+const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE', 'BLACK HOLE', 'HAND BEAMS', 'SHOTGUN'], CD = [0, .4, 6, 8, 0, 25, 12, 0, .8], cool = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 let weapon = 0, firing = false, mode = 'foot', beamT = 0, recoil = 0;
 const beam = new THREE.Group(), beamLight = new THREE.PointLight(0x66c8ff, 0, 60, 2), flyby = [];
 function rayMesh(r, c, o) {   // a unit-length additive column, used for both beams
@@ -1789,8 +1797,9 @@ function fire() {
   if (weapon === 1) {
     tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
     shoot(0, o.x + d.x * .9 + tv.x * .3, o.y + d.y * .9 - .22, o.z + d.z * .9 + tv.z * .3, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
-    boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); shake = Math.min(.06, shake + .02); recoil = 1;
-  } else if (t < 0) { cool[weapon] = 0; say('NO TARGET', 1); }
+    boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); shake = Math.min(.06, shake + .02); recoil = 1; npcHear(pl.x, pl.z, 45);
+  } else if (weapon === 8) shotgun();
+  else if (t < 0) { cool[weapon] = 0; say('NO TARGET', 1); }
   else if (weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
   else if (weapon === 3) meteors(aimP.x, aimP.z);
   else if (weapon === 5) nukeCall(aimP.x, aimP.z);
@@ -1798,6 +1807,33 @@ function fire() {
     if (hole.on) { cool[6] = 0; say('SINGULARITY STILL OPEN', 1); }
     else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); recoil = 1; }
   }
+}
+function shotgun() {   // nine pellets in a cone: it drops a soldier out to about 20 m, chips walls and takes two shells to wreck a truck
+  const o = camera.position, hits = new Map(); camera.getWorldDirection(aimD);
+  tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const mx = o.x + aimD.x * .9 + tv.x * .22 - tv2.x * .14, my = o.y + aimD.y * .9 + tv.y * .22 - tv2.y * .14, mz = o.z + aimD.z * .9 + tv.z * .22 - tv2.z * .14;
+  for (let k = 0; k < 9; k++) {
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .05, su = Math.cos(a) * r, sv = Math.sin(a) * r;
+    let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+    let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1; if (t < 0) t = 45;
+    const h2 = dx * dx + dz * dz;
+    if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {   // the nearest soldier this pellet passes through
+      const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
+      const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
+      if (ex * ex + ez * ez < .12 && ey > 0 && ey < 1.85) { t = u; who = i; wall = false; }
+    }
+    if (who >= 0) hits.set(who, (hits.get(who) || 0) + (t < 12 ? 2 : 1));
+    else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
+    fx(mx, my, mz, dx * 150, dy * 150, dz * 150, .13, Math.min(.3, t / 150), 1, 0);
+  }
+  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) npcKill(i, aimD.x, aimD.z);   // two pellets, or one at close range
+  for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
+    const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
+    if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); }
+  }
+  for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);   // muzzle flash
+  boom(.9, 650, .22); tone('square', 150, 55, .12, .1); later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
+  recoil = 1.5; shake = Math.min(.07, shake + .03); pl.pitch = Math.min(1.5, pl.pitch + .018); npcHear(pl.x, pl.z, 45);
 }
 function airstrike(x, z, dx, dz) {   // a wingman crosses the target line and lays a stick of nine bombs along it
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
@@ -1826,7 +1862,7 @@ function updateWeapons(dt) {
   let on = false;
   if (tHold && weapon === 0 && mode === 'foot' && !cine) press(0);   // touch: holding FIRE keeps the hammer swinging
   if (mode === 'foot' && firing && !cine) {
-    if (weapon === 1) fire();
+    if (weapon === 1 || weapon === 8) fire();
     else if (weapon === 4 && aim(500) >= 0) {   // the beam drills wherever it is pointed
       on = true; beam.position.copy(aimP); beamLight.position.copy(aimP).y += 1.5;
       if ((beamT += dt) > .045) {
@@ -2064,6 +2100,9 @@ function voxGeo(S, pal, list, ox = 0, oy = 0, oz = 0) {   // S: block size in me
   const B = new THREE.BufferGeometry(); B.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); B.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); B.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); B.setIndex(I);
   B.userData.cells = new Float32Array(cells); return B;
 }
+const sgun = new THREE.Group(), sgunPump = new THREE.Mesh(voxGeo(.016, [0x7a4a24], [[-2, -2, -24, 4, 3, 10, 1]]), VOXM);   // the shotgun in the player's hands
+sgun.add(new THREE.Mesh(voxGeo(.016, [0x3a3f46, 0x2b2f35, 0x7a4a24, 0x1c1e22, 0xf2c230], [[-1, 1, -34, 2, 2, 34, 2], [-1, -1, -30, 2, 2, 28, 4], [-2, -2, 0, 4, 5, 10, 1], [-1, -3, 10, 2, 4, 8, 3], [-1, -5, 16, 2, 4, 8, 3], [-1, -4, 3, 2, 2, 4, 4], [-1, 3, -33, 2, 1, 1, 5]]), VOXM), sgunPump);
+sgun.visible = false; vmScene.add(sgun);
 const vox = (par, geo, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(geo, VOXM); b.position.set(x, y, z); b.castShadow = true; par.add(b); return b; };
 function voxBurst(obj, n, spd, size) {   // every part of a model throws off n of its blocks
   obj.updateWorldMatrix(true, true);
@@ -2102,12 +2141,19 @@ function leaveJet(x, y, z) {
   const near = x > -30 && x < NX * VS + 30 && z > -30 && z < NZ * VS + 30;
   pl.x = clampv(x, 1, NX * VS - 1); pl.z = clampv(z, 1, NZ * VS - 1); pl.y = near ? Math.max(0, y) : 0; pl.vx = pl.vy = pl.vz = 0; pl.ground = false; pl.camY = pl.y + 1.6; drawBar();
 }
+function clearRun(a, y) {   // is the run in from 240 m out on this bearing clear of the skyline, with room either side and below?
+  const sx = Math.sin(a), cx = Math.cos(a);
+  for (let d = 250; d > 34; d -= 5) for (let o = -16; o <= 16; o += 16) if (skyHit(CX + sx * d + cx * o, y - 12, CZ + cx * d - sx * o)) return false;
+  return true;
+}
 function boardJet() {
   if (cine) return;
   if (mode === 'brute') bruteToggle(); else if (mode === 'tank') tankToggle();
   if (mode === 'jet') { leaveJet(jet.pos.x, jet.pos.y, jet.pos.z); say('EJECTED', 1.5); return; }
   mode = 'jet'; jet.on = jet.pilot = true; jet.g.visible = true; firing = false;
-  jet.pos.set(CX + Math.sin(pl.yaw) * 240, 60, CZ + Math.cos(pl.yaw) * 240); jet.yaw = pl.yaw; jet.pitch = jet.roll = 0; pl.pitch = -.08; jet.spd = jet.thr = 50;
+  let a = pl.yaw; for (let k = 0; k < 40 && !clearRun(a, Math.max(60, yUse * VS + 12)); k++) a = pl.yaw + (k & 1 ? 1 : -1) * ((k >> 1) + 1) * .15;   // the nearest bearing with no tower on the way in
+  const low = Math.max(60, yUse * VS + 12), alt = clearRun(a, low) ? low : Math.max(110, low); pl.yaw = a;
+  jet.pos.set(CX + Math.sin(pl.yaw) * 240, alt, CZ + Math.cos(pl.yaw) * 240); jet.yaw = pl.yaw; jet.pitch = jet.roll = 0; pl.pitch = -.08; jet.spd = jet.thr = 50;
   say('JET SCRAMBLED', 2); drawBar();
 }
 function jetNuke() {
@@ -2362,7 +2408,7 @@ const CAMP = [
   { name: 'First contract', site: 1, brief: 'Bring the tower down. Hammer and charges only.', w: [0], can: 'EQ', limit: 150, par: [40, 80], whole: ['Tower', .5, 0] },
   { name: 'Clean drop', site: 2, brief: 'Drop the middle tower and leave its neighbours standing.', w: [0], can: 'EQ', limit: 180, par: [50, 100],
     build: () => [40, 85, 130].forEach((ox, k) => track(k === 1 ? 'Middle tower' : k ? 'East tower' : 'West tower', k === 1 ? .5 : 0, k === 1 ? 0 : .3, () => tower(OX + ox, OZ + 48, 13, 24, 6))) },
-  { name: 'Strike', site: 6, brief: 'Fly in and destroy the bunker, the radar and the fuel depot.', w: [0, 1, 7], can: 'EQFZ', start: 'jet', hull: true, par: [100, 200] },
+  { name: 'Strike', site: 6, brief: 'Fly in and destroy the bunker, the radar and the fuel depot.', w: [0, 1, 7, 8], can: 'EQFZ', start: 'jet', hull: true, par: [100, 200] },
   { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [60, 120], whole: ['City', 0, .5], titan: true },
   { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [70, 110] },
 ];
@@ -2419,6 +2465,7 @@ function base() {
 function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) weapon = C.w.length ? C.w[0] : 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length;
+  for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; fldT = callT = 0; fldC = -1;
   hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = 0;
 }
 function missionEnd(win, why) {
@@ -2446,7 +2493,7 @@ function hurt(d, sx, sz) {   // sx, sz: where it came from, for the direction ma
     dirEl.style.transform = `rotate(${Math.atan2(cs * vx - sn * vz, -sn * vx - cs * vz)}rad)`; hero.dirT = 1;
   }
   if (hero.hp > 0) return;
-  if (mode === 'jet') { hero.hp = 100; stopT = .22; jetCrash(); say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false); }
+  if (mode === 'jet') { hero.hp = 100; stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { weapon = 8; drawBar(); } say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false); }
 }
 function blastHero(x, y, z, s) {   // explosions frighten soldiers and, on the ground, hurt the player
   npcScare(x, z, 9 * s);
@@ -2517,7 +2564,59 @@ function vehDie(V) {
   V.g.traverse(o => { if (o.isMesh) o.material = WRECKM; }); V.g.rotation.z = .12; if (V.tur) { V.tur.rotation.z = .3; V.tur.position.x += .35; }   // a burnt wreck, the turret knocked off its ring
 }
 // soldiers: one instanced figure each; per soldier x, y, z, yaw, timer, goal x, goal z, shot cooldown, home x, home z
-const NPC = 160, NS = 10, nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC); let npcN = 0;   // state: 1 on duty, 2 running
+// then squad, cover x, cover z, cover step (0 none, 1 running to it, 2 down behind it, 3 leaning out, 4 firing), shots left, seconds since he saw the player, role (0, 1 hold; 2, 3 go round a side), arrived
+const NPC = 160, NS = 18, nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC); let npcN = 0;   // state: 1 on duty, 2 running
+const SQ = Array.from({ length: 9 }, () => ({ alert: 0, lx: 0, lz: 0, seen: 99, gren: 0, rout: 0, run: 0, n: 0, n0: 0, m: 0, ax: 0, az: 0, cx: 0, cz: 0 }));   // a squad: is it after him, where and how long ago he was last seen
+// One map of paths for everyone: the walking distance to the player from every metre of open ground, by flood fill.
+const FX = Math.ceil(NX * VS), FZ = Math.ceil(NZ * VS), fld = new Uint16Array(FX * FZ), fwalk = new Uint8Array(FX * FZ), fque = new Int32Array(FX * FZ);
+let fldT = 0, fldC = -1, losI = 0, callT = 0, fsx = 0, fsz = 0, cvx = 0, cvz = 0;
+function fieldBuild(px, pz) {
+  for (let z = 0; z < FZ; z++) for (let x = 0; x < FX; x++) { const wx = x + .5, wz = z + .5; fwalk[z * FX + x] = (!solidW(wx, .5, wz) && !solidW(wx, 1.3, wz)) || (!solidW(wx, .9, wz) && !solidW(wx, 1.7, wz)) ? 1 : 0; }
+  fld.fill(65535); let h = 0, t = 0; const s0 = clampv(pz | 0, 0, FZ - 1) * FX + clampv(px | 0, 0, FX - 1); fld[s0] = 0; fque[t++] = s0;
+  while (h < t) {
+    const c = fque[h++], x = c % FX, d = fld[c] + 1;
+    if (x > 0 && fwalk[c - 1] && fld[c - 1] > d) { fld[c - 1] = d; fque[t++] = c - 1; }
+    if (x < FX - 1 && fwalk[c + 1] && fld[c + 1] > d) { fld[c + 1] = d; fque[t++] = c + 1; }
+    if (c >= FX && fwalk[c - FX] && fld[c - FX] > d) { fld[c - FX] = d; fque[t++] = c - FX; }
+    if (c < FX * (FZ - 1) && fwalk[c + FX] && fld[c + FX] > d) { fld[c + FX] = d; fque[t++] = c + FX; }
+  }
+}
+function fieldStep(x, z, side, px, pz) {   // the next metre of the way to him, into fsx, fsz; side ±1 circles round him while still far out
+  const cx = clampv(x | 0, 0, FX - 1), cz = clampv(z | 0, 0, FZ - 1), c = cz * FX + cx, f0 = fld[c];
+  fsx = px; fsz = pz; if (f0 === 65535) return;   // nowhere the map reaches: straight at him
+  const tx = px - x, tz = pz - z, tl = Math.hypot(tx, tz) + .01, circ = side && f0 > 14; let best = 1e9;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = cx + dx, nz = cz + dz; if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= FX || nz >= FZ) continue;
+    const f = fld[nz * FX + nx]; if (f === 65535 || (dx && dz && (fld[c + dx] === 65535 || fld[c + dz * FX] === 65535))) continue;   // no cutting corners
+    let sc = f - f0; if (circ) { if (f > f0 + 1) continue; sc = sc * .35 - side * (tx * dz - tz * dx) / (tl * Math.hypot(dx, dz)); }
+    if (sc < best) { best = sc; fsx = nx + .5; fsz = nz + .5; }
+  }
+}
+function findCover(x, y, z, px, pz) {   // somewhere within a few metres that has a wall between it and him, into cvx, cvz
+  let best = 1e9;
+  for (let k = 0; k < 12; k++) {
+    const a = Math.random() * 6.283, r = 1.5 + Math.random() * 6, cx = x + Math.cos(a) * r, cz = z + Math.sin(a) * r;
+    if (cx < 1 || cz < 1 || cx > FX - 1 || cz > FZ - 1 || !fwalk[(cz | 0) * FX + (cx | 0)]) continue;
+    const dx = px - cx, dz = pz - cz, d = Math.hypot(dx, dz); if (d < 7 || d > 50) continue;
+    const t = raycast(cx, y + .9, cz, dx / d, 0, dz / d, 3); if (t < .3) continue;   // nothing to hide behind there
+    const w = raycast(x, y + .9, z, Math.cos(a), 0, Math.sin(a), r); if (w >= 0) continue;   // and he must be able to walk straight to it
+    const sc = r + Math.abs(d - 20) * .3; if (sc < best) { best = sc; cvx = cx; cvz = cz; }
+  }
+  return best < 1e8;
+}
+function peekSpot(x, y, z, q) {   // where to fire from: standing up, or a step or two out to either side, into cvx, cvz
+  const ux = q.x - x, uz = q.z - z, l = Math.hypot(ux, uz) + .01;
+  for (const m of [0, 1.3, -1.3, 2.5, -2.5]) {
+    const px = x - uz / l * m, pz = z + ux / l * m; if (px < 1 || pz < 1 || px > FX - 1 || pz > FZ - 1 || !fwalk[(pz | 0) * FX + (px | 0)]) continue;
+    const dx = q.x - px, dy = q.y - y - 1.5, dz = q.z - pz, d = Math.hypot(dx, dy, dz), t = raycast(px, y + 1.5, pz, dx / d, dy / d, dz / d, d, 700);
+    if (t < 0 || t > d - 1.5) { cvx = px; cvz = pz; return true; }
+  }
+  return false;
+}
+function npcHear(x, z, R) {   // gunfire: squads in earshot come looking
+  if (mode !== 'foot') return;
+  for (const s of SQ) if (s.n && s.rout <= 0 && Math.hypot(s.cx - x, s.cz - z) < R) { s.alert = 1; s.lx = x; s.lz = z; s.seen = Math.min(s.seen, 2.5); }
+}
 const SOLP = [0x66704f, 0x4d5a3c, 0xc99872, 0x1e2124, 0x2a2622, 0x3e4a30, 0x7d7250];   // fatigues, vest, skin, rifle, boots, helmet, webbing
 const SOLG = voxGeo(.1, SOLP, [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7], [-2, 10, -1, 4, 4, 3, 2], [-2, 10, -2, 4, 2, 1, 7], [-2, 10, 2, 4, 3, 1, 7],   // torso, belt, vest, pouches, pack
   [-3, 12, -1, 1, 2, 3, 1, 1], [-2, 14, -1, 4, 3, 3, 3], [-2, 16, -2, 4, 2, 5, 6], [-2, 15, -1, 1, 1, 1, 4, 1],                                                 // shoulders, head, helmet, eyes
@@ -2525,7 +2624,7 @@ const SOLG = voxGeo(.1, SOLP, [[-2, 8, -1, 4, 6, 3, 1], [-2, 8, -1, 4, 1, 3, 7],
   [1, 12, -9, 1, 1, 8, 4], [1, 11, -1, 1, 2, 1, 4], [1, 11, -6, 1, 1, 1, 4]], 0, 0, .5);                                                                        // rifle, stock, magazine
 const LEGG = voxGeo(.1, SOLP, [[-1, -8, -1, 2, 8, 3, 1], [-1, -5, -2, 2, 1, 1, 2], [-1, -8, -2, 2, 2, 4, 5]], 0, 0, .5);                                        // a leg that swings from the hip: knee pad, boot
 const [npcM, npcL, npcR] = [SOLG, LEGG, LEGG].map(g => { const m = new THREE.InstancedMesh(g, VOXM, NPC); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; });
-function addSoldier(x, z) { if (npcN >= NPC) return; const o = npcN * NS; nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z; nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3; nS[npcN++] = 1; }
+function addSoldier(x, z) { if (npcN >= NPC) return; const o = npcN * NS; nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z; nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3; nP[o + 10] = Math.min(2, ((x - 9.5) / 15) | 0) + 3 * Math.min(2, ((z - 9.5) / 15) | 0); nP[o + 11] = nP[o + 12] = nP[o + 13] = nP[o + 14] = nP[o + 17] = 0; nP[o + 15] = 99; nP[o + 16] = npcN & 3; nS[npcN++] = 1; }
 function npcKill(i, ex, ez) {   // knocked down and out of the fight: the figure breaks into its blocks
   const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .3, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]);
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ex / l * 5 + Math.random() * 2 - 1, 4 + Math.random() * 3, ez / l * 5 + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
@@ -2618,19 +2717,73 @@ function stepMission(dt) {
       if ((V.cd -= dt) <= 0 && e < 70 && e > 5) { V.cd = 4.5; const ey = q.y - 1.6; ex += (Math.random() - .5) * 5; ez += (Math.random() - .5) * 5; shoot(7, g.position.x + ex / e * 2.6, 1.3, g.position.z + ez / e * 2.6, ex / e * 55, (ey - 1.3) / e * 55 + e * .09, ez / e * 55, 1); boom(.6, 300, .5); }
     }
   }
-  // soldiers
+  // soldiers. Against the jet they stand and shoot. Against someone on the ground they fight as squads: whoever sees
+  // him tells the rest; half take cover and lean out to fire while the others go round a side; lose sight of him and
+  // they close on where he was last seen, half a squad at a time, with a grenade for wherever he is hiding; a squad in a
+  // fight calls in the next one (up to four at once), and a squad cut to a third of its strength breaks and runs.
   const big = mode === 'brute' || mode === 'tank', A = npcM.instanceMatrix.array, AL = npcL.instanceMatrix.array, AR = npcR.instanceMatrix.array, now = performance.now() * .001;
+  let cb = 2;   // cover searches left this frame
+  for (const s of SQ) {
+    s.seen += dt; s.gren -= dt; s.rout -= dt; if (s.alert && s.seen > 14) s.alert = 0;
+    s.run = live && s.alert && s.n0 > 3 && s.n <= s.n0 * .34 ? 1 : 0; if (s.run) { s.alert = 0; s.rout = 14; }
+    s.m = s.ax = s.az = 0;
+  }
+  if (live && !air) {
+    const c = (q.z | 0) * FX + (q.x | 0); fldT -= dt;
+    if (fldT <= 0 && (c !== fldC || fldT < -1.5)) { fldC = c; fldT = .5; fieldBuild(q.x, q.z); }
+    for (let k = 0; k < 8 && npcN; k++) {   // who can see him: a few soldiers a frame, in turn
+      losI = (losI + 1) % npcN; const o = losI * NS, dx = q.x - nP[o], dy = q.y - nP[o + 1] - 1.5, dz = q.z - nP[o + 2], d = Math.hypot(dx, dy, dz);
+      if (d < 60) { const t = raycast(nP[o], nP[o + 1] + 1.5, nP[o + 2], dx / d, dy / d, dz / d, d, 700); if (t < 0 || t > d - 1.5) nP[o + 15] = 0; }
+    }
+  }
   for (let i = npcN - 1; i >= 0; i--) {
-    const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0;
+    const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0, kn = 0;
     if (live) {
-      const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01;
-      nP[o + 4] -= dt; nP[o + 7] -= dt;
-      if (nS[i] === 2) { if (nP[o + 4] <= 0) nS[i] = 1; sp = 4.4; }                                        // running from a blast or from the brute
+      const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01, s = SQ[nP[o + 10]], see = !air && nP[o + 15] < .6; let pat = false;
+      nP[o + 4] -= dt; nP[o + 7] -= dt; nP[o + 15] += dt; s.m++; s.ax += x; s.az += z;
+      if (see && s.rout <= 0) {   // seen: his squad knows exactly, and every squad already out hears where
+        if (!s.alert) { s.alert = 1; tone('square', 760, 980, .07, .03); }
+        s.seen = 0; for (const t of SQ) if (t.alert) { t.lx = q.x; t.lz = q.z; t.seen = Math.min(t.seen, 4.5); }
+      }
+      if (s.run) { nS[i] = 2; nP[o + 4] = 5 + Math.random() * 3; nP[o + 5] = nP[o + 8]; nP[o + 6] = nP[o + 9]; nP[o + 13] = nP[o + 17] = 0; }
+      if (nS[i] === 2) { if (nP[o + 4] <= 0) nS[i] = 1; sp = 4.4; }                                        // running from a blast, from the brute, or because the squad broke
       else if (big && d < 13) { nS[i] = 2; nP[o + 4] = 2; nP[o + 5] = x - dx / d * 14; nP[o + 6] = z - dz / d * 14; sp = 4.4; }
-      else if (d < (air ? 190 : 48)) {                                                                    // in range: stand and shoot
-        yaw = Math.atan2(-dx, -dz);
-        if (nP[o + 7] <= 0) { nP[o + 7] = 1.4 + Math.random() * 2.4; bullet(x, y + 1.25, z, q, air ? 1 : 2, air ? .05 : .16); }
-      } else {                                                                                            // on patrol around its post
+      else if (air) {
+        if (d < 190) { yaw = Math.atan2(-dx, -dz); if (nP[o + 7] <= 0) { nP[o + 7] = 1.4 + Math.random() * 2.4; bullet(x, y + 1.25, z, q, 1, .05); } } else pat = true;
+      } else if (!s.alert) { nP[o + 13] = nP[o + 17] = 0; pat = true; }
+      else {
+        const ld = Math.hypot(s.lx - x, s.lz - z), contact = s.seen < 4, role = nP[o + 16]; let ph = nP[o + 13];
+        if (role > 1 && !nP[o + 17]) {                                                                      // going round his side
+          const f = fld[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)];
+          if ((see && d < 16) || f < 10 || ld < 7) nP[o + 17] = 1;
+          else { fieldStep(x, z, role === 2 ? 1 : -1, s.lx, s.lz); nP[o + 5] = fsx; nP[o + 6] = fsz; sp = 4.4; if (see && nP[o + 7] <= 0) { nP[o + 7] = 1.2 + Math.random(); bullet(x, y + 1.25, z, q, 2, .1); } }
+        } else if (!ph) {
+          if (contact && (nP[o + 15] < 3 || ld < 22)) {                                                     // in the fight with no cover yet: find some, and shoot meanwhile
+            if (nP[o + 4] <= 0 && cb > 0) { cb--; if (findCover(x, y, z, s.lx, s.lz)) { nP[o + 11] = cvx; nP[o + 12] = cvz; ph = 1; nP[o + 4] = 4; } else nP[o + 4] = .7 + Math.random(); }
+            if (!ph && see) { yaw = Math.atan2(-dx, -dz); if (nP[o + 7] <= 0) { nP[o + 7] = 1 + Math.random() * 1.6; bullet(x, y + 1.25, z, q, 2, .16); } }
+          } else if (ld > 5 && ((role + ((M.t / 2.5) | 0)) & 1)) { fieldStep(x, z, 0, s.lx, s.lz); nP[o + 5] = fsx; nP[o + 6] = fsz; sp = 3.2; }   // closing on where he was, half the squad at a time
+          else { kn = 1; yaw = Math.atan2(x - s.lx, z - s.lz); if (see && nP[o + 7] <= 0) { nP[o + 7] = 1 + Math.random() * 1.6; bullet(x, y + 1.25, z, q, 2, .16); } }   // down on one knee, covering the others
+        } else if (!contact && s.seen > 5) ph = 0;                                                          // he has gone: leave the cover
+        else if (ph === 1) {                                                                                // running to cover
+          nP[o + 5] = nP[o + 11]; nP[o + 6] = nP[o + 12]; sp = 4.4;
+          if (Math.hypot(nP[o + 11] - x, nP[o + 12] - z) < .5) { ph = 2; nP[o + 4] = 1 + Math.random() * 1.8; } else if (nP[o + 4] <= 0) ph = 0;
+        } else if (ph === 2) {                                                                              // down behind it
+          kn = 1; yaw = Math.atan2(x - s.lx, z - s.lz);
+          if (s.gren <= 0 && s.seen > 3 && ld > 9 && ld < 28) {                                             // he is hiding: lob a grenade at the place, if there is room to throw
+            const T = clampv(ld / 13, .9, 1.9), vx = (s.lx - x) / T, vy = (.3 - y - 1.5) / T + G * T / 2, vz = (s.lz - z) / T, l = Math.hypot(vx, vy, vz);
+            if (raycast(x, y + 1.5, z, vx / l, vy / l, vz / l, 5) < 0) { s.gren = 7 + Math.random() * 5; shoot(8, x, y + 1.5, z, vx, vy, vz, .7); tone('square', 300, 200, .08, .06); say('GRENADE', 1); } else s.gren = .5;
+          } else if (nP[o + 4] <= 0) {
+            if (peekSpot(x, y, z, q)) { nP[o + 5] = cvx; nP[o + 6] = cvz; ph = 3; nP[o + 4] = 1.6; } else { ph = 0; nP[o + 4] = .4; }   // nowhere to fire from here: look for better
+          }
+        } else if (ph === 3) {                                                                              // leaning out
+          sp = 3.4; if (Math.hypot(nP[o + 5] - x, nP[o + 6] - z) < .45 || nP[o + 4] <= 0) { ph = 4; nP[o + 14] = 2 + ((Math.random() * 3) | 0); nP[o + 7] = .2; }
+        } else {                                                                                            // a burst, then back behind it
+          yaw = Math.atan2(-dx, -dz);
+          if (nP[o + 7] <= 0) { nP[o + 7] = .3; bullet(x, y + 1.25, z, q, 2, .18); if (--nP[o + 14] <= 0) { ph = 1; nP[o + 4] = 4; } }
+        }
+        nP[o + 13] = ph;
+      }
+      if (pat) {                                                                                            // on patrol around its post
         if (nP[o + 4] <= 0) { nP[o + 4] = 3 + Math.random() * 5; nP[o + 5] = nP[o + 8] + (Math.random() - .5) * 12; nP[o + 6] = nP[o + 9] + (Math.random() - .5) * 12; }
         sp = 1.5;
       }
@@ -2647,16 +2800,22 @@ function stepMission(dt) {
       if (y > 0 && !solidW(x, y - .05, z)) y = Math.max(0, y - 7 * dt); else if (solidW(x, y + .1, z)) y += .2;   // falls to the ground, rises out of rubble
       nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
     }
-    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : 0);
+    const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0);
     A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
     A[a + 12] = x; A[a + 13] = by; A[a + 14] = z; A[a + 15] = 1;
-    for (let s = -1; s < 2; s += 2) {   // the legs swing from the hip, one forward as the other goes back
-      const LM = s < 0 ? AL : AR, cg = Math.cos(s * sw), sg = Math.sin(s * sw);
+    for (let s = -1; s < 2; s += 2) {   // the legs swing from the hip, one forward as the other goes back; kneeling folds both forward
+      const LM = s < 0 ? AL : AR, ang = sp ? s * sw : kn ? (s < 0 ? 1.25 : .7) : 0, cg = Math.cos(ang), sg = Math.sin(ang);
       LM[a] = c; LM[a + 1] = 0; LM[a + 2] = -sn; LM[a + 3] = 0; LM[a + 4] = sg * sn; LM[a + 5] = cg; LM[a + 6] = sg * c; LM[a + 7] = 0; LM[a + 8] = cg * sn; LM[a + 9] = -sg; LM[a + 10] = cg * c; LM[a + 11] = 0;
       LM[a + 12] = x + s * .1 * c; LM[a + 13] = by + .8; LM[a + 14] = z - s * .1 * sn; LM[a + 15] = 1;
     }
   }
   npcM.count = npcL.count = npcR.count = npcN; npcM.instanceMatrix.needsUpdate = npcL.instanceMatrix.needsUpdate = npcR.instanceMatrix.needsUpdate = true; shadowDirty = true;
+  let hot = null; for (const s of SQ) { s.n = s.m; if (s.m) { s.cx = s.ax / s.m; s.cz = s.az / s.m; } if (s.alert && s.seen < 2) hot = s; }
+  if (!hot || air || !live) callT = 0;
+  else if ((callT += dt) > 6) {   // a squad in a fight calls in the nearest one that is not
+    callT = 0; let bs = null, bd = 1e9, out = 0; for (const s of SQ) out += s.alert; if (out < 4) for (const s of SQ) if (!s.alert && s.n && s.rout <= 0) { const d = Math.hypot(s.cx - hot.lx, s.cz - hot.lz); if (d < bd) { bd = d; bs = s; } }
+    if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; tone('square', 620, 480, .12, .03); }
+  }
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }
 
@@ -3085,7 +3244,7 @@ requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, VS, OX, OZ, NX, NZ, NY, mat, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, npcHear, SQ, fire, npc: () => Array.from({ length: npcN }, (_, i) => ({ x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i], sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17] })), setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
