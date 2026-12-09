@@ -183,7 +183,7 @@ const zMesh = (g, n = ZCAP) => {
 };
 const ZALL = [...ZTG.map(g => zMesh(g)), zMesh(zg(ZHD)), zMesh(zg(ZAR(-1))), zMesh(zg(ZAR(1))), zMesh(ZLG, ZCAP * 2)];   // 0 to 3 the bodies, 4 heads, 5 and 6 arms, 7 legs
 const zN = new Int32Array(8), zdead = [], _zc = [1, 1, 1], _zq = new THREE.Quaternion(), _zq2 = new THREE.Quaternion(), XV = new THREE.Vector3(1, 0, 0), ZV = new THREE.Vector3(0, 0, 1);
-let zCell = new Int16Array(0), zGroan = 0;
+let zCell = new Int16Array(0), zGroan = 0, zBite = 0;
 const gibSkin = z => GPART.forEach((g, k) => { gP[k].geometry = z ? ZPART[k] : g; });   // the parts that fly are a soldier's or one of theirs
 const zTint = f => { const v = .8 + .22 * Math.min(1.3, f); _zc[0] = v * .95; _zc[1] = v; _zc[2] = v * .92; };
 
@@ -240,12 +240,13 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
     const p = Math.sqrt(p2), m = (.55 - p) * .5 / p; if (!solidW(x + px * m, y + lo, z + pz * m)) { x += px * m; z += pz * m; }
   }
   zCell[cc] = i;
-  if (!air) { const ex = x - q.x, ez = z - q.z, e2 = ex * ex + ez * ez; if (e2 < .49 && e2 > 1e-4) { const e = .7 / Math.sqrt(e2); x = q.x + ex * e; z = q.z + ez * e; } }   // nor through you
+  if (!air) { const ex = x - q.x, ez = z - q.z, e2 = ex * ex + ez * ez; if (e2 < .9 && e2 > 1e-4) { const e = .95 / Math.sqrt(e2); x = q.x + ex * e; z = q.z + ez * e; } }   // nor through you
   nP[o] = x; nP[o + 2] = z; const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01;
   if (nP[o + 4] > 0) return true;   // rocked by a hit
   if (!air && d < (crawl ? 1 : 1.25) && Math.abs(pl.y - y) < 1.3) {   // close enough to tear at you
     nP[o + 3] = Math.atan2(-dx, -dz); nP[o + 13] = -1;
-    if (nP[o + 7] <= 0) { nP[o + 7] = 1.1; hurt(arms ? 7 : 4, x, z); tone('sawtooth', 170, 70, .16, .07); }
+    if (nP[o + 7] <= 0 && zBite <= 0) { nP[o + 7] = 1.1; zBite = .3; hurt(arms ? 7 : 4, x, z);   // however many have hold of you, only so many bites land in a second
+      tone('sawtooth', 170, 70, .16, .07); }
     return true;
   }
   const f = nav.fld[cc]; let tx = q.x, tz = q.z;
@@ -702,7 +703,7 @@ export function stepMission(dt) {
       if (d < 60) { const t = raycast(nP[o], nP[o + 1] + 1.5, nP[o + 2], dx / d, dy / d, dz / d, d, 700); if (t < 0 || t > d - 1.5) nP[o + 15] = 0; }
     }
   }
-  if (M.zom) { if (zCell.length !== FX * FZ) zCell = new Int16Array(FX * FZ); zCell.fill(-1); }
+  if (M.zom) { if (zCell.length !== FX * FZ) zCell = new Int16Array(FX * FZ); zCell.fill(-1); zBite -= dt; }
   for (let i = npcN - 1; i >= 0; i--) {
     const o = i * NS; let x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], sp = 0, kn = 0;
     if (live) {
