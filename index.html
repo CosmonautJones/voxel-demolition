@@ -82,6 +82,17 @@
   #opts button{flex:1;height:36px;border-radius:9px;background:none;border:1px solid var(--line);color:var(--steel);cursor:pointer}
   #oCine::before,#oGlow::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;border:1.5px solid var(--steel)}
   #oCine.on,#oGlow.on{color:var(--chalk)} #oCine.on::before,#oGlow.on::before{background:var(--haz);border-color:var(--haz)}
+  #sets{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;cursor:default}
+  #sets .set-sl{flex:1 1 155px;display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);color:var(--steel);box-sizing:border-box}
+  #sets .set-sl input{flex:1;min-width:60px;margin:0;accent-color:var(--haz);cursor:pointer;touch-action:pan-x}
+  #sets .set-sl b{color:var(--chalk);font-weight:600;min-width:34px;text-align:right}
+  #sets .set-chk{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);color:var(--steel);cursor:pointer;white-space:nowrap;box-sizing:border-box}
+  #sets .set-chk input{margin:0;accent-color:var(--haz);cursor:pointer}
+  #sets .set-chk:has(:checked){color:var(--chalk)}
+  #sMute{height:36px;padding:0 12px;border-radius:9px;background:none;border:1px solid var(--line);color:var(--steel);cursor:pointer;white-space:nowrap}
+  #sMute::before{content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;border:1.5px solid var(--steel)}
+  #sMute.on{color:var(--chalk)} #sMute.on::before{background:var(--alarm);border-color:var(--alarm)}
+  #sets.muted .set-vol{opacity:.55}
   #start details{margin-top:14px;color:var(--steel);cursor:default}
   #start summary{cursor:pointer;color:var(--chalk);font-weight:600;font-size:16px}
   #start dl{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 16px;margin:10px 0 0}
@@ -141,6 +152,12 @@
   <div id="scenes"></div>
   <button id="go">Start</button>
   <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
+  <div id="sets">
+    <label class="set-sl"><span>Look</span><input id="sSens" type="range" min="0.2" max="3" step="0.1" value="1"><b id="sSensV">1.0×</b></label>
+    <label class="set-chk"><input id="sInvY" type="checkbox"><span>Invert Y</span></label>
+    <label class="set-sl set-vol"><span>Volume</span><input id="sVol" type="range" min="0" max="1" step="0.05" value="1"><b id="sVolV">100%</b></label>
+    <button id="sMute" type="button">Mute</button>
+  </div>
   <details id="help" class="kb" open><summary>Controls</summary><dl>
     <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div><div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div><div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
     <div><dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Weapons</dd></div><div><dt><kbd>LMB</kbd></dt><dd>Fire</dd></div><div><dt><kbd>RMB</kbd></dt><dd>Heavy smash</dd></div>
@@ -822,17 +839,29 @@ function stepFires(dt) {
   }
 }
 
-// ───────────────────────── audio (synthesised)
-let AC = null, OUT = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null;
+// ───────────────────────── settings & audio (synthesised)
+const settings = { sens: 1, invY: false, vol: 1, mute: false };
+let AC = null, OUT = null, masterG = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null;
+function applyVolume() {
+  if (!AC || !masterG) return;
+  const v = settings.mute ? 0 : clampv(settings.vol, 0, 1);
+  masterG.gain.cancelScheduledValues(AC.currentTime);
+  masterG.gain.setValueAtTime(v, AC.currentTime);
+  masterG.gain.value = v;
+}
 function audioInit() {
-  if (AC) return;
+  if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    OUT = AC.createDynamicsCompressor(); OUT.connect(AC.destination);
+    OUT = AC.createDynamicsCompressor();
+    masterG = AC.createGain();
+    applyVolume();
+    OUT.connect(masterG); masterG.connect(AC.destination);
     engG = noiseLoop(240, .6); humG = noiseLoop(1500, 8);
-  } catch (e) { AC = null; }
+    if (AC.state === 'suspended') AC.resume().catch(() => {});
+  } catch (e) { AC = OUT = masterG = engG = humG = null; }
 }
 function noiseLoop(freq, q) {   // a filtered noise bed whose gain the game drives (jet engine, beam)
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
@@ -1020,10 +1049,11 @@ function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   for (let k = 0; k < n; k++) { const m = DENS[M[k]]; mass += m; mx += m * L[k * 3]; my += m * L[k * 3 + 1]; mz += m * L[k * 3 + 2]; }
   mx /= mass; my /= mass; mz /= mass;
   // exact inertia tensor of the voxel set about its centre of mass
-  let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0; const self = VS * VS / 6;
+  let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0, r2 = 0; const self = VS * VS / 6;
   const mesh = new THREE.InstancedMesh(boxGeo, solidMat, n), A = mesh.instanceMatrix.array;
   for (let k = 0; k < n; k++) {
     const x = (L[k * 3] -= mx), y = (L[k * 3 + 1] -= my), z = (L[k * 3 + 2] -= mz), m = DENS[M[k]], a = k * 16;
+    const d2 = x * x + y * y + z * z; if (d2 > r2) r2 = d2;
     ixx += m * (y * y + z * z + self); iyy += m * (x * x + z * z + self); izz += m * (x * x + y * y + self);
     ixy -= m * x * y; ixz -= m * x * z; iyz -= m * y * z;
     A[a] = A[a + 5] = A[a + 10] = A[a + 15] = 1; A[a + 12] = x; A[a + 13] = y; A[a + 14] = z;
@@ -1032,7 +1062,7 @@ function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
   mesh.quaternion.copy(q); mesh.position.set(mx, my, mz).applyQuaternion(q).add(o);
   scene.add(mesh);
-  const c = { mesh, n, L, M, H: Hh, mass, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
+  const c = { mesh, n, L, M, H: Hh, mass, r: Math.sqrt(r2) + VS, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
     vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0 };
   chunks.push(c); return c;
 }
@@ -1149,6 +1179,13 @@ function fracture(c, P, speed) {
   removeChunk(c);
 }
 
+function chunkHitsLocal(L, n, es, lx, ly, lz, r2) {
+  for (let k = 0, o = 0; k < n; k += es, o += es * 3) {
+    const ax = L[o] - lx, ay = L[o + 1] - ly, az = L[o + 2] - lz;
+    if (ax * ax + ay * ay + az * az < r2) return true;
+  }
+  return false;
+}
 function stepChunk(c, dt) {
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
   const p = c.mesh.position, q = c.mesh.quaternion, v = c.vel, w = c.om, L = c.L, n = c.n;
@@ -1175,6 +1212,53 @@ function stepChunk(c, dt) {
     const dx = wx - (cx + .5) * VS, dy = wy - (cy + .5) * VS, dz = wz - (cz + .5) * VS, l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6;
     nx += dx / l; ny += dy / l; nz += dz / l; cK[cn] = k; cS[cn] = i; cn++; ax += wx; ay += wy - HALF; az += wz;
     if (wx < bx0) bx0 = wx; if (wx > bx1) bx1 = wx; if (wz < bz0) bz0 = wz; if (wz > bz1) bz1 = wz;
+  }
+  // falling debris vs soldiers, vehicles, and ground-mode player (checked before ground impulse/fracture)
+  const hitPl = mission.on && mission.begun && !mission.over && mission.hull && mode !== 'jet' && hero.debrisT <= 0;
+  if ((npcN || vehicles.length || hitPl) && c.mass >= 4 && v.length() + w.length() * c.r >= 2.2) {
+    const es = n < 1200 ? 1 : Math.min(cStride, 4);
+    const sBr = c.r + 1.05, sBr2 = sBr * sBr;
+    for (let i = npcN - 1; i >= 0; i--) {
+      const o = i * NS, dx = nP[o] - p.x, dy = nP[o + 1] + .9 - p.y, dz = nP[o + 2] - p.z;
+      if (dx * dx + dy * dy + dz * dz > sBr2) continue;
+      const pvx = v.x + w.y * dz - w.z * dy, pvy = v.y + w.z * dx - w.x * dz, pvz = v.z + w.x * dy - w.y * dx;
+      const spd2 = pvx * pvx + pvy * pvy + pvz * pvz;
+      if (spd2 < 4.84) continue;
+      const lx = r00 * dx + r10 * dy + r20 * dz, ly = r01 * dx + r11 * dy + r21 * dz, lz = r02 * dx + r12 * dy + r22 * dz;
+      if (!chunkHitsLocal(L, n, es, lx, ly, lz, .7225)) continue;
+      const h = Math.hypot(pvx, pvz) > .8, tx = h ? pvx : dx, tz = h ? pvz : dz;
+      const pw = clampv(Math.sqrt(spd2) * .18 + Math.log10(c.mass + 1) * .25, .8, 2.4);
+      npcKill(i, tx, tz, pw);
+    }
+    if (c.mass >= 12) for (const V of vehicles) {
+      if (V.hp <= 0 || V.hitT > 0) continue;
+      const vp = V.g.position, br = c.r + (V.parked ? 2.2 : 1.7), dx = vp.x - p.x, dy = vp.y + 1 - p.y, dz = vp.z - p.z;
+      if (dx * dx + dy * dy + dz * dz > br * br) continue;
+      const pvx = v.x + w.y * dz - w.z * dy, pvy = v.y + w.z * dx - w.x * dz, pvz = v.z + w.x * dy - w.y * dx;
+      const spd2 = pvx * pvx + pvy * pvy + pvz * pvz;
+      if (spd2 < 6.25) continue;
+      const lx = r00 * dx + r10 * dy + r20 * dz, ly = r01 * dx + r11 * dy + r21 * dz, lz = r02 * dx + r12 * dy + r22 * dz;
+      const nr = V.parked ? 2 : 1.55;
+      if (!chunkHitsLocal(L, n, es, lx, ly, lz, nr * nr)) continue;
+      const imp = Math.sqrt(spd2) * Math.sqrt(c.mass), dmg = clampv(Math.round(imp / 35), 1, 6);
+      V.hitT = .35; V.hp -= dmg;
+      if (V.hp <= 0) vehDie(V);
+    }
+    if (hitPl && c.mass >= 8) {
+      const py = mode === 'brute' ? 4 : mode === 'tank' ? 1.1 : .9, pR = mode === 'brute' ? 2.1 : mode === 'tank' ? 1.5 : .75;
+      const br = c.r + pR + .1, dx = pl.x - p.x, dy = pl.y + py - p.y, dz = pl.z - p.z;
+      if (dx * dx + dy * dy + dz * dz <= br * br) {
+        const pvx = v.x + w.y * dz - w.z * dy, pvy = v.y + w.z * dx - w.x * dz, pvz = v.z + w.x * dy - w.y * dx;
+        const spd2 = pvx * pvx + pvy * pvy + pvz * pvz;
+        if (spd2 >= 6.25) {
+          const lx = r00 * dx + r10 * dy + r20 * dz, ly = r01 * dx + r11 * dy + r21 * dz, lz = r02 * dx + r12 * dy + r22 * dz;
+          if (chunkHitsLocal(L, n, es, lx, ly, lz, pR * pR)) {
+            const imp = Math.sqrt(spd2) * Math.sqrt(c.mass), dmg = clampv(10 + imp * .14, 12, 42);
+            hero.debrisT = .45; hurt(dmg, p.x, p.z); boom(Math.min(.65, .25 + dmg / 80), 220, .25);
+          }
+        }
+      }
+    }
   }
   if (cn) {
     const inv = 1 / cn, nl = Math.hypot(nx, ny, nz);
@@ -1441,13 +1525,15 @@ function updateSwing(dt) {
 // ───────────────────────── player
 const keys = {};
 const touchUI = matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search);   // phones and tablets (or ?touch to force it)
-let tF = 0, tS = 0, tHold = false;   // touch: move stick forward and strafe (−1..1), FIRE held down
+let tF = 0, tS = 0, tHold = false, clearTouch = () => {};   // touch: move stick forward and strafe (−1..1), FIRE held down
 const pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0, ground: true, camY: 1.6 };
 const PW = .28, PH = 1.75; let walkT = 0;
 function spawnPlayer() {
   const s = SCENES[level].spawn;
   pl.x = s[0] * VS; pl.y = 0; pl.z = s[1] * VS; pl.vx = pl.vy = pl.vz = 0;
   pl.yaw = Math.atan2(s[0] - s[2], s[1] - s[3]); pl.pitch = .12; pl.camY = 1.6;
+  camera.position.set(pl.x, pl.camY, pl.z);
+  camera.rotation.set(pl.pitch, pl.yaw, 0);
 }
 function blocked(px, py, pz) {
   const x0 = Math.max(0, Math.floor((px - PW) * INV)), x1 = Math.min(NX - 1, Math.floor((px + PW) * INV));
@@ -1487,9 +1573,15 @@ function updatePlayer(dt) {
 
 // ───────────────────────── input
 const startEl = document.getElementById('start'), cv = renderer.domElement;
-let freeLook = false;   // fallback when the page may not capture the mouse (embedded frames): look with a free cursor or arrow keys
+let freeLook = false, setsDrag = false;   // fallback when the page may not capture the mouse (embedded frames): look with a free cursor or arrow keys
 const active = () => freeLook || document.pointerLockElement === cv;
+const isPaused = () => startEl.style.display !== 'none';
+function silenceLoops() { if (!AC) return; const t = AC.currentTime; engG.setTargetAtTime(0, t, .05); humG.setTargetAtTime(0, t, .05); }
+function clearInput() { for (const k in keys) keys[k] = false; firing = false; tF = tS = 0; tHold = false; clearTouch(); }
+function onPause() { clearInput(); silenceLoops(); if (replay) toggleReplay(); }
+addEventListener('blur', clearInput);
 function grab() {
+  if (setsDrag) return;
   audioInit(); if (active()) return;
   if (mission.over) reset();   // Start after a result flies the mission again
   if (touchUI) { freeLook = true; startEl.style.display = 'none'; return; }   // nothing to capture on a touch screen
@@ -1499,10 +1591,12 @@ function grab() {
 startEl.addEventListener('click', grab);
 cv.addEventListener('click', grab);
 document.addEventListener('pointerlockerror', () => { freeLook = true; startEl.style.display = 'none'; });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) freeLook = false; firing = false; startEl.style.display = active() ? 'none' : 'grid'; });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else firing = false; });
 document.addEventListener('mousemove', e => {
   if (!active()) return;
-  pl.yaw -= e.movementX * .0022; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - e.movementY * .0022));
+  const k = .0022 * settings.sens;
+  pl.yaw -= e.movementX * k;
+  pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5);
 });
 function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
   if (build.on) { if (btn === 0) buildPlace(); else buildToggle(); return; }
@@ -1525,6 +1619,7 @@ document.addEventListener('mouseup', () => { firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => { power = Math.max(.5, Math.min(4, power * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: true });
 document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
   keys[e.code] = true; if (e.code === 'Space') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
@@ -1533,25 +1628,27 @@ document.addEventListener('keydown', e => {
 function command(c) {   // one key press, from the keyboard or a touch button
   if (replay) { toggleReplay(); return; }
   if (cine) endCine();
-  const job = mission.on && mission.c;   // a campaign job limits the loadout
-  if (job && active() && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
-  if (c === 'Escape' && freeLook) { freeLook = false; startEl.style.display = 'grid'; }
-  if (c === 'KeyR') reset(); else if (c === 'KeyE') { if (mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
-  else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
+  const on = active(), job = mission.on && mission.c;   // a campaign job limits the loadout
+  if (job && on && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
+  if (c === 'Escape' && on) { freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
+  else if (c === 'KeyR') reset();
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') statsOn = !statsOn;
-  else if (c === 'KeyX') dropFlare();
-  else if (c === 'KeyB' && mode === 'foot' && mission.on && mission.waves) buildToggle();
-  else if ((c === 'ShiftLeft' || c === 'ShiftRight') && mode === 'jet') jetRoll();
   else if (c === 'KeyL') { setTod(tod + 1); save(); say(TOD[tod].name.toUpperCase(), 1.4); }
-  else if (c === 'Space' && mode === 'jet') jetNuke();
   else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit[1-9]$/.test(c)) {   // scenes while the menu is up, weapons in play
     const d = +c[5] - 1;
-    if (!active()) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
+    if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BUILDS.length) { build.item = d; tone('square', 950, 700, .04, .025); } }
     else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
     else if (d < WEAP.length) { if (touchUI && !d && !weapon) power = power >= 4 ? .5 : power * 2; if (weapon !== d) tone('square', 950, 700, .04, .025); weapon = d; firing = false; }   // touch: the hammer again steps its power
+  } else if (on) {
+    if (c === 'KeyE') { if (mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
+    else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
+    else if (c === 'KeyX') dropFlare();
+    else if (c === 'KeyB' && mode === 'foot' && mission.on && mission.waves) buildToggle();
+    else if ((c === 'ShiftLeft' || c === 'ShiftRight') && mode === 'jet') jetRoll();
+    else if (c === 'Space' && mode === 'jet') jetNuke();
   }
   drawHud();
 }
@@ -1627,16 +1724,50 @@ function drawHud() {   // refreshed twice a second and after every command
   oCineEl.classList.toggle('on', autoCine); hudQ('oGlow').classList.toggle('on', glowOn); hudQ('oTod').textContent = TOD[tod].name;
   drawBar();
 }
-for (const id of ['opts', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());   // menu controls do not start the game
+for (const id of ['opts', 'sets', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());   // menu controls do not start the game
 oCineEl.addEventListener('click', () => { autoCine = !autoCine; drawHud(); });
 hudQ('oGlow').addEventListener('click', () => { glowOn = !glowOn; if (glowOn && !post) initPost(); save(); drawHud(); });
 hudQ('oTod').addEventListener('click', () => { setTod(tod + 1); save(); drawHud(); });
 hudQ('oReset').addEventListener('click', () => reset());
 const scenesEl = document.getElementById('scenes'), ledeEl = document.getElementById('lede'), tabEl = document.getElementById('tabs');
+const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'), sInvYEl = hudQ('sInvY'), sVolEl = hudQ('sVol'), sVolVEl = hudQ('sVolV'), sMuteEl = hudQ('sMute');
 const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence'];
 let camp = -1, menuTab = 'camp', stars = [], glowOn = !touchUI;   // camp: the campaign job being played, or -1 in free play; stars: best result per job
-try { const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}'); if (Array.isArray(sv.stars)) stars = sv.stars; if (sv.tab === 'free') menuTab = 'free'; if (typeof sv.glow === 'boolean') glowOn = sv.glow; if (sv.tod > 0 && sv.tod < TOD.length) tod = sv.tod | 0; } catch (e) {}
-const save = () => { try { localStorage.setItem('voxdemo', JSON.stringify({ stars, tab: menuTab, glow: glowOn, tod })); } catch (e) {} };
+try {
+  const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
+  if (sv && typeof sv === 'object') {
+    if (Array.isArray(sv.stars)) stars = sv.stars;
+    if (sv.tab === 'free') menuTab = 'free';
+    if (typeof sv.glow === 'boolean') glowOn = sv.glow;
+    if (typeof sv.tod === 'number' && Number.isFinite(sv.tod) && sv.tod >= 0 && sv.tod < TOD.length) tod = sv.tod | 0;
+    if (typeof sv.sens === 'number' && Number.isFinite(sv.sens)) settings.sens = clampv(sv.sens, .2, 3);
+    if (typeof sv.invY === 'boolean') settings.invY = sv.invY;
+    if (typeof sv.vol === 'number' && Number.isFinite(sv.vol)) settings.vol = clampv(sv.vol, 0, 1);
+    if (typeof sv.mute === 'boolean') settings.mute = sv.mute;
+  }
+} catch (e) {}
+const save = () => {
+  try {
+    localStorage.setItem('voxdemo', JSON.stringify({
+      stars, tab: menuTab, glow: glowOn, tod,
+      sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute
+    }));
+  } catch (e) {}
+};
+function syncSettingsUI() {
+  sSensEl.value = String(settings.sens); sSensVEl.textContent = settings.sens.toFixed(1) + '×';
+  sInvYEl.checked = settings.invY;
+  sVolEl.value = String(settings.vol); sVolVEl.textContent = Math.round(settings.vol * 100) + '%';
+  sMuteEl.classList.toggle('on', settings.mute); sMuteEl.textContent = settings.mute ? 'Muted' : 'Mute';
+  setsEl.classList.toggle('muted', settings.mute);
+}
+for (const ev of ['mousedown', 'pointerdown', 'touchstart']) setsEl.addEventListener(ev, e => { setsDrag = true; e.stopPropagation(); });
+for (const ev of ['mouseup', 'pointerup', 'touchend', 'touchcancel']) addEventListener(ev, () => { if (setsDrag) setTimeout(() => { setsDrag = false; }, 0); });
+sSensEl.addEventListener('input', () => { settings.sens = clampv(+sSensEl.value || 1, .2, 3); syncSettingsUI(); save(); });
+sInvYEl.addEventListener('change', () => { settings.invY = !!sInvYEl.checked; syncSettingsUI(); save(); });
+sVolEl.addEventListener('input', () => { settings.vol = clampv(+sVolEl.value, 0, 1); applyVolume(); syncSettingsUI(); save(); });
+sMuteEl.addEventListener('click', () => { settings.mute = !settings.mute; applyVolume(); syncSettingsUI(); save(); });
+syncSettingsUI();
 function drawMenu() {
   const free = menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === menuTab);
@@ -1678,7 +1809,8 @@ if (touchUI) {
         if (l > SR) { dx *= SR / l; dy *= SR / l; }
         tS = dx / SR; tF = -dy / SR; knobEl.style.transform = `translate(${dx}px,${dy}px)`;
       } else if (t.identifier === lookId) {
-        pl.yaw -= (t.clientX - lx) * .0052; pl.pitch = Math.max(-1.5, Math.min(1.5, pl.pitch - (t.clientY - ly) * .0052)); lx = t.clientX; ly = t.clientY;
+        const k = .0052 * settings.sens;
+        pl.yaw -= (t.clientX - lx) * k; pl.pitch = clampv(pl.pitch - (t.clientY - ly) * k * (settings.invY ? -1 : 1), -1.5, 1.5); lx = t.clientX; ly = t.clientY;
       }
     }
   };
@@ -1689,6 +1821,7 @@ if (touchUI) {
       if (t.identifier === fireId) { fireId = -1; tHold = firing = false; }
     }
   };
+  clearTouch = () => { moveId = lookId = fireId = -1; tF = tS = 0; tHold = false; stickEl.style.display = 'none'; };
   cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
   document.addEventListener('touchmove', moved, { passive: false });
   document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
@@ -1718,7 +1851,7 @@ function reset() {
   for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
   for (const t of turrets) scene.remove(t.g); for (const V of vehicles) scene.remove(V.g); for (const m of sapM) scene.remove(m); sapM.length = 0; for (const m of mines) scene.remove(m); mines.length = 0; build.on = false; ghost.visible = false;
-  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = npcL.count = npcR.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = 0;
+  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = npcL.count = npcR.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = hero.debrisT = 0;
   hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = HEMI;
   titan.on = false; titan.root.visible = tBeam.visible = false;
@@ -2458,7 +2591,7 @@ const ETANK = tankGeo(0x4a5636, 0x39432a), TRUCKG = (() => {   // the truck, 15 
   for (const z of [-12, 2, 8]) L.push([4, 0, z, 2, 4, 4, 7, 1], [5, 1, z + 1, 1, 2, 2, 8, 1]);
   return voxGeo(.15, [0x4a5636, 0x23272b, 0x7d7250, 0x655c40, 0x9fc4d6, 0xe8e0b0, 0x15171a, 0x4d5257], L);
 })();
-const mission = { on: false, begun: false, over: false, win: false, t: 0, targets: [], kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, chk: 0, score: 0 }, hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0 };
+const mission = { on: false, begun: false, over: false, win: false, t: 0, targets: [], kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, chk: 0, score: 0 }, hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
 const turrets = [], vehicles = [], flares = [], hq = new THREE.Vector3();
 let stopT = 0, feedT = 0, feedN = 0, feedS = '', tickT = 0;   // stopT: a beat of near-stillness on a big moment
 function scored(what, pts) {   // something of the enemy's just went: mark the crosshair, name it, count it
@@ -2693,14 +2826,14 @@ function missionStart(C) {
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[level].waves; M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
   if (M.waves) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % NX, z = ((c / NX) | 0) % NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; fhT = 0; }
   for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; fldT = callT = 0; fldC = -1;
-  hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = 0;
+  hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = hero.debrisT = 0;
 }
 function missionEnd(win, why) {
   const M = mission, C = M.c; if (M.over) return;
   M.over = true; M.win = win; say(win ? (C ? 'JOB DONE' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
   later(3.6, () => {   // back to the menu, with the result on it
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
-    freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid';
+    freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause();
     if (C) {   // a campaign job: stars by time, and the next job is lined up
       if (win) {
         const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1, next = CAMP[camp + 1]; stars[camp] = Math.max(stars[camp] || 0, st); save();
@@ -2916,7 +3049,7 @@ function stepMission(dt) {
   }
   const live = M.begun && !M.over && active(), q = heroPos(hq), air = mode === 'jet';
   if (live) { M.t += dt; if (M.waves) { stepWaves(dt); if ((fhT -= dt) <= 0) { fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
-  if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt;
+  if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
   if (live && !air && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);   // on the ground, a few quiet seconds and it mends
   const low = live && hero.hp < 30;   // low hull: the edge of the screen pulses and a tone repeats
   lockEl.hidden = hero.lockT <= 0 || !air; hitEl.style.opacity = Math.max(0, hero.hitT * 2, low ? .28 + .14 * Math.sin(performance.now() * .008) : 0);
@@ -3489,6 +3622,9 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   } else if (!structDirty) blast = null;
   stepDust(dt); stepFx(dt); stepFires(dt);
   if (msgT > 0 && (msgT -= rdt) <= 0) msgEl.style.opacity = 0;
+  uploadLayers();
+}
+function uploadLayers() {
   for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed
     L.dirty = false;
     const M = L.m.instanceMatrix, C = L.m.instanceColor, nb = (L.m.count + 1023) >> 10, B = L.blk;
@@ -3503,19 +3639,24 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
     if (M.updateRanges.length) M.needsUpdate = C.needsUpdate = true;
   }
 }
-let peek = null;   // test hook: [x, y, z, look x, look y, look z], or a function returning that, overrides the camera
+let peek = null, wasPaused = true;   // test hook: [x, y, z, look x, look y, look z], or a function returning that, overrides the camera
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
+  const paused = isPaused();
+  if (paused && !wasPaused) onPause();
+  wasPaused = paused;
   if (replay) { stepReplay(dt); return; }
-  tick(dt); if (peek) { const k = typeof peek === 'function' ? peek() : peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
+  if (!paused) tick(dt);
+  uploadLayers();
+  if (peek) { const k = typeof peek === 'function' ? peek() : peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
   const skip = LS.m.count > 300000 && (frameN & 1);   // in the big scenes the shadow map is redrawn every other frame at most
   if (shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
-  shadowDirty = (shadowDirty && skip) || chunks.length > 0 || pc > 0;   // one more redraw after the last body or fragment is gone
+  shadowDirty = (shadowDirty && skip) || (!paused && (chunks.length > 0 || pc > 0));   // one more redraw after the last body or fragment is gone
   dustMat.uniforms.uLin.value = post && glowOn ? 1 : 0;
   if (post && glowOn) { postVm.enabled = mode === 'foot' && !cine; postGrade.uniforms.uT.value = frameN % 61; post.render(); }
   else { renderer.clear(); renderer.render(scene, camera); if (mode === 'foot' && !cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
-  record(dt);
+  if (!paused) record(dt);
   fpsN++; if ((fpsT += dt) > .5) {
     fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
     if (fps < 30 && post && glowOn) { if (++slowG >= 4) { glowOn = false; say('GLOW OFF TO KEEP THE FRAME RATE', 2.4); drawHud(); } } else slowG = 0;   // the glow goes before resolution does
@@ -3530,8 +3671,16 @@ requestAnimationFrame(frame);
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY, get NX() { return NX; }, get NZ() { return NZ; }, get mat() { return mat; }, SCENES,
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier, npc: () => Array.from({ length: npcN }, (_, i) => ({ x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i], sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17] })), setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  get settings() { return { ...settings }; }, audioInit, audio: () => ({ ready: !!AC, state: AC ? AC.state : null, gain: masterG ? masterG.gain.value : null }),
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
-  set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek; },
+  set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek;
+    let su = false;
+    if ('sens' in o && typeof o.sens === 'number' && Number.isFinite(o.sens)) { settings.sens = clampv(o.sens, .2, 3); su = true; }
+    if ('invY' in o && typeof o.invY === 'boolean') { settings.invY = o.invY; su = true; }
+    if ('vol' in o && typeof o.vol === 'number' && Number.isFinite(o.vol)) { settings.vol = clampv(o.vol, 0, 1); applyVolume(); su = true; }
+    if ('mute' in o && typeof o.mute === 'boolean') { settings.mute = o.mute; applyVolume(); su = true; }
+    if (su) { syncSettingsUI(); save(); }
+  },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,
     mode, weapon, glow: !!(post && glowOn), tod: TOD[tod].name, layers: yUse, caps: [LS.cap, LG.cap], table: ihK.length, shots: shots.length, nuke: !!nuke, mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: npcN, guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null, hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale, cine: !!cine, replayFrames: recN, fires: fires.length }) };
 </script>
