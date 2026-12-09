@@ -114,6 +114,8 @@
   body.brute #touch #tbeam{display:grid}
   #touch #tflare{width:56px;height:56px;right:calc(32px + env(safe-area-inset-right));bottom:calc(154px + env(safe-area-inset-bottom));display:none}
   body.jet.mis #touch #tflare{display:grid}
+  #touch #troll{width:56px;height:56px;right:calc(110px + env(safe-area-inset-right));bottom:calc(118px + env(safe-area-inset-bottom));display:none}
+  body.jet #touch #troll{display:grid}
   #tstick{position:fixed;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;box-sizing:border-box;border:1.5px solid rgba(243,241,234,.4);border-radius:50%;pointer-events:none}
   #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(243,241,234,.42)}
   @media (orientation:landscape) and (max-height:480px){ #scenes{grid-template-columns:repeat(4,1fr)} #scenes button{padding:9px 9px} #scenes button b{font-size:15.5px} #scenes.free{grid-template-columns:repeat(5,1fr)} #scenes.free button span{display:none} }   /* eight sites in two rows on a phone held sideways */
@@ -158,7 +160,7 @@
 </div></div>
 <div id="touch"><div id="tstick"><div id="tknob"></div></div>
   <div id="tact"></div>
-  <button id="tflare" data-k="KeyX">Flare</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
+  <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
@@ -253,7 +255,8 @@ const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE
       #include <colorspace_fragment>
     }`
 }));
-skyDome.layers.enable(1); scene.add(skyDome);
+skyDome.layers.enable(1); skyDome.frustumCulled = false; scene.add(skyDome);
+skyDome.onBeforeRender = (r, sc, cam) => { skyDome.matrixWorld.elements[12] = cam.matrixWorld.elements[12]; skyDome.matrixWorld.elements[13] = cam.matrixWorld.elements[13]; skyDome.matrixWorld.elements[14] = cam.matrixWorld.elements[14]; };   // centred on whoever is looking, so the far plane never cuts into it
 
 let HEMI = 1.75; const hemi = new THREE.HemisphereLight(0xc8dcff, 0x9a8a74, HEMI); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe2bd, 3.3);
@@ -1333,6 +1336,7 @@ function kick(c, lift = .45) {
 }
 function explode(x, y, z, s = 1) {
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
+  if (npcN || vehicles.length) npcBlast(x, y, z, 2.2 * s + .6);   // a blast that only chips a wall still flattens the men round it
   if (mission.on) blastHero(x, y, z, s);
   titanHit(x, y, z, 1.8 * s);
   puff(x, y, z, 36, 2.4 * s, 3.2 * s); burst(x, y, z, s);
@@ -1536,6 +1540,7 @@ function command(c) {   // one key press, from the keyboard or a touch button
   else if (c === 'KeyC') { autoCine = !autoCine; say('CINEMATIC CAMERA ' + (autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') statsOn = !statsOn;
   else if (c === 'KeyX') dropFlare();
+  else if ((c === 'ShiftLeft' || c === 'ShiftRight') && mode === 'jet') jetRoll();
   else if (c === 'KeyL') { setTod(tod + 1); save(); say(TOD[tod].name.toUpperCase(), 1.4); }
   else if (c === 'Space' && mode === 'jet') jetNuke();
   else if (c === 'BracketLeft' || c === 'BracketRight') setLevel((level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
@@ -1580,7 +1585,7 @@ function drawBar() {   // the dock: weapon slots on foot, a short status line in
   const nm = jetOn || big || drv ? '' : WNAME[weapon];
   if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }   // restart the fade
   barEl.hidden = (big || drv) && touchUI;   // on touch the lit Brute button already says it
-  barEl.innerHTML = jetOn ? `<div class="chips"><b>Jet</b><span>${jet.spd | 0} m/s</span><span>Alt ${jet.pos.y | 0} m</span>${mission.on ? `<span>Flares ${hero.flares}</span>` : `<span${jet.nukeT > 0 ? '' : ' class="ok"'}>Nuke ${jet.nukeT > 0 ? 'in ' + Math.ceil(jet.nukeT) + ' s' : 'ready'}</span>`}${hint('LMB', 'Missiles')}${hint('RMB', mission.on ? 'Bomb' : 'Nuke')}${mission.on ? hint('X', 'Flare') : ''}${hint('F', 'Eject')}</div>`
+  barEl.innerHTML = jetOn ? `<div class="chips"><b>Jet</b><span>${jet.spd | 0} m/s</span><span>Alt ${jet.pos.y | 0} m</span>${mission.on ? `<span>Flares ${hero.flares}</span>` : `<span${jet.nukeT > 0 ? '' : ' class="ok"'}>Nuke ${jet.nukeT > 0 ? 'in ' + Math.ceil(jet.nukeT) + ' s' : 'ready'}</span>`}${hint('LMB', 'Missiles')}${hint('RMB', mission.on ? 'Bomb' : 'Nuke')}${mission.on ? hint('X', 'Flare') : ''}${hint('Shift', 'Roll')}${hint('F', 'Eject')}</div>`
     : drv ? `<div class="chips"><b>Tank</b>${hint('W A S D', 'Drive')}${hint('LMB', 'Fire')}${hint('Z', 'Get out')}</div>`
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : WICON.map((n, i) => `<span class="slot${i === weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="Digit${i + 1}">${ICON[n]}<u>${i + 1}</u>${!i && power !== 1 ? `<i>×${+power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
@@ -1743,8 +1748,34 @@ function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may 
   const tg = dy < 0 ? -oy / dy : -1;
   return tg >= 0 && tg <= maxT ? tg : -1;
 }
-function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or -1 for open sky)
-  camera.getWorldDirection(aimD); const o = camera.position, t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
+let foeI = -1;
+function foeRayT(ox, oy, oz, dx, dy, dz, maxT) {   // the nearest soldier or vehicle a ray passes through: its distance or -1, and which soldier in foeI
+  let t = maxT, hit = false; foeI = -1; const h2 = dx * dx + dz * dz;
+  if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
+    const q = i * NS, u = ((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2; if (u < 0 || u > t) continue;
+    const ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
+    if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; foeI = i; hit = true; }
+  }
+  for (const V of vehicles) if (V.hp > 0) {
+    const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = cx * dx + cy * dy + cz * dz, d2 = cx * cx + cy * cy + cz * cz - u * u;
+    if (u > 0 && d2 < 2.4) { const e = u - Math.sqrt(2.4 - d2); if (e < t) { t = Math.max(0, e); foeI = -1; hit = true; } }
+  }
+  return hit ? t : -1;
+}
+function foeLine(ox, oy, oz, dx, dy, dz, far, r) {   // a beam: everyone within r of it goes down, and vehicles in it are hit
+  const h2 = dx * dx + dz * dz, r2 = r * r;
+  if (h2 > 1e-4) for (let i = npcN - 1; i >= 0; i--) {
+    const q = i * NS, u = clampv(((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2, 0, far), ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
+    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) npcKill(i, dx, dz, .7);
+  }
+  for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) {
+    const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = clampv(cx * dx + cy * dy + cz * dz, 0, far);
+    if ((cx - dx * u) ** 2 + (cy - dy * u) ** 2 + (cz - dz * u) ** 2 < (r + 1.3) ** 2) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); }
+  }
+}
+function aim(maxT) {   // where the crosshair lands: aimP, and the distance (or -1 for open sky). A soldier or a vehicle in the way counts.
+  camera.getWorldDirection(aimD); const o = camera.position; let t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
+  if (npcN || vehicles.length) { const f = foeRayT(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, t < 0 ? maxT : t); if (f >= 0) t = f; }
   aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
 }
 
@@ -1776,6 +1807,7 @@ function stepShots(dt) {
     const sp = v.length(), len = sp * dt, dx = v.x / sp, dy = v.y / sp, dz = v.z / sp;
     let t = raycast(p.x, p.y, p.z, dx, dy, dz, len);
     if (t < 0) { const x = p.x + dx * len, y = p.y + dy * len, z = p.z + dz * len; if (S.t > 14 || skyHit(x, y, z) || titanTouch(x, y, z)) t = len; }
+    if (S.k < 3 && (npcN || vehicles.length)) { const f = foeRayT(p.x, p.y, p.z, dx, dy, dz, t < 0 ? len : t); if (f >= 0) t = f + .1; }   // rockets, bombs and meteors go off on whoever they hit
     if (t >= 0) {
       const x = p.x + dx * (t - .1), y = Math.max(.3, p.y + dy * (t - .1)), z = p.z + dz * (t - .1);
       scene.remove(S.m); shots.splice(i, 1);
@@ -1823,25 +1855,25 @@ function fire() {
     else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); recoil = 1; }
   }
 }
-function shotgun() {   // nine pellets in a cone: it drops a soldier out to about 20 m, chips walls and takes two shells to wreck a truck
+function shotgun() {   // nine pellets in a cone: it drops a soldier out to about 25 m, chips walls and takes two shells to wreck a truck
   const o = camera.position, hits = new Map(); camera.getWorldDirection(aimD);
   tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
   const mx = o.x + aimD.x * .9 + tv.x * .22 - tv2.x * .14, my = o.y + aimD.y * .9 + tv.y * .22 - tv2.y * .14, mz = o.z + aimD.z * .9 + tv.z * .22 - tv2.z * .14;
   for (let k = 0; k < 9; k++) {
-    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .05, su = Math.cos(a) * r, sv = Math.sin(a) * r;
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04, su = Math.cos(a) * r, sv = Math.sin(a) * r;
     let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1; if (t < 0) t = 45;
     const h2 = dx * dx + dz * dz;
     if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {   // the nearest soldier this pellet passes through
       const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
       const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
-      if (ex * ex + ez * ez < .12 && ey > 0 && ey < 1.85) { t = u; who = i; wall = false; }
+      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; who = i; wall = false; }
     }
-    if (who >= 0) hits.set(who, (hits.get(who) || 0) + (t < 12 ? 2 : 1));
+    if (who >= 0) hits.set(who, (hits.get(who) || 0) + (t < 20 ? 2 : 1));
     else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
     fx(mx, my, mz, dx * 150, dy * 150, dz * 150, .13, Math.min(.3, t / 150), 1, 0);
   }
-  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) npcKill(i, aimD.x, aimD.z);   // two pellets, or one at close range
+  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) npcKill(i, aimD.x, aimD.z, 1.4);   // two pellets, or one inside 20 m
   for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
     const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); }
@@ -1916,13 +1948,14 @@ function handBeams(dt, w, R, P, skip) {   // hbO: the two hands; w: beam width; 
     for (const m of g.children) m.geometry = skip ? rayMesh.g : hbTaper;
   }
   hbLight.position.copy(aimP).addScaledVector(d, -.6); hbLight.intensity = t < 0 ? 0 : (260 + Math.random() * 160) * w;
-  if (t >= 0 && (hbT += dt) > .04) {
+  if ((hbT += dt) > .04 && (npcN || vehicles.length)) foeLine(hbO[0].x, hbO[0].y, hbO[0].z, hbD.copy(aimP).sub(hbO[0]).normalize().x, hbD.y, hbD.z, hbO[0].distanceTo(aimP), .3 + .3 * w);   // the beams cut down whoever stands in them
+  if (t >= 0 && hbT > .04) {
     hbT = 0; const x = aimP.x, y = aimP.y, z = aimP.z;
     damageSphere(x + d.x * .35, y + d.y * .35, z + d.z * .35, R, P, d.x, d.y, d.z, 2); if (!(++hbN & 3)) for (let r = 1.1, th = 0, need = w > 2 ? 8 : 4; r <= 3.6 && th < need; r += .6) th += titanHit(x, y, z, r);   // reaches deeper once the spot is hollowed out
     fx(x, y, z, -d.x * 5 + (Math.random() - .5) * 7, -d.y * 5 + 2 + Math.random() * 4, -d.z * 5 + (Math.random() - .5) * 7, 1.1 * w, .4, 1, 0);
     if (Math.random() < .25) fx(x, y, z, 0, 2, 0, 2 * w, 2.2, .15, 1.2);
     shake = Math.min(.025, shake + .003);
-  }
+  } else if (hbT > .04) hbT = 0;
 }
 
 // ───────────────────────── black hole: it feeds on everything in reach for five seconds, then collapses
@@ -2147,7 +2180,7 @@ function jetModel() {
   for (const x of [-.3, .3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.44, .44, .06), hotMat); b.position.set(x, -.1, 4.22); g.add(b); }   // the burners
   return g;
 }
-const jet = { g: jetModel(), on: false, pilot: false, pos: null, yaw: 0, pitch: 0, roll: 0, spd: 50, thr: 50, nukeT: 0, gunT: 0, side: 1 };
+const jet = { g: jetModel(), on: false, pilot: false, pos: null, yaw: 0, pitch: 0, roll: 0, spd: 50, thr: 50, nukeT: 0, gunT: 0, side: 1, rollT: 0, rollD: 1, rollCd: 0 };
 jet.pos = jet.g.position; jet.g.rotation.order = 'YXZ'; jet.g.visible = false; scene.add(jet.g);
 const ccip = new THREE.Mesh(new THREE.RingGeometry(9, 10.5, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: .8, depthTest: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
 ccip.visible = false; ccip.renderOrder = 3; scene.add(ccip);
@@ -2171,6 +2204,12 @@ function boardJet() {
   jet.pos.set(CX + Math.sin(pl.yaw) * 240, alt, CZ + Math.cos(pl.yaw) * 240); jet.yaw = pl.yaw; jet.pitch = jet.roll = 0; pl.pitch = -.08; jet.spd = jet.thr = 50;
   say('JET SCRAMBLED', 2); drawBar();
 }
+function jetRoll() {   // a barrel roll to one side: any missile already in the air goes for where the jet was
+  const J = jet; if (!J.pilot || J.rollT > 0 || J.rollCd > 0 || cine) return;
+  const dy = wrapA(pl.yaw - J.yaw) - tS; J.rollD = Math.abs(dy) > .02 ? Math.sign(dy) : -J.rollD; J.rollT = .8; J.rollCd = 2.2;
+  let n = 0; for (const S of shots) if (S.k === 5 && !S.decoy) { S.decoy = { p: J.pos.clone() }; n++; }
+  hero.lockT = 0; tone('sawtooth', 240, 620, .5, .05); if (n) say(n > 1 ? n + ' MISSILES SHAKEN' : 'MISSILE SHAKEN', 1.2);
+}
 function jetNuke() {
   const J = jet, p = J.pos; if (!J.pilot) return;
   if (mission.on) {   // a strike sortie carries bombs, not a nuke
@@ -2190,7 +2229,7 @@ function jetCrash() {
 }
 function updateJet(dt) {
   const J = jet; if (!J.on) return;
-  J.nukeT -= dt; J.gunT -= dt;
+  J.nukeT -= dt; J.gunT -= dt; J.rollCd -= dt;
   if (J.pilot) {
     pl.yaw += (((keys.ArrowLeft || keys.KeyA ? 1 : 0) - (keys.ArrowRight || keys.KeyD ? 1 : 0)) * 1.4 - tS * 2) * dt;
     pl.pitch = clampv(pl.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.2, 1.2);
@@ -2206,7 +2245,9 @@ function updateJet(dt) {
   J.spd += (J.thr - J.spd) * (1 - Math.exp(-1.2 * dt));
   const c = Math.cos(J.pitch), fX = -Math.sin(J.yaw) * c, fY = Math.sin(J.pitch), fZ = -Math.cos(J.yaw) * c, p = J.pos;
   p.x += fX * J.spd * dt; p.y += fY * J.spd * dt; p.z += fZ * J.spd * dt;
-  J.g.rotation.set(J.pitch, J.yaw, J.roll);
+  let spin = 0;
+  if (J.rollT > 0) { J.rollT -= dt; const u = clampv(1 - J.rollT / .8, 0, 1); spin = J.rollD * 6.2832 * ease(u); const j = J.rollD * 20 * Math.sin(u * Math.PI) * dt; p.x -= Math.cos(J.yaw) * j; p.z += Math.sin(J.yaw) * j; }   // once round, and about ten metres to the side
+  J.g.rotation.set(J.pitch, J.yaw, J.roll + spin);
   fx(p.x - fX * 4.4, p.y - fY * 4.4, p.z - fZ * 4.4, -fX * 8, -fY * 8, -fZ * 8, 1.1, .35, .95, 0);
   if (!cine && (p.y < 1.3 || solidW(p.x, p.y, p.z) || skyHit(p.x, p.y, p.z) || titanTouch(p.x, p.y, p.z))) { jetCrash(); return; }
   if (!J.pilot) { if (Math.hypot(p.x - CX, p.z - CZ) > 800) { J.on = false; J.g.visible = false; } return; }
@@ -2632,7 +2673,7 @@ function addTurret(kind, vx, vy, vz, mine) {   // 0 missile launcher, 1 anti-air
   const g = new THREE.Group(), head = new THREE.Group(), gun = new THREE.Group();
   vox(g, TURG[0]); head.position.y = .45; g.add(head); vox(head, TURG[1]); gun.position.y = .3; head.add(gun); vox(gun, TURG[kind ? 2 : 3]);
   g.position.set((vx + .5) * VS, (vy + 1) * VS, (vz + .5) * VS); g.scale.setScalar(kind ? 1.3 : 1.5); scene.add(g);
-  turrets.push({ kind, g, head, gun, anchor: idx(vx, vy, vz), cd: 3 + Math.random() * 4, n: 0, bt: 0, mine });
+  turrets.push({ kind, g, head, gun, anchor: idx(vx, vy, vz), cd: 3 + Math.random() * 4, n: 0, bt: 0, mine, ammo: 4 });   // a launcher carries four missiles
 }
 function tankParts(g, T) {   // hull on its tracks, and a turret group that is returned so it can be turned
   vox(g, T[0]); const tur = new THREE.Group(); tur.position.y = 1.1; g.add(tur); vox(tur, T[1]); vox(tur, T[2]); return tur;
@@ -2775,14 +2816,15 @@ const LEGG = voxGeo(.1, SOLP, [[-1, -8, -1, 2, 8, 3, 1], [-1, -5, -2, 2, 1, 1, 2
 const [npcM, npcL, npcR] = [SOLG, LEGG, LEGG].map(g => { const m = new THREE.InstancedMesh(g, VOXM, NPC); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NPC * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; });
 const NPCM = [npcM, npcL, npcR];
 function addSoldier(x, z, sq, role) { if (npcN >= NPC) return false; const o = npcN * NS; nP[o] = nP[o + 5] = nP[o + 8] = x; nP[o + 1] = 0; nP[o + 2] = nP[o + 6] = nP[o + 9] = z; nP[o + 3] = Math.random() * 6.28; nP[o + 4] = Math.random() * 4; nP[o + 7] = 1 + Math.random() * 3; { const k = NX > 320 ? 4 : 3; nP[o + 10] = clampv((x * k / FX) | 0, 0, k - 1) + k * clampv((z * k / FZ) | 0, 0, k - 1); } nP[o + 11] = nP[o + 12] = nP[o + 13] = nP[o + 14] = nP[o + 17] = 0; nP[o + 15] = 99; nP[o + 16] = role || npcN & 3; if (sq !== undefined) nP[o + 10] = sq; nS[npcN++] = 1; return true; }
-function npcKill(i, ex, ez) {   // knocked down and out of the fight: the figure breaks into its blocks
-  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .3, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]);
-  for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ex / l * 5 + Math.random() * 2 - 1, 4 + Math.random() * 3, ez / l * 5 + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
+function npcKill(i, ex, ez, pw = 1) {   // out of the fight: the figure breaks into its blocks, thrown the way the hit was going (ex, ez), harder for a bigger hit (pw), with some red ones that do not last
+  const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
+  for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
+  for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
   mission.kills++; if (mission.on) scored('Soldier', 10);
 }
 function npcBlast(x, y, z, R) {   // anything that damages voxels in a radius also takes out the soldiers and vehicles inside it
-  for (let i = npcN - 1, R2 = R * R; i >= 0; i--) { const o = i * NS, ex = nP[o] - x, ey = nP[o + 1] + .9 - y, ez = nP[o + 2] - z; if (ex * ex + ey * ey + ez * ez < R2) npcKill(i, ex, ez); }
+  for (let i = npcN - 1, R2 = R * R; i >= 0; i--) { const o = i * NS, ex = nP[o] - x, ey = nP[o + 1] + .9 - y, ez = nP[o + 2] - z, d2 = ex * ex + ey * ey + ez * ez; if (d2 < R2) npcKill(i, ex, ez, 2 - d2 / R2); }
   for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) { const q = V.g.position; if ((q.x - x) ** 2 + (q.y + 1 - y) ** 2 + (q.z - z) ** 2 < (R + 1.5) ** 2) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); } }
 }
 function npcScare(x, z, R) {
@@ -2859,7 +2901,7 @@ function stepMission(dt) {
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
     t.head.rotation.y = Math.atan2(-dx, -dz); t.gun.rotation.x = Math.atan2(dy, Math.hypot(dx, dz)); t.cd -= dt;
     if (!t.kind) {
-      if (air && d < 330 && t.cd <= 0) { t.cd = 12 + Math.random() * 6; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); if (!M.told) { M.told = true; say(touchUI ? 'MISSILE. TAP FLARE' : 'MISSILE. PRESS X FOR A FLARE', 2.6); } }
+      if (air && d < 330 && t.cd <= 0 && t.ammo > 0) { t.ammo--; t.cd = 12 + Math.random() * 6; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); if (!M.told) { M.told = true; say(touchUI ? 'MISSILE. TAP FLARE OR ROLL' : 'MISSILE. X FOR A FLARE, SHIFT TO ROLL', 3); } }
     } else if (air) {
       if (t.n > 0) {   // a burst of flak, led ahead of the jet and fused to burst where it should be
         if ((t.bt -= dt) <= 0) {
@@ -3428,7 +3470,7 @@ requestAnimationFrame(frame);
 
 // console / test hooks
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY, get NX() { return NX; }, get NZ() { return NZ; }, get mat() { return mat; }, SCENES,
-  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, npcBlast, npcHear, SQ, fire, WAVES, addSoldier, npc: () => Array.from({ length: npcN }, (_, i) => ({ x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i], sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17] })), setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, SQ, fire, WAVES, addSoldier, npc: () => Array.from({ length: npcN }, (_, i) => ({ x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i], sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17] })), setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek; },
   stats: () => ({ scene: SCENES[level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: pc, solveMs, fps, load: peakLoad,

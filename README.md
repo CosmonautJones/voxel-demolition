@@ -42,6 +42,7 @@ A first-person demolition sandbox in a single HTML file. Walk a voxel city with 
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
 | X | Drop flares (strike mission) |
+| Shift (in the jet) | Barrel roll: missiles already in the air go for where you were |
 | H | Become the brute, or turn back |
 | Z | Get into a tank, or out of it |
 | C | Cinematic camera on or off |
@@ -102,7 +103,7 @@ Z (or the Tank button) puts you in a tank. W and S drive, A and D steer, the tur
 
 The enemy base is the one site with a goal. You start in the jet, inbound, and have to destroy three targets: the command bunker, the radar and the fuel depot. Each counts as destroyed once enough of its original blocks are gone, and the chips under the site name show progress.
 
-- **Air defences:** three missile launchers and four gun towers. A launcher fires a homing missile every few seconds while you are in range; flares pull missiles off you. The gun towers lead the jet and fuse their flak to burst where it should be. Every one of them is bolted to a steel block and dies when that block goes, so you can shoot the mount or drop the tower under it.
+- **Air defences:** three missile launchers and four gun towers. A launcher fires a homing missile every few seconds while you are in range and carries four of them; flares pull missiles off you, and so does a barrel roll, which you can do every couple of seconds. The gun towers lead the jet and fuse their flak to burst where it should be. Every one of them is bolted to a steel block and dies when that block goes, so you can shoot the mount or drop the tower under it.
 - **Hull:** you have 100. A missile costs 20 and a flak burst 3, and you carry eight flares. A red arc shows where a hit came from. Lose the jet and you carry on on foot with a fresh hull; lose that and the mission fails. On the ground it mends after a few quiet seconds. The brute takes 15% of the damage.
 - **Bombs:** on a strike the jet's second weapon is a bomb, not the nuke.
 - **Soldiers:** 72 patrol the compound in nine squads. Against the jet they stand and shoot. Against you on the ground they fight as squads: whoever sees you tells the rest, half the squad takes cover behind a wall and leans out to fire bursts, and the other half goes round one side. Lose them and they close on where you were last seen, half a squad moving while the other half kneels and covers, and someone lobs a grenade at the place. A squad in a fight calls in the nearest idle one, up to four at once, and a squad cut to a third of its strength breaks and runs. Firing a gun brings the squads in earshot. They still run from explosions and from the brute, and anything that breaks blocks in a radius takes out the soldiers inside it.
@@ -127,6 +128,8 @@ The other way round: you hold a headquarters tower in a walled yard and the enem
 - **Between waves** there are nine seconds and half your hull back. A wave that is not finished after 80 seconds is joined by the next, and the last few soldiers of a wave stop skirmishing and rush the wall with charges.
 
 The enemy finds its way with a second path map, flooded from the ground round the tower instead of from you, so a wall that falls or a tank's breach changes their route within a second.
+
+Everything you fire takes soldiers and vehicles into account: the crosshair lands on them, rockets and bombs go off on them, and both beams cut down whoever stands in them. A blast flattens the men for about twice as far as it breaks concrete, and throws what is left of them the way it was going.
 
 ## The brute
 
