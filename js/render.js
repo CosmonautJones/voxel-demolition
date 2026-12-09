@@ -12,7 +12,7 @@ renderer.autoClear = false;
 export const cv = renderer.domElement;
 document.body.appendChild(cv);
 
-export const R = { post: null, postVm: null, postGrade: null, slowG: 0, HEMI: 1.75, skyR: 0, skyClear: null, skyMesh: null };
+export const R = { post: null, postVm: null, postGrade: null, slowG: 0, HEMI: 1.75, skyR: 0, skyClear: null, skyMesh: null, env: '' };
 
 export const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xcdd5d9, 70, 950);
@@ -58,6 +58,7 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
 renderer.shadowMap.autoUpdate = false;   // redrawn only on frames where something moved or changed
 scene.add(sun, sun.target);
 
+let ground, paveTex;
 { // ground: procedural paving texture
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
   g.fillStyle = '#7d7f79'; g.fillRect(0, 0, 256, 256);
@@ -65,7 +66,7 @@ scene.add(sun, sun.target);
   g.strokeStyle = 'rgba(40,40,40,.55)'; g.lineWidth = 2; g.strokeRect(0, 0, 128, 128); g.strokeRect(128, 0, 128, 128); g.strokeRect(0, 128, 128, 128); g.strokeRect(128, 128, 128, 128);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1000, 1000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
-  m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m);
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m); ground = m; paveTex = t;
 }
 
 export const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX0 * VS, NZ0 * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));
@@ -116,8 +117,50 @@ export const SKY = [], nightU = { value: 0 };
     sky.instanceMatrix.needsUpdate = true;
   };
 }
+// ───────────────────────── a desert, for the sites that ask for one: sand to the horizon, rocks near by, mesas where the towers were
+export const MESA = [];
+const SANDC = new THREE.Color(0xd8c39a);
+const sandTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#c9a66d'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 11000; i++) { const v = Math.random(); g.fillStyle = `rgba(${150 + v * 90 | 0},${118 + v * 78 | 0},${70 + v * 60 | 0},.3)`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  g.strokeStyle = 'rgba(120,88,50,.16)'; g.lineWidth = 3;   // wind ripples
+  for (let y = 10; y < 256; y += 21) { g.beginPath(); for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * .049 + y) * 5); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(500, 500); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+})();
+const mesas = (() => {
+  const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m4 = new THREE.Matrix4(), c = new THREE.Color(), list = [];
+  const ROCK = [[.74, .52, .34], [.66, .44, .3], [.8, .62, .42], [.6, .4, .28]];
+  for (let gx = -14; gx <= 14; gx++) for (let gz = -14; gz <= 14; gz++) {
+    const r = Math.max(Math.abs(gx), Math.abs(gz)), h1 = hash3(gx, 21, gz), h2 = hash3(gx, 23, gz), h3 = hash3(gx, 29, gz);
+    const x = CX0 + gx * 34 + (h2 - .5) * 16, z = CZ0 + gz * 34 + (h3 - .5) * 16, f = ROCK[(h3 * ROCK.length) | 0];
+    if (r >= 3 && r < 9 && h1 < .2) {   // low rocks and drifts out past the wire: nothing a jet could hit
+      const w = 6 + 20 * h2, d = 6 + 20 * h3, h = .7 + 2.2 * h1 * 5;
+      list.push(x, 0, z, w, h, d, f, .95); list.push(x + w * .12, h, z - d * .1, w * .55, h * .5, d * .5, f, 1.05);
+    } else if (r >= 9 && h1 < .3) {     // mesas: two or three stepped tiers
+      const w = 44 + 60 * h2, d = 44 + 60 * h3, h = 9 + 20 * h1 * 3.3, h2b = 5 + 12 * h3;
+      list.push(x, 0, z, w, h, d, f, .9); list.push(x + w * .06, h, z - d * .05, w * .68, h2b, d * .66, f, 1);
+      if (h2 > .55) list.push(x - w * .08, h + h2b, z + d * .04, w * .36, h2b * .7, d * .34, f, 1.08);
+      MESA.push(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h + h2b * 1.7);
+    }
+  }
+  const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), list.length / 8);
+  for (let i = 0, k = 0; i < list.length; i += 8, k++) {
+    m4.makeScale(list[i + 3], list[i + 4], list[i + 5]).setPosition(list[i], list[i + 1], list[i + 2]); m.setMatrixAt(k, m4);
+    const f = list[i + 6], v = list[i + 7] * (.86 + .22 * hash3(k, 5, 9)); m.setColorAt(k, c.setRGB(f[0] * v, f[1] * v, f[2] * v));
+  }
+  m.frustumCulled = false; m.visible = false; scene.add(m); return m;
+})();
+export function setEnv(env) {   // what lies round a site: '' is the city, 'desert' is open sand
+  const d = env === 'desert'; R.env = d ? 'desert' : '';
+  ground.material.map = d ? sandTex : paveTex; ground.material.needsUpdate = true;
+  R.skyMesh.visible = !d; mesas.visible = d; mesas.position.copy(R.skyMesh.position);
+  setTod(S.tod);   // the haze takes the colour of the ground
+}
+
 export function skyHit(x, y, z) {
   x -= R.skyMesh.position.x; z -= R.skyMesh.position.z;
+  if (R.env) { for (let i = 0; i < MESA.length; i += 5) if (y < MESA[i + 4] && x > MESA[i] && x < MESA[i + 1] && z > MESA[i + 2] && z < MESA[i + 3]) return true; return false; }
   for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return !R.skyR || Math.hypot((SKY[i] + SKY[i + 1]) / 2 - CX0, (SKY[i + 2] + SKY[i + 3]) / 2 - CZ0) >= R.skyR;
   return false;
 }
@@ -174,7 +217,7 @@ export function setTod(i) {
   const T = TOD[S.tod = i % TOD.length], U = skyDome.material.uniforms;
   SUN_DIR.set(T.dir[0], T.dir[1], T.dir[2]).normalize(); U.uHor.value.fromArray(T.hor); U.uZen.value.fromArray(T.zen); U.uHalo.value.fromArray(T.halo); U.uCloud.value.fromArray(T.cloud); U.uDisc.value.fromArray(T.disc); U.uStar.value = T.star;
   sun.color.setHex(T.sun[0]); sun.intensity = T.sun[1]; hemi.color.setHex(T.hemi[0]); hemi.groundColor.setHex(T.hemi[1]); hemi.intensity = R.HEMI = T.hemi[2];
-  scene.fog.color.setHex(T.fog); renderer.toneMappingExposure = T.exp;
+  scene.fog.color.setHex(T.fog); if (R.env) scene.fog.color.lerp(SANDC, .4); renderer.toneMappingExposure = T.exp;
   glassMat.emissive.setRGB(1, .7, .36); glassMat.emissiveIntensity = T.win * .5; nightU.value = T.win;
   skyCube.update(renderer, scene); placeSun(); S.shadowDirty = true;
 }

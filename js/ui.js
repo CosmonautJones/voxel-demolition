@@ -237,7 +237,7 @@ export function updateMarkers() {
     }
     const edge = behind || !onScreen;
     const p = mkPool[used], fCls = edge ? cls + ' edge' : cls;
-    const fTxt = label === null ? '' : (label + (timer == null ? ' ' + dist + 'm' : ''));
+    const obj = kind === 'obj', fTxt = label === null ? '' : obj && touchUI ? dist + 'm' : (label + (timer == null ? ' ' + dist + 'm' : ''));   // on a phone an objective's tag is its distance alone: the names are in the list top left
     let dirty = false;
     if (!p.on) { p.el.style.display = 'flex'; p.on = true; dirty = true; }
     if (p.cls !== fCls) { p.el.className = fCls; p.cls = fCls; dirty = true; }
@@ -266,7 +266,7 @@ export function updateMarkers() {
       sx = clampv(sx, eL, Ww - eR);
       sy = clampv(sy, eT, Hh - eB);
     }
-    p.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%)`;
+    p.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,${obj && !edge ? '-135%' : '-50%'})`;   // an objective's tag sits above the point it marks, which is the top of the thing
     if (edge) p.ar.style.transform = `rotate(${ang.toFixed(3)}rad)`;
     const d = mkData[used];
     d.kind = kind; d.label = fTxt; d.x = sx; d.y = sy; d.edge = edge; d.behind = behind; d.dist = dist; d.t = timer == null ? null : timer;
@@ -308,7 +308,7 @@ export function updateMarkers() {
   } else {
     for (let i = 0; i < M.targets.length && used < MAX_MK; i++) {
       const T = M.targets[i];
-      if (T.need > 0 && !T.done) emitMk('obj', 'mk', T.name, T.cx, T.cy, T.cz, null);
+      if (T.need > 0 && !T.done) emitMk('obj', 'mk', T.name, T.cx, (T.top || T.cy) + 1.5, T.cz, null);
     }
   }
   for (let i = used; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }

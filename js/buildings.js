@@ -202,7 +202,7 @@ export function track(name, need, lose, f) {   // build something and remember i
     sx += x; sz += z; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   const n = cells.length || 1;
-  mission.targets.push({ name, need, lose, cells, pct: 0, done: false, cx: (sx / n + .5) * VS, cy: (y1 >= y0 ? y0 + (y1 - y0) * .75 + .5 : 1) * VS, cz: (sz / n + .5) * VS });
+  mission.targets.push({ name, need, lose, cells, pct: 0, done: false, cx: (sx / n + .5) * VS, cy: (y1 >= y0 ? y0 + (y1 - y0) * .75 + .5 : 1) * VS, cz: (sz / n + .5) * VS, top: (y1 >= y0 ? y1 + 1 : 2) * VS });
   W.rec = null;
 }
 
@@ -354,8 +354,8 @@ export const SCENES = [
   { name: 'House', build: () => house(OX + 74, OZ + 44), spawn: [OX + 97.5, OZ + 18, OX + 97.5, OZ + 44] },
   { name: 'City', build: city, spawn: [112, 132, 150, 60], city: true, ext: 48 },
   { name: 'Metropolis', build: metropolis, spawn: [112, 132, 160, 160], city: true, ext: 70 },
-  { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true, clear: 205 },
-  { name: 'Stronghold', build: stronghold, spawn: [320, 630, 320, 320], ext: 100, mission: true, clear: 300, grid: 640 },
+  { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true, clear: 205, env: 'desert' },
+  { name: 'Stronghold', build: stronghold, spawn: [320, 630, 320, 320], ext: 100, mission: true, clear: 300, grid: 640, env: 'desert' },
   { name: 'Last stand', build: laststand, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, clear: 205 },
   { name: 'Matter lab', build: matterlab, spawn: [160, 285, 160, 150], ext: 44, hose: true },   // hose: you arrive holding the matter hose
 ];

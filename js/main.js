@@ -8,7 +8,7 @@ import {
 } from './state.js';
 import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
-  placeSun, setTod, initPost, stressU, R,
+  placeSun, setTod, setEnv, initPost, stressU, R,
 } from './render.js';
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo } from './audio.js';
 import {
@@ -87,6 +87,7 @@ function reset() {
   const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, res = (wide || SCENES[S.level].grid > 320) && !touchUI ? 4096 : 2048, sk = ext / 27;
   placeSun(); sc.far = 120 * sk;
   if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
+  if (R.env !== (SCENES[S.level].env || '')) setEnv(SCENES[S.level].env);
   if (wide && !roads.material.map) paintRoads(LOT, LOTW, W.NX);
   roads.visible = wide;
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }

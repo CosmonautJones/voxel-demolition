@@ -139,6 +139,9 @@
   #markers{position:fixed;inset:0;overflow:hidden;pointer-events:none}
   .mk{position:fixed;left:0;top:0;display:none;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:rgba(var(--ink),.74);border:1px solid var(--haz);color:var(--chalk);font-size:13px;font-weight:600;white-space:nowrap;letter-spacing:.03em;box-shadow:0 1px 6px rgba(0,0,0,.45);will-change:transform;pointer-events:none}
   .mk.edge{border-color:rgba(255,178,26,.92)}
+  body.touch .mk{height:17px;padding:0 6px;gap:3px;border-radius:9px;font-size:11px;background:rgba(var(--ink),.5);box-shadow:none}   /* a phone has no room for name tags: smaller, and see-through */
+  body.touch .mk .mk-ar{border-top-width:4px;border-bottom-width:4px;border-left-width:6px}
+  body.touch #hud{transform:scale(.8);transform-origin:left top}   /* and the status pills take a fifth less of it */
   .mk .mk-ar{display:none;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid var(--haz);flex:none}
   .mk.edge .mk-ar{display:block}
   .mk .mk-tx{font-weight:600}
@@ -192,8 +195,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=6","./js/audio.js":"./js/audio.js?v=6","./js/buildings.js":"./js/buildings.js?v=6","./js/cinema.js":"./js/cinema.js?v=6","./js/constants.js":"./js/constants.js?v=6","./js/fx.js":"./js/fx.js?v=6","./js/matter.js":"./js/matter.js?v=6","./js/mission.js":"./js/mission.js?v=6","./js/physics.js":"./js/physics.js?v=6","./js/render.js":"./js/render.js?v=6","./js/state.js":"./js/state.js?v=6","./js/ui.js":"./js/ui.js?v=6","./js/vehicles.js":"./js/vehicles.js?v=6","./js/weapons.js":"./js/weapons.js?v=6","./js/world.js":"./js/world.js?v=6"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=7","./js/audio.js":"./js/audio.js?v=7","./js/buildings.js":"./js/buildings.js?v=7","./js/cinema.js":"./js/cinema.js?v=7","./js/constants.js":"./js/constants.js?v=7","./js/fx.js":"./js/fx.js?v=7","./js/matter.js":"./js/matter.js?v=7","./js/mission.js":"./js/mission.js?v=7","./js/physics.js":"./js/physics.js?v=7","./js/render.js":"./js/render.js?v=7","./js/state.js":"./js/state.js?v=7","./js/ui.js":"./js/ui.js?v=7","./js/vehicles.js":"./js/vehicles.js?v=7","./js/weapons.js":"./js/weapons.js?v=7","./js/world.js":"./js/world.js?v=7"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=6"></script>
+<script type="module" src="./js/main.js?v=7"></script>
 </body>
 </html>
