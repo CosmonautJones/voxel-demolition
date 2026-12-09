@@ -124,8 +124,8 @@ falls from there; secondary fire (the Next button on a touch screen) changes wha
 torch.
 
 - **Sand** heaps at its own slope, runs down the outside of the heap and pours through any hole that opens under it.
-  It sinks through water.
-- **Water** runs out into a pool one block deep and then lies still. You wade through it. A blast makes it vanish.
+  It sinks through water. A blast throws it, and it comes down as sand again.
+- **Water** is see-through, runs out into a shallow pool and then lies still. You wade through it. A blast makes it vanish.
 - **Lava** creeps. Where it touches water the water goes up as steam and the lava sets into stone, which is
   structure from then on: it carries load and can be knocked down. It sets light to timber and sets off fuel.
 - **Fire** spreads through timber, a block at a time, and burns it away after a few seconds. What the timber was
@@ -134,6 +134,13 @@ torch.
 
 All of it lives in the same grid as the buildings, so it lands on floors and piles against walls. The hose is not
 available on campaign jobs.
+
+![The matter lab](shots/lab.jpg)
+
+The **Matter lab** (last site in Free play) is a yard of things to try it on, and you arrive holding the hose. A silo
+of sand and a tank of water stand on legs: knock a hole in one and it empties, the tank into a walled basin under
+it. A crucible of lava sits near a timber cabin and a stack of fuel, and a brick house with a timber roof stands
+across the yard.
 
 ## Last stand (wave defence)
 
@@ -195,7 +202,7 @@ Last stand was balanced by script before building was added, and not since: a sc
 
 ## Known limits
 
-- Loose matter: water is drawn as solid blue blocks, not a surface, and a pool settles a little bumpy. Sand that is blown apart comes down as ordinary rubble and no longer flows. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.
+- Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.
 
 - A standing building that gets hit takes damage but is not pushed over.
 - Falling pieces collide with the ground and with standing structure, not with each other, the titan or the jet.

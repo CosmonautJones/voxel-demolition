@@ -129,6 +129,13 @@ export function createMatter(E) {
       }
       return lit;
     },
+    fill(kind, x0, x1, y0, y1, z0, z1) {   // a block of loose matter put in place and left asleep, for a site that starts with a full silo or tank
+      sync(); const m = [SAND, WATER, LAVA][kind]; let n = 0;
+      for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const i = (y * NZ + z) * NX + x; if (mat[i]) continue; const c = COL[kind](); if (E.addVox(i, m, kind ? 2 : 4, c[0], c[1], c[2])) n++; }
+      loose += n; return n;
+    },
+    adopt(i) { sync(); if (isLoose(mat[i])) { loose++; wake(i); } },   // a grain the engine put down itself (sand thrown by a blast, landing)
+    colour: kind => COL[kind](),
     opened(i) { if (loose) opened(i); },
     wake(i) { if (isLoose(mat[i])) wake(i); },
     reset() { next.length = 0; burn.clear(); flag.fill(0); loose = 0; acc = facc = 0; },

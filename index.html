@@ -165,7 +165,7 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { createMatter } from './js/matter.js?v=1';   // loose matter: sand, water, lava and fire
+import { createMatter } from './js/matter.js?v=2';   // loose matter: sand, water, lava and fire
 
 // ───────────────────────── constants
 const VS = 0.2, INV = 1 / VS, HALF = VS / 2;            // voxel size (m)
@@ -385,7 +385,9 @@ function resizeLayer(L, cap) {
   m.instanceMatrix = new THREE.InstancedBufferAttribute(A, 16); m.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
   L.cap = cap; L.cell = cell; L.blk = new Uint8Array((cap >> 10) + 1);
 }
-const LS = makeLayer(solidMat, 720000, true), LG = makeLayer(glassMat, 170000, false), LAYERS = [LS, LG];
+const waterMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.66, depthWrite: false, flatShading: true });
+const LS = makeLayer(solidMat, 720000, true), LG = makeLayer(glassMat, 170000, false), LW = makeLayer(waterMat, 160000, false), LAYERS = [LS, LG, LW];
+const layerOf = m => m === GLASS ? LG : m === WATER ? LW : LS;   // which layer draws a material: solids, glass, or water
 // Grid changes are tracked per 16 m tile, as the footprint of what changed inside it. The solver takes one dirty tile
 // at a time, so the cost of a change that touches the whole city is spread over frames instead of landing on one.
 const TILE = 80, tX0 = new Int16Array(64).fill(NX), tX1 = new Int16Array(64).fill(-1), tZ0 = new Int16Array(64).fill(NZ), tZ1 = new Int16Array(64).fill(-1); let TN = NX / TILE, TT = TN * TN;   // room for the 8 × 8 tiles of the large grid
@@ -417,7 +419,7 @@ function bakeAO() {
   }
 }
 function addVox(i, m, h, r, g, b) {
-  const L = m === GLASS ? LG : LS, c = L.m.count;
+  const L = layerOf(m), c = L.m.count;
   if (c >= L.cap) { if (c >= L.max) return false; resizeLayer(L, L.cap * 2); }
   mat[i] = m; hp[i] = h; ihSet(i, c); L.cell[c] = i; if (rec) rec.push(i);
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
@@ -429,7 +431,7 @@ function addVox(i, m, h, r, g, b) {
   L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
 }
 function delVox(i) {
-  const L = mat[i] === GLASS ? LG : LS, c = inst(i), last = L.m.count - 1;
+  const L = layerOf(mat[i]), c = inst(i), last = L.m.count - 1;
   touch(i % NX, ((i / NX) | 0) % NZ);
   L.blk[c >> 10] = 1;
   if (c !== last) {
@@ -442,18 +444,17 @@ function delVox(i) {
   matter.opened(i);   // loose matter beside or above the hole can move into it
 }
 function moveVox(i, j) {   // a loose voxel moves to an empty cell: the same instance in a new place, and nothing to re-solve
-  const c = inst(i), a = LS.m.instanceMatrix.array, o = c * 16, x = j % NX, z = ((j / NX) | 0) % NZ, y = (j / NXZ) | 0;
-  mat[j] = mat[i]; hp[j] = hp[i]; sup[j] = 1; mat[i] = AIR; ihDel(i); ihSet(j, c); LS.cell[c] = j;
+  const L = layerOf(mat[i]), c = inst(i), a = L.m.instanceMatrix.array, o = c * 16, x = j % NX, z = ((j / NX) | 0) % NZ, y = (j / NXZ) | 0;
+  mat[j] = mat[i]; hp[j] = hp[i]; sup[j] = 1; mat[i] = AIR; ihDel(i); ihSet(j, c); L.cell[c] = j;
   a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
-  if (y >= yUse) yUse = y + 1; LS.blk[c >> 10] = 1; LS.dirty = true;
+  if (y >= yUse) yUse = y + 1; L.blk[c >> 10] = 1; L.dirty = true;
 }
 function swapVox(i, j) {   // two loose voxels change places (sand sinking through water)
-  const ci = inst(i), cj = inst(j), m = mat[i], h = hp[i], a = LS.m.instanceMatrix.array;
-  mat[i] = mat[j]; hp[i] = hp[j]; mat[j] = m; hp[j] = h; ihSet(i, cj); ihSet(j, ci); LS.cell[ci] = j; LS.cell[cj] = i;
-  for (const [c, q] of [[ci, j], [cj, i]]) { const o = c * 16; a[o + 12] = (q % NX + .5) * VS; a[o + 13] = (((q / NXZ) | 0) + .5) * VS; a[o + 14] = (((q / NX) | 0) % NZ + .5) * VS; LS.blk[c >> 10] = 1; }
-  LS.dirty = true;
+  const ci = inst(i), cj = inst(j), m = mat[i], h = hp[i], Li = layerOf(m), Lj = layerOf(mat[j]);   // each keeps its own instance, in its own layer
+  mat[i] = mat[j]; hp[i] = hp[j]; mat[j] = m; hp[j] = h; ihSet(i, cj); ihSet(j, ci); Li.cell[ci] = j; Lj.cell[cj] = i;
+  for (const [L, c, q] of [[Li, ci, j], [Lj, cj, i]]) { const a = L.m.instanceMatrix.array, o = c * 16; a[o + 12] = (q % NX + .5) * VS; a[o + 13] = (((q / NXZ) | 0) + .5) * VS; a[o + 14] = (((q / NX) | 0) % NZ + .5) * VS; L.blk[c >> 10] = 1; L.dirty = true; }
 }
-function tintVox(i, r, g, b) { const c = inst(i), C = LS.m.instanceColor.array; C[c * 3] = r; C[c * 3 + 1] = g; C[c * 3 + 2] = b; LS.blk[c >> 10] = 1; LS.dirty = true; }
+function tintVox(i, r, g, b) { const L = layerOf(mat[i]), c = inst(i), C = L.m.instanceColor.array; C[c * 3] = r; C[c * 3 + 1] = g; C[c * 3 + 2] = b; L.blk[c >> 10] = 1; L.dirty = true; }
 const matter = createMatter({ ids: { SAND, WATER, LAVA, WOOD, FUEL, CONC }, NY, VS, grid: () => ({ mat, NX, NZ }), addVox, delVox, moveVox, swapVox, tint: tintVox, fx,
   burnOut: i => { shed(i, 1.5, 0, 1.5, 0, .25); delVox(i); structDirty = true; },                     // timber burnt through, or fuel set off
   unsettle: i => { touch(i % NX, ((i / NX) | 0) % NZ); structDirty = true; } });                    // something solid was resting on a grain that moved
@@ -651,6 +652,7 @@ const SCENES = [
   { name: 'Enemy base', build: base, spawn: [160, 300, 160, 160], ext: 48, mission: true, clear: 205 },
   { name: 'Stronghold', build: stronghold, spawn: [320, 630, 320, 320], ext: 100, mission: true, clear: 300, grid: 640 },   // grid: cells a side, on the large 128 m grid
   { name: 'Last stand', build: laststand, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, clear: 205 },   // waves: the enemy comes to you
+  { name: 'Matter lab', build: matterlab, spawn: [160, 285, 160, 150], ext: 44, hose: true },   // hose: you arrive holding the matter hose
 ];
 let level = 0;
 
@@ -663,12 +665,12 @@ PM.instanceColor.setUsage(THREE.DynamicDrawUsage);
 PM.count = 0; PM.frustumCulled = false; PM.castShadow = PM.receiveShadow = true; scene.add(PM);
 
 function emit(x, y, z, vx, vy, vz, r, g, b, s, big) {
-  if (pc >= MAXP) { if (big && Math.random() < .5) placeRubble(x, y, z, r * .85, g * .85, b * .85); return; }
+  if (pc >= MAXP) { if (big === 2) placeRubble(x, y, z, r, g, b, SAND); else if (big && Math.random() < .5) placeRubble(x, y, z, r * .85, g * .85, b * .85); return; }
   const o = pc * STR;
   PA[o] = x; PA[o + 1] = y; PA[o + 2] = z; PA[o + 3] = vx; PA[o + 4] = vy; PA[o + 5] = vz;
   let ax = Math.random() - .5, ay = Math.random() - .5, az = Math.random() - .5; const l = Math.hypot(ax, ay, az) || 1;
   PA[o + 6] = ax / l; PA[o + 7] = ay / l; PA[o + 8] = az / l; PA[o + 9] = Math.random() * 6.28; PA[o + 10] = (Math.random() - .5) * 16;
-  PA[o + 11] = s; PA[o + 12] = 0; PA[o + 13] = 0; PA[o + 14] = big ? 1 : 0; PA[o + 15] = 0;
+  PA[o + 11] = s; PA[o + 12] = 0; PA[o + 13] = 0; PA[o + 14] = big === 2 ? 2 : big ? 1 : 0; PA[o + 15] = 0;   // 1 lands as rubble, 2 lands as sand
   const C = PM.instanceColor.array; C[pc * 3] = r; C[pc * 3 + 1] = g; C[pc * 3 + 2] = b;
   pc++;
 }
@@ -708,7 +710,7 @@ function stepParticles(dt) {
     }
     if (PA[o + 13]) { // settled: either becomes a rubble voxel or shrinks away
       PA[o + 12] -= dt;
-      if (PA[o + 12] <= 0) { if (PA[o + 14]) placeRubble(PA[o], PA[o + 1], PA[o + 2], C[i * 3] * .85, C[i * 3 + 1] * .85, C[i * 3 + 2] * .85); killP(i); }
+      if (PA[o + 12] <= 0) { if (PA[o + 14] > 1) placeRubble(PA[o], PA[o + 1], PA[o + 2], C[i * 3], C[i * 3 + 1], C[i * 3 + 2], SAND); else if (PA[o + 14]) placeRubble(PA[o], PA[o + 1], PA[o + 2], C[i * 3] * .85, C[i * 3 + 1] * .85, C[i * 3 + 2] * .85); killP(i); }
       else if (!PA[o + 14] && PA[o + 12] < .5) writeP(i, o, s * PA[o + 12] * 2);
       continue;
     }
@@ -731,7 +733,7 @@ function stepParticles(dt) {
 }
 // settled fragments re-enter the grid as rubble: fall, then slide to respect a 45° angle of repose
 const DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1];
-function placeRubble(wx, wy, wz, r, g, b) {
+function placeRubble(wx, wy, wz, r, g, b, m = RUB) {   // m: what it lands as (rubble, or sand that will go on flowing)
   let x = Math.floor(wx * INV), z = Math.floor(wz * INV), y = Math.min(NY - 2, yUse, Math.max(0, Math.floor(wy * INV)));
   if (x < 1 || x > NX - 2 || z < 1 || z > NZ - 2) return;
   for (let it = 0; it < 6; it++) {
@@ -747,18 +749,18 @@ function placeRubble(wx, wy, wz, r, g, b) {
     }
     if (!moved) break;
   }
-  addVox(idx(x, y, z), RUB, HP0[RUB], r, g, b);
+  if (addVox(idx(x, y, z), m, HP0[m], r, g, b) && m === SAND) matter.adopt(idx(x, y, z));
 }
 function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying fragment (call before delVox)
   if (mat[i] === FUEL) {   // a ruptured tank goes up a moment later (one blast per tank)
     const x = (i % NX + .5) * VS, y = (((i / NXZ) | 0) + .5) * VS, z = (((i / NX) | 0) % NZ + .5) * VS;
     if (!fuelQ.some(f => Math.abs(f.x - x) + Math.abs(f.z - z) < 1.5)) fuelQ.push({ x, y, z, t: .08 + Math.random() * .18 });
   }
-  if (Math.random() > p || mat[i] > SAND) return;   // a liquid that is blown apart is simply gone
-  const m = mat[i], c = inst(i) * 3, C = (m === GLASS ? LG : LS).m.instanceColor.array;
+  if (mat[i] > SAND || (mat[i] !== SAND && Math.random() > p)) return;   // a liquid that is blown apart is simply gone; sand is always thrown, never lost
+  const m = mat[i], c = inst(i) * 3, C = layerOf(m).m.instanceColor.array;
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, gl = m === GLASS;
   emit((x + .5) * VS, (y + .5) * VS, (z + .5) * VS, vx + (Math.random() - .5) * spd, vy + (Math.random() - .3) * spd, vz + (Math.random() - .5) * spd,
-    C[c], C[c + 1], C[c + 2], gl ? .25 + Math.random() * .25 : .45 + Math.random() * .45, !gl && Math.random() < .45);
+    C[c], C[c + 1], C[c + 2], gl ? .25 + Math.random() * .25 : .45 + Math.random() * .45, m === SAND ? 2 : !gl && Math.random() < .45);
 }
 
 // ───────────────────────── dust
@@ -1303,7 +1305,7 @@ function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kerne
       delVox(i); broken++;
     } else {
       hp[i] -= dmg;
-      const L = m === GLASS ? LG : LS, q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
+      const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
     }
   }
   if (broken) structDirty = true;
@@ -1656,7 +1658,7 @@ hudQ('oGlow').addEventListener('click', () => { glowOn = !glowOn; if (glowOn && 
 hudQ('oTod').addEventListener('click', () => { setTod(tod + 1); save(); drawHud(); });
 hudQ('oReset').addEventListener('click', () => reset());
 const scenesEl = document.getElementById('scenes'), ledeEl = document.getElementById('lede'), tabEl = document.getElementById('tabs');
-const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence'];
+const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire'];
 let camp = -1, menuTab = 'camp', stars = [], glowOn = !touchUI;   // camp: the campaign job being played, or -1 in free play; stars: best result per job
 try { const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}'); if (Array.isArray(sv.stars)) stars = sv.stars; if (sv.tab === 'free') menuTab = 'free'; if (typeof sv.glow === 'boolean') glowOn = sv.glow; if (sv.tod > 0 && sv.tod < TOD.length) tod = sv.tod | 0; } catch (e) {}
 const save = () => { try { localStorage.setItem('voxdemo', JSON.stringify({ stars, tab: menuTab, glow: glowOn, tod })); } catch (e) {} };
@@ -1759,7 +1761,7 @@ function reset() {
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[level].build); else (C && C.build || SCENES[level].build)();
   bakeAO();
   for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);   // a quarter of headroom for rubble, without a re-upload mid-game
-  solveAll(); spawnPlayer(); if (SCENES[level].mission || C) missionStart(C); drawHud();
+  solveAll(); spawnPlayer(); if (SCENES[level].mission || C) missionStart(C); if (SCENES[level].hose && !C) weapon = 9; drawHud();
 }
 
 // ───────────────────────── announcements, timers, long-range aim
@@ -1939,6 +1941,10 @@ function hose() {   // the matter hose: sand, water or lava appears above whatev
   const t = aim(16), o = camera.position, x = t < 0 ? o.x + aimD.x * 16 : aimP.x, y = t < 0 ? o.y + aimD.y * 16 : aimP.y, z = t < 0 ? o.z + aimD.z * 16 : aimP.z;
   if (hoseKind === 3) { matter.igniteNear(x, y, z, .6); fx(o.x + aimD.x, o.y + aimD.y - .25, o.z + aimD.z, aimD.x * 10, aimD.y * 10, aimD.z * 10, .5, Math.min(.5, (t < 0 ? 16 : t) / 10), 1, .4); return; }
   matter.pour(hoseKind, x - aimD.x * .3, y + (t < 0 ? 0 : 1.4), z - aimD.z * .3, hoseKind === 2 ? 2 : 4);
+  if (frameN & 1) {   // and a spray of it from the nozzle to there, which is only for show
+    const D = t < 0 ? 16 : t, T = Math.max(.25, D / 16), c = matter.colour(hoseKind); tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    emit(o.x + aimD.x * .9 + tv.x * .3, o.y + aimD.y * .9 - .22, o.z + aimD.z * .9 + tv.z * .3, (x - o.x) / T + (Math.random() - .5), (y + .6 - o.y) / T + G * T / 2, (z - o.z) / T + (Math.random() - .5), c[0], c[1], c[2], .45, false);
+  }
   if (Math.random() < .12) boom(.05, 2600, .1);
 }
 function updateWeapons(dt) {
@@ -2088,7 +2094,7 @@ function stepHole(dt) {
 }
 
 // ───────────────────────── the nuke: a vaporised core, then a shock front that tests every voxel it passes
-const NKR = 11, NKMAX = 62, NKB = Math.ceil((NKMAX - NKR) * 2), nkCell = new Int32Array(LS.max + LG.max), nkOff = new Int32Array(NKB + 1);
+const NKR = 11, NKMAX = 62, NKB = Math.ceil((NKMAX - NKR) * 2), nkCell = new Int32Array(LS.max + LG.max + LW.max), nkOff = new Int32Array(NKB + 1);
 const NKW = [0, .5, .9, 1.2, 9, 2, .4, 9, 9, 9, 9];   // how readily each material goes as the front passes
 let nuke = null;
 const nkBall = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
@@ -2707,6 +2713,25 @@ function stepMines() {   // a mine goes off when a soldier comes within two metr
     for (const V of vehicles) if (V.hp > 0 && (V.g.position.x - m.x) ** 2 + (V.g.position.z - m.z) ** 2 < 6) go = true;
     if (go) { scene.remove(mines[k]); mines.splice(k, 1); explode(m.x, .4, m.z, 1.35); }
   }
+}
+// The matter lab: a yard of things to pour on, burn, flood and break. A silo of sand and a tank of water stand on legs
+// (knock a hole in one and it empties), the tank over a walled basin; a crucible of lava sits by a timber cabin and a
+// stack of fuel; a brick house with a timber roof stands across the yard.
+function matterlab() {
+  PX = PZ = 0; brick = BRICKS[1];
+  const fill = (x0, x1, y0, y1, z0, z1, m, t) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, m, t); };
+  const vessel = (x0, x1, y0, y1, z0, z1) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (y === y0 || x === x0 || x === x1 || z === z0 || z === z1) put(x, y, z, STEEL); };   // an open-topped steel box
+  const legs = (x0, x1, z0, z1, h) => { for (const x of [x0, x1 - 1]) for (const z of [z0, z1 - 1]) fill(x, x + 1, 0, h, z, z + 1, STEEL); };
+  paint = [.62, .6, .52]; legs(70, 91, 70, 91, 29); vessel(70, 91, 30, 56, 70, 91); matter.fill(0, 71, 90, 31, 54, 71, 90);            // the sand silo
+  for (let k = 180; k <= 230; k++) for (let y = 0; y < 7; y++) for (let w = 0; w < 2; w++) { put(k, y, 70 + w, CONC); put(k, y, 120 - w, CONC); put(180 + w, y, k - 110, CONC); put(230 - w, y, k - 110, CONC); }   // the basin
+  paint = [.3, .42, .5]; legs(196, 215, 86, 105, 39); vessel(196, 215, 40, 58, 86, 105); matter.fill(1, 197, 214, 41, 56, 87, 104);    // the water tank over it
+  paint = [.22, .22, .24]; vessel(128, 141, 0, 8, 136, 149); matter.fill(2, 129, 140, 1, 6, 137, 148);                               // the crucible
+  for (let y = 0; y <= 14; y++) for (let z = 200; z <= 217; z++) for (let x = 150; x <= 167; x++) {                                  // the cabin: timber walls and roof round a centre post
+    const wall = x === 150 || x === 167 || z === 200 || z === 217, door = z === 217 && x >= 157 && x <= 160 && y < 10, post = x >= 158 && x <= 159 && z >= 208 && z <= 209;
+    if ((wall && !door) || y === 14 || post) put(x, y, z, WOOD);
+  }
+  fill(176, 179, 0, 4, 206, 209, FUEL);
+  brick = BRICKS[0]; house(60, 200); PX = PZ = 0;
 }
 function laststand() {   // the site: a headquarters tower in a walled yard with a gate in each side, low walls to fight from and two gun posts of your own
   PX = PZ = 0; brick = BRICKS[0];
