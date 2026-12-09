@@ -372,7 +372,7 @@ tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.d
 if (touchUI) {
   document.body.classList.add('touch');
   const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), SR = 52;
-  let moveId = -1, lookId = -1, fireId = -1, mx = 0, my = 0, lx = 0, ly = 0;
+  let moveId = null, lookId = null, fireId = null, mx = 0, my = 0, lx = 0, ly = 0;   // which finger is doing what. null means none: a phone may number its touches with any integer, negative ones included
   const down = e => {
     e.preventDefault();
     if (S.replay) { toggleReplay(); return; }
@@ -380,14 +380,14 @@ if (touchUI) {
     for (const t of e.changedTouches) {
       const onFire = t.target === fireEl;
       if (onFire) { fireId = t.identifier; S.tHold = true; press(0); }
-      if (!onFire && moveId < 0 && t.clientX < innerWidth * .42) {
+      if (!onFire && moveId === null && t.clientX < innerWidth * .42) {
         moveId = t.identifier; mx = t.clientX; my = t.clientY;
         stickEl.style.display = 'block'; stickEl.style.left = mx + 'px'; stickEl.style.top = my + 'px'; knobEl.style.transform = '';
-      } else if (lookId < 0) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+      } else if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
     }
   };
   const moved = e => {
-    if (moveId < 0 && lookId < 0) return;
+    if (moveId === null && lookId === null) return;
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.identifier === moveId) {
@@ -402,12 +402,12 @@ if (touchUI) {
   };
   const up = e => {
     for (const t of e.changedTouches) {
-      if (t.identifier === moveId) { moveId = -1; S.tF = S.tS = 0; stickEl.style.display = 'none'; }
-      if (t.identifier === lookId) lookId = -1;
-      if (t.identifier === fireId) { fireId = -1; S.tHold = S.firing = false; }
+      if (t.identifier === moveId) { moveId = null; S.tF = S.tS = 0; stickEl.style.display = 'none'; }
+      if (t.identifier === lookId) lookId = null;
+      if (t.identifier === fireId) { fireId = null; S.tHold = S.firing = false; }
     }
   };
-  S.clearTouch = () => { moveId = lookId = fireId = -1; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
+  S.clearTouch = () => { moveId = lookId = fireId = null; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
   cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
   document.addEventListener('touchmove', moved, { passive: false });
   document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
