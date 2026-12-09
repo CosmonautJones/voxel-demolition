@@ -1,0 +1,159 @@
+// ───────────────────────── shared simulation state & persistence
+import { TOD, clampv } from './constants.js';
+
+export const touchUI = matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search);   // phones and tablets (or ?touch to force it)
+
+export const settings = { sens: 1, invY: false, vol: 1, mute: false };
+
+export const pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0, ground: true, camY: 1.6 };
+export const keys = {};
+
+export const mission = {
+  on: false, begun: false, over: false, win: false, t: 0, targets: [],
+  kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0,
+  c: null, hull: true, limit: 0, waves: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
+};
+export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
+export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0 };
+
+export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+export const fuelQ = [];
+
+// Black hole shared state; Three.js meshes are attached by weapons.js on init
+export const hole = {
+  on: false, t: 0, x: 0, y: 0, z: 0, r: 0, r2: 0, c2: 0, ate: 0, tick: 0, wt: -1,
+  g: null, light: null, core: null, rim: null, halo: null, disc: null, wave: null,
+};
+
+// Shared mutable simulation scalars (cross-module read/write)
+export const S = {
+  tod: 0,
+  level: 0,
+  camp: -1,
+  menuTab: 'camp',
+  stars: [],
+  glowOn: !touchUI,
+
+  structDirty: false,
+  peakLoad: 0,
+  crushT: 0,
+  hitSeed: 0,
+
+  power: 1,
+  shake: 0,
+  swing: null,
+  detT: 0,
+  blast: null,
+
+  tF: 0,
+  tS: 0,
+  tHold: false,
+  clearTouch: () => {},
+  walkT: 0,
+
+  freeLook: false,
+  setsDrag: false,
+  statsOn: false,
+  msgT: 0,
+
+  weapon: 0,
+  firing: false,
+  mode: 'foot',
+  beamT: 0,
+  recoil: 0,
+  nuke: null,
+
+  stopT: 0,
+  feedT: 0,
+  feedN: 0,
+  feedS: '',
+  tickT: 0,
+
+  timeScale: 1,
+  cine: null,
+  autoCine: true,
+  cineCool: 0,
+
+  recI: 0,
+  recN: 0,
+  recT: 0,
+  hot: 0,
+  replay: null,
+
+  fps: 0,
+  solveMs: 0,
+  shadowDirty: true,
+  solveWait: 0,
+  peek: null,
+  wasPaused: true,
+};
+
+// Late-bound upward callbacks wired by main.js before boot (breaks all cross-layer cycles)
+export const hooks = {
+  getSceneExt: () => 27,
+  resize: () => {},
+  drawHud: () => {},
+  drawBar: () => {},
+  drawMenu: () => {},
+  shed: () => {},
+  onGridResize: () => {},
+  npcBlast: () => {},
+  npcKill: () => {},
+  npcScare: () => {},
+  npcHear: () => {},
+  vehDie: () => {},
+  hurt: () => {},
+  blastHero: () => {},
+  heroPos: out => out,
+  getCombat: () => ({ npcN: 0, nP: null, vehicles: [], flares: [] }),
+  bigFall: () => {},
+  addTurret: () => {},
+  addSoldier: () => false,
+  addVehicle: () => {},
+  say: () => {},
+  isActionHot: () => false,
+  titanHit: () => 0,
+  titanTouch: () => false,
+  isTitanOn: () => false,
+  jetModel: () => null,
+  getJet: () => null,
+  jetCrash: () => {},
+  press: () => {},
+  roar: () => {},
+  active: () => false,
+  onPause: () => {},
+  reset: () => {},
+  setLevel: () => {},
+  setMission: () => {},
+};
+
+// Timers
+export const timers = [];
+export const later = (t, f) => timers.push({ t, f });
+export function runTimers(dt) {
+  for (let i = timers.length - 1; i >= 0; i--) if ((timers[i].t -= dt) <= 0) timers.splice(i, 1)[0].f();
+}
+
+// Load persisted progress & settings from localStorage
+try {
+  const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
+  if (sv && typeof sv === 'object') {
+    if (Array.isArray(sv.stars)) S.stars = sv.stars;
+    if (sv.tab === 'free') S.menuTab = 'free';
+    if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
+    if (typeof sv.tod === 'number' && Number.isFinite(sv.tod) && sv.tod >= 0 && sv.tod < TOD.length) S.tod = sv.tod | 0;
+    if (typeof sv.sens === 'number' && Number.isFinite(sv.sens)) settings.sens = clampv(sv.sens, .2, 3);
+    if (typeof sv.invY === 'boolean') settings.invY = sv.invY;
+    if (typeof sv.vol === 'number' && Number.isFinite(sv.vol)) settings.vol = clampv(sv.vol, 0, 1);
+    if (typeof sv.mute === 'boolean') settings.mute = sv.mute;
+  }
+} catch (e) {}
+
+export function save() {
+  try {
+    localStorage.setItem('voxdemo', JSON.stringify({
+      stars: S.stars, tab: S.menuTab, glow: S.glowOn, tod: S.tod,
+      sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
+    }));
+  } catch (e) {}
+}

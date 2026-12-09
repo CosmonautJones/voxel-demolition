@@ -1,0 +1,179 @@
+// ───────────────────────── renderer, scene, sky, lighting, ground, skyline, post-processing
+import * as THREE from 'three';
+import { VS, HALF, NX0, NZ0, CX0, CZ0, TOD, hash3 } from './constants.js';
+import { S, hooks } from './state.js';
+
+export const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.16;
+renderer.autoClear = false;
+export const cv = renderer.domElement;
+document.body.appendChild(cv);
+
+export const R = { post: null, postVm: null, postGrade: null, slowG: 0, HEMI: 1.75, skyR: 0, skyClear: null, skyMesh: null };
+
+export const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xcdd5d9, 70, 950);
+export const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2200);
+camera.rotation.order = 'YXZ';
+
+// viewmodel: its own scene so it never clips into walls
+export const vmScene = new THREE.Scene();
+export const vmCam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .01, 10);
+vmScene.add(new THREE.HemisphereLight(0xffffff, 0x554b40, 1.3));
+{ const l = new THREE.DirectionalLight(0xfff0d8, 2.6); l.position.set(-2, 3, 2); vmScene.add(l); }
+
+// The sky is written in linear light and tone-mapped like everything else, so it looks the same with and without the
+// glow pass: a gradient, the sun's disc and halo, and one layer of value-noise cloud projected onto a plane.
+export const SUN_DIR = new THREE.Vector3(-26, 27, -21).normalize();
+export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { uSun: { value: SUN_DIR }, uHor: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHalo: { value: new THREE.Vector3() }, uCloud: { value: new THREE.Vector3() }, uDisc: { value: new THREE.Vector3() }, uStar: { value: 0 } },
+  vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `varying vec3 d;uniform vec3 uSun,uHor,uZen,uHalo,uCloud,uDisc;uniform float uStar;
+    float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
+    void main(){
+      vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,uSun),0.);
+      vec3 c=mix(uHor,uZen,pow(h,.48));
+      c+=uHalo*(pow(s,5.)*.22+pow(s,60.)*.7);
+      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8);}
+      c+=uDisc*smoothstep(.9993,.9997,s);
+      gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+skyDome.layers.enable(1); skyDome.frustumCulled = false; scene.add(skyDome);
+skyDome.onBeforeRender = (r, sc, cam) => { skyDome.matrixWorld.elements[12] = cam.matrixWorld.elements[12]; skyDome.matrixWorld.elements[13] = cam.matrixWorld.elements[13]; skyDome.matrixWorld.elements[14] = cam.matrixWorld.elements[14]; };   // centred on whoever is looking, so the far plane never cuts into it
+
+export const hemi = new THREE.HemisphereLight(0xc8dcff, 0x9a8a74, R.HEMI); scene.add(hemi);
+export const sun = new THREE.DirectionalLight(0xffe2bd, 3.3);
+sun.position.set(CX0 - 26, 32, CZ0 - 21); sun.target.position.set(CX0, 5, CZ0);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+{ const s = sun.shadow.camera; s.left = -27; s.right = 27; s.top = 27; s.bottom = -27; s.near = 1; s.far = 120; }
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+renderer.shadowMap.autoUpdate = false;   // redrawn only on frames where something moved or changed
+scene.add(sun, sun.target);
+
+{ // ground: procedural paving texture
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#7d7f79'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9000; i++) { const v = 100 + Math.random() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v - 6},.35)`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  g.strokeStyle = 'rgba(40,40,40,.55)'; g.lineWidth = 2; g.strokeRect(0, 0, 128, 128); g.strokeRect(128, 0, 128, 128); g.strokeRect(0, 128, 128, 128); g.strokeRect(128, 128, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1000, 1000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m);
+}
+
+export const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX0 * VS, NZ0 * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));
+roads.rotation.x = -Math.PI / 2; roads.position.set(CX0, 0.01, CZ0); roads.receiveShadow = true; roads.visible = false; scene.add(roads);
+export function paintRoads(lots, lotW, nx = NX0) {   // asphalt, lane dashes down each street, kerbed paving under every lot
+  const sz = 1024, k = sz / nx, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
+  g.fillStyle = '#34363a'; g.fillRect(0, 0, sz, sz);
+  for (let i = 0; i < 26000; i++) { const v = 40 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v},${v + 3},.3)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
+  const mids = [lots[0] / 2]; for (let i = 0; i < lots.length; i++) mids.push(lots[i] + lotW + (i + 1 < lots.length ? (lots[i + 1] - lots[i] - lotW) / 2 : (nx - lots[i] - lotW) / 2));
+  g.fillStyle = '#d8d2b8';
+  for (const m of mids) for (let t = 4; t < nx; t += 14) { g.fillRect(t * k, m * k - 1.5, 7 * k, 3); g.fillRect(m * k - 1.5, t * k, 3, 7 * k); }
+  for (const lx of lots) for (const lz of lots) {
+    g.fillStyle = '#5d5f5c'; g.fillRect((lx - 4) * k, (lz - 4) * k, (lotW + 8) * k, (lotW + 8) * k);
+    g.fillStyle = '#8f918a'; g.fillRect((lx - 3) * k, (lz - 3) * k, (lotW + 6) * k, (lotW + 6) * k);
+    g.strokeStyle = 'rgba(50,50,50,.35)'; g.lineWidth = 1;
+    for (let t = -3; t <= lotW + 3; t += 8) { g.strokeRect((lx - 3) * k, (lz + t) * k, (lotW + 6) * k, 0); g.strokeRect((lx + t) * k, (lz - 3) * k, 0, (lotW + 6) * k); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  roads.material.map = t; roads.material.needsUpdate = true;
+}
+
+// ───────────────────────── distant skyline: static towers around the destructible grid (windows are drawn in the shader)
+export const SKY = [], nightU = { value: 0 };
+{
+  const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m4s = new THREE.Matrix4(), c = new THREE.Color(), list = [];
+  for (let gx = -14; gx <= 14; gx++) for (let gz = -14; gz <= 14; gz++) {
+    const r = Math.max(Math.abs(gx), Math.abs(gz)), h1 = hash3(gx, 7, gz), h2 = hash3(gx, 11, gz);
+    if (r < 2 || h1 < .42) continue;
+    const w = 12 + 12 * h2, d = 12 + 12 * hash3(gx, 13, gz), h = 8 + (r < 5 ? 22 : 38) * h1 * h1 + (r > 5 && h2 > .93 ? 50 : 0), x = CX0 + gx * 34 + (h2 - .5) * 8, z = CZ0 + gz * 34 + (h1 - .5) * 8;
+    list.push(x, z, w, d, h); SKY.push(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h);
+  }
+  const skyMat = new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), SKYC = [[.5, .5, .5], [.58, .5, .4], [.46, .29, .24], [.3, .37, .46], [.27, .28, .31], [.62, .6, .56]];
+  skyMat.onBeforeCompile = s => {
+    s.uniforms.uNight = nightU;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvNw=normal;vWp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;uniform float uNight;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat su=abs(vNw.x)>.5?vWp.z:vWp.x;float wm=step(.4,fract(vWp.y/3.2))*step(.32,fract(su/1.7))*step(abs(vNw.y),.5);diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.48,.6),wm);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.,.7,.34)*wm*uNight*step(.42,fract(sin(dot(floor(vec2(su/1.7,vWp.y/3.2))+floor(vWp.xz/40.),vec2(12.9898,78.233)))*43758.5453));');
+  };
+  const sky = new THREE.InstancedMesh(g, skyMat, list.length / 5);
+  for (let i = 0, k = 0; i < list.length; i += 5, k++) {
+    m4s.makeScale(list[i + 2], list[i + 4], list[i + 3]).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s);
+    const v = .55 + .35 * hash3(k, 3, 5), f = SKYC[(hash3(k, 9, 2) * SKYC.length) | 0]; sky.setColorAt(k, c.setRGB(f[0] * v, f[1] * v, f[2] * v));
+  }
+  sky.frustumCulled = false; scene.add(sky); R.skyMesh = sky;
+  R.skyClear = rad => {   // no towers within rad metres of the middle (0 puts them all back)
+    R.skyR = rad;
+    for (let i = 0, k = 0; i < list.length; i += 5, k++) { const v = Math.hypot(list[i] - CX0, list[i + 1] - CZ0) < rad ? 0 : 1; m4s.makeScale(list[i + 2] * v, list[i + 4] * v, list[i + 3] * v).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s); }
+    sky.instanceMatrix.needsUpdate = true;
+  };
+}
+export function skyHit(x, y, z) {
+  x -= R.skyMesh.position.x; z -= R.skyMesh.position.z;
+  for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return !R.skyR || Math.hypot((SKY[i] + SKY[i + 1]) / 2 - CX0, (SKY[i + 2] + SKY[i + 3]) / 2 - CZ0) >= R.skyR;
+  return false;
+}
+
+// ───────────────────────── shared voxel geometry & materials
+// one cube = 8 shared corners instead of 24 vertices: flat shading derives the face normals in the fragment shader,
+// the corner normals only steer the shadow bias
+export const boxGeo = new THREE.BufferGeometry();
+{
+  const p = [], q = [];
+  for (let i = 0; i < 8; i++) { const x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, z = i & 4 ? 1 : -1; p.push(x * HALF, y * HALF, z * HALF); q.push(x * .5774, y * .5774, z * .5774); }
+  boxGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); boxGeo.setAttribute('normal', new THREE.Float32BufferAttribute(q, 3));
+  boxGeo.setIndex([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]);
+}
+export const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
+// Surface detail without textures: each cube face is shaded darker toward its edges and given a fine grain, both from
+// the fragment's position. They fade with distance (by the screen-space derivative), before they could shimmer.
+solidMat.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);');
+};
+export const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
+// glass reflects the sky: one small cube map of the sky dome alone, redrawn when the time of day changes
+export const skyCube = new THREE.CubeCamera(1, 3000, new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType })); skyCube.layers.set(1); glassMat.envMap = skyCube.renderTarget.texture;
+
+export function placeSun() {
+  const sk = hooks.getSceneExt() / 27;
+  const cx = CX0 + R.skyMesh.position.x, cz = CZ0 + R.skyMesh.position.z;
+  sun.position.copy(SUN_DIR).multiplyScalar(43 * sk);
+  sun.position.x += cx; sun.position.y += 5; sun.position.z += cz;
+  sun.target.position.set(cx, 5, cz);
+}
+
+export function setTod(i) {
+  const T = TOD[S.tod = i % TOD.length], U = skyDome.material.uniforms;
+  SUN_DIR.set(T.dir[0], T.dir[1], T.dir[2]).normalize(); U.uHor.value.fromArray(T.hor); U.uZen.value.fromArray(T.zen); U.uHalo.value.fromArray(T.halo); U.uCloud.value.fromArray(T.cloud); U.uDisc.value.fromArray(T.disc); U.uStar.value = T.star;
+  sun.color.setHex(T.sun[0]); sun.intensity = T.sun[1]; hemi.color.setHex(T.hemi[0]); hemi.groundColor.setHex(T.hemi[1]); hemi.intensity = R.HEMI = T.hemi[2];
+  scene.fog.color.setHex(T.fog); renderer.toneMappingExposure = T.exp;
+  glassMat.emissive.setRGB(1, .7, .36); glassMat.emissiveIntensity = T.win * .5; nightU.value = T.win;
+  skyCube.update(renderer, scene); placeSun(); S.shadowDirty = true;
+}
+
+// ───────────────────────── glow: an optional bloom pass. The add-ons load on demand, so the game runs without them.
+export async function initPost() {
+  try {
+    const [E, RP, B, O, H] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
+    const P = new E.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+    P.addPass(new RP.RenderPass(scene, camera));
+    R.postVm = new RP.RenderPass(vmScene, vmCam); R.postVm.clear = false; R.postVm.clearDepth = true; P.addPass(R.postVm);   // the view model, over a cleared depth buffer
+    P.addPass(new B.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .42, .5, .95)); P.addPass(new O.OutputPass());
+    R.postGrade = new H.ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uT: { value: 0 } },
+      vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'uniform sampler2D tDiffuse;uniform float uT;varying vec2 vUv;void main(){vec2 d=vUv-.5;float r=dot(d,d)*.011;vec3 c=vec3(texture2D(tDiffuse,vUv+d*r).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-d*r).b);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.1);c+=(fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453)-.5)*.02;gl_FragColor=vec4(c,1.);}'
+    });
+    P.addPass(R.postGrade);
+    R.post = P; hooks.resize();
+  } catch (e) { S.glowOn = false; hooks.drawHud(); }
+}

@@ -30,8 +30,8 @@ Every Survey feature assigned a milestone (none unassigned).
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
 | M1 | Batch 1A: Pause, Settings & Falling Debris Damage | F1, F2, F3 on `index.html` | none | DONE (`503c807`, Iter 2 Gate PASS) |
-| M2 | Batch 1B: Objective Markers, Threat Warnings & Sealed-Yard Sapper Breach | F4, F5, F6 on `index.html` | M1 | DONE (Iter 2 Gate PASS: Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers PASS) |
-| M3 | Native ES Module Split | F7: split `index.html` into `js/*.js` | M2 | PLANNED |
+| M2 | Batch 1B: Objective Markers, Threat Warnings & Sealed-Yard Sapper Breach | F4, F5, F6 on `index.html` | M1 | DONE (`be83407`, Iter 2 Gate PASS) |
+| M3 | Native ES Module Split | F7: split `index.html` into `js/*.js` | M2 | DONE (Iter 1 Gate PASS: 15-module acyclic DAG, Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers CONFIRMED) |
 | M4 | Batch 2A: Audio Pass & Block-Built Hammer/Launcher | F8, F9 on modularized `js/*.js` | M3 | PLANNED |
 | M5 | Batch 2B: Stress View | F10 on modularized `js/*.js` | M4 | PLANNED |
 | E2E | E2E Testing Track (parallel) | Opaque-box Python + Playwright E2E test suite (`tests/`, `TEST_INFRA.md`, `TEST_READY.md`) covering F1–F10 across Tiers 1–4 | none | IN_PROGRESS (`0699a18781822dbdb6061ba9e2b33984`) |

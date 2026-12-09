@@ -1,0 +1,567 @@
+// ───────────────────────── viewmodels, charges, explosions, aim, projectiles, weapons, superweapons
+import * as THREE from 'three';
+import {
+  VS, INV, HALF, NY, GLASS, STEEL, FUEL, G, MAX_CHUNKS, CD, NS,
+  HOLE_T, HOLE_W, NKR, NKB, NKW, clampv, hash3, ease, lerp,
+} from './constants.js';
+import { S, pl, mission, hero, build, cool, fuelQ, hole, later, hooks } from './state.js';
+import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
+import { tone, boom, setHumGain } from './audio.js';
+import {
+  W, idx, seenHas, seenSet, seenClr, LS, LG, LAYERS, NB, delVox,
+  raycast, rayLong, damageSphere,
+} from './world.js';
+import {
+  PA, STR, getPc, shed, puff, fx, burst, fires, VOXM, voxGeo,
+  hotMat, chargeGeo, rayMesh,
+} from './fx.js';
+import { chunks, releaseBody, removeChunk, kick, fracture } from './physics.js';
+import { shot } from './cinema.js';
+
+const flashEl = document.getElementById('flash');
+const tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), _hq = new THREE.Vector3();
+
+// ───────────────────────── hammer strike
+export function strike(heavy) {
+  camera.getWorldDirection(tv);
+  const o = camera.position, t = raycast(o.x, o.y, o.z, tv.x, tv.y, tv.z, heavy ? 3.7 : 3.2);
+  if (t < 0) { boom(.06, 1200, .12); return; }
+  const hx = o.x + tv.x * t, hy = o.y + tv.y * t, hz = o.z + tv.z * t;
+  const Rr = (heavy ? .85 : .5) * Math.pow(S.power, .4), Pw = (heavy ? 260 : 150) * S.power;
+  const n = damageSphere(hx + tv.x * HALF, hy + tv.y * HALF, hz + tv.z * HALF, Rr, Pw, tv.x, tv.y, tv.z);
+  puff(hx - tv.x * .1, hy - tv.y * .1, hz - tv.z * .1, 5 + Math.min(24, n >> 1), Rr * .9, .8 + Rr);
+  S.shake = Math.min(.07, S.shake + .012 + Rr * .02);
+  boom(.45, 2200, .12); boom(.55 + Rr * .2, 320, .22 + Rr * .25);
+}
+
+// ───────────────────────── demolition charges & explosions
+export const charges = [], detQueue = [];
+const chargeMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, emissive: 0xff2a00, emissiveIntensity: 1, roughness: .6 });
+const flash = new THREE.PointLight(0xffa040, 0, 30, 2); scene.add(flash);
+const fireballs = [], rings = [];
+for (let k = 0; k < 5; k++) {
+  const r = new THREE.Mesh(new THREE.RingGeometry(.93, 1, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+  r.visible = false; r.renderOrder = 2; scene.add(r); rings.push(r);
+}
+{
+  const g = new THREE.SphereGeometry(1, 16, 10);
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffb648, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
+    m.visible = false; m.userData.t = 1; m.userData.s = 1; scene.add(m); fireballs.push(m);
+  }
+}
+
+export function plantChargeAt(x, y, z) {
+  if (charges.length + detQueue.length >= 90) return;
+  const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.rotation.y = pl.yaw;
+  scene.add(m); charges.push(m); boom(.12, 4000, .04);
+}
+
+export function plantCharge() {
+  camera.getWorldDirection(tv);
+  const o = camera.position, t = raycast(o.x, o.y, o.z, tv.x, tv.y, tv.z, 4.5);
+  if (t >= 0) plantChargeAt(o.x + tv.x * (t - .08), o.y + tv.y * (t - .08), o.z + tv.z * (t - .08));
+}
+
+export function detonate() { detQueue.push(...charges.splice(0)); }
+
+export function explode(x, y, z, s = 1) {
+  damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
+  const combat = hooks.getCombat();
+  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(x, y, z, 2.2 * s + .6);
+  if (mission.on) hooks.blastHero(x, y, z, s);
+  hooks.titanHit(x, y, z, 1.8 * s);
+  puff(x, y, z, 36, 2.4 * s, 3.2 * s); burst(x, y, z, s);
+  if (s > 1.3 && fires.length < 40 && Math.random() < .6) fires.push([x, Math.max(.3, y), z, 5 + Math.random() * 9, s]);
+  S.blast = new THREE.Vector3(x, y, z); S.blast.s = s; for (const c of chunks) if (!c.dead) kick(c);
+  flash.position.set(x, y, z); flash.intensity = 900 * s; flash.distance = 30 * s;
+  const fb = fireballs.find(f => !f.visible) || fireballs[0]; fb.position.set(x, y, z); fb.userData.t = 0; fb.userData.s = s; fb.visible = true;
+  const rg = rings.find(r => !r.visible) || rings[0]; rg.position.set(x, y < 2.2 * s ? .14 : y, z); rg.userData.t = 0; rg.userData.s = s; rg.visible = true;
+  for (let k = 0, n = 8 + 7 * s; k < n; k++) {
+    const a = Math.random() * 6.283, e = Math.random() * 1.35, v = (9 + Math.random() * 13) * Math.sqrt(s), c = Math.cos(e);
+    fx(x, y, z, Math.cos(a) * c * v, Math.sin(e) * v + 2, Math.sin(a) * c * v, .2 + Math.random() * .16, .7 + Math.random() * .9, 1, -12);
+  }
+  const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
+  S.shake = Math.min(.12, S.shake + .25 * s / (1 + d * .35));
+  boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s);
+  if (S.mode === 'foot') {
+    const pd = Math.hypot(x - pl.x, z - pl.z) + .5;
+    if (pd < 4 * s && Math.abs(y - pl.y) < 4 * s) { const j = 7 * s / (1 + pd); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .6; pl.ground = false; }
+  }
+}
+
+export function wreck(x, y, z) {   // the steel still attached around a blown tank is torn loose, scorched, and thrown
+  const NX = W.NX, NZ = W.NZ, mat = W.mat;
+  const cx = Math.floor(x * INV), cy = Math.floor(y * INV), cz = Math.floor(z * INV), Rr = 8;
+  for (let yy = Math.max(0, cy - 4); yy <= cy + 5; yy++) for (let zz = Math.max(1, cz - Rr); zz <= Math.min(NZ - 2, cz + Rr); zz++) for (let xx = Math.max(1, cx - Rr); xx <= Math.min(NX - 2, cx + Rr); xx++) {
+    const i0 = idx(xx, yy, zz); if (mat[i0] !== STEEL) continue;
+    const comp = [i0]; seenSet(i0);
+    for (let h = 0; h < comp.length && comp.length < 4000; h++) for (let k = 0; k < 6; k++) {
+      const n = comp[h] + NB[k], mn = mat[n];
+      if (mn === GLASS) { shed(n, 3, 0, 2, 0, 1); delVox(n); } else if ((mn === STEEL || mn === FUEL) && !seenHas(n)) { seenSet(n); comp.push(n); }
+    }
+    for (const v of comp) seenClr(v);
+    if (comp.length > 4) releaseBody(comp, .4); else for (const v of comp) { shed(v, 2, 0, 1, 0, .8); delVox(v); }
+  }
+}
+
+export function updateCharges(dt) {
+  chargeMat.emissiveIntensity = (performance.now() % 500) < 160 ? 2.5 : .15;
+  if (detQueue.length) {
+    S.detT -= dt;
+    while (detQueue.length && S.detT <= 0) { const m = detQueue.shift(); scene.remove(m); explode(m.position.x, m.position.y, m.position.z); S.detT += .09; }
+  } else S.detT = 0;
+  for (let i = fuelQ.length - 1; i >= 0; i--) if ((fuelQ[i].t -= dt) <= 0) { const f = fuelQ[i]; explode(f.x, f.y, f.z, 1.4); wreck(f.x, f.y, f.z); fuelQ.splice(fuelQ.indexOf(f), 1); }
+  flash.intensity *= Math.exp(-16 * dt);
+  for (const r of rings) if (r.visible) { const t = (r.userData.t += dt / .45); if (t >= 1) { r.visible = false; continue; } r.scale.setScalar((1 + 7.5 * Math.sqrt(t)) * r.userData.s); r.material.opacity = .42 * (1 - t) * (1 - t); }
+  for (const f of fireballs) if (f.visible) {
+    const t = (f.userData.t += dt / .28);
+    if (t >= 1) { f.visible = false; continue; }
+    f.scale.setScalar((.3 + 2.1 * Math.sqrt(t)) * f.userData.s); f.material.opacity = .85 * (1 - t) * (1 - t);
+  }
+}
+
+// ───────────────────────── viewmodels (hammer, rocket launcher, hands, shotgun)
+export const hammer = new THREE.Group();
+{
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.02, .024, .78, 10), new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: .7 }));
+  handle.position.y = .39;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(.13, .13, .3), new THREE.MeshStandardMaterial({ color: 0x6b7078, roughness: .45, metalness: .25 }));
+  head.position.y = .76;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(.135, .05, .12), new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: .5, metalness: .25 }));
+  band.position.y = .76;
+  hammer.add(handle, head, band);
+}
+hammer.position.set(.36, -.7, -.78); vmScene.add(hammer);
+
+export const gun = new THREE.Group();
+{
+  const dark = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: .5, metalness: .4 });
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(.05, .16, .07), dark); grip.position.set(0, -.11, .12);
+  const sight = new THREE.Mesh(new THREE.BoxGeometry(.03, .05, .12), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); sight.position.set(0, .08, -.1);
+  gun.add(new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, .9, 12).rotateX(Math.PI / 2), dark), grip, sight);
+}
+gun.position.set(.3, -.26, -.62); gun.visible = false; vmScene.add(gun);
+
+export const hands = new THREE.Group(), palmMat = new THREE.MeshBasicMaterial({ color: 0x1c5d78 }), orb = new THREE.Group();
+{
+  const glove = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: .6, metalness: .2 });
+  for (const s of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(.075, .075, .42), glove); arm.position.set(s * .245, -.3, -.4); arm.rotation.set(.3, s * .16, 0);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(.09, .09, .05), glove); palm.position.set(s * .21, -.238, -.6);
+    const core = new THREE.Mesh(new THREE.BoxGeometry(.045, .045, .02), palmMat); core.position.set(s * .21, -.238, -.63);
+    hands.add(arm, palm, core);
+  }
+  orb.add(new THREE.Mesh(new THREE.SphereGeometry(.045, 16, 12), new THREE.MeshBasicMaterial({ color: 0x000000 })), new THREE.Mesh(new THREE.TorusGeometry(.062, .006, 6, 28), new THREE.MeshBasicMaterial({ color: 0xffb060 })));
+  orb.position.set(0, -.2, -.6); hands.add(orb);
+}
+hands.visible = false; vmScene.add(hands);
+
+export const sgun = new THREE.Group();
+export const sgunPump = new THREE.Mesh(voxGeo(.016, [0x7a4a24], [[-2, -2, -24, 4, 3, 10, 1]]), VOXM);
+sgun.add(new THREE.Mesh(voxGeo(.016, [0x3a3f46, 0x2b2f35, 0x7a4a24, 0x1c1e22, 0xf2c230], [[-1, 1, -34, 2, 2, 34, 2], [-1, -1, -30, 2, 2, 28, 4], [-2, -2, 0, 4, 5, 10, 1], [-1, -3, 10, 2, 4, 8, 3], [-1, -5, 16, 2, 4, 8, 3], [-1, -4, 3, 2, 2, 4, 4], [-1, 3, -33, 2, 1, 1, 5]]), VOXM), sgunPump);
+sgun.visible = false; vmScene.add(sgun);
+
+export function updateSwing(dt) {
+  let a = -.3;
+  if (S.swing) {
+    const t = (S.swing.t += dt / S.swing.dur);
+    if (t < .3) a = lerp(-.3, .8, ease(t / .3)); else if (t < .5) a = lerp(.8, -1.5, ((t - .3) / .2) ** 2); else a = lerp(-1.5, -.3, ease(Math.min(1, (t - .5) / .5)));
+    if (!S.swing.hit && t >= .48) { S.swing.hit = true; strike(S.swing.heavy); }
+    if (t >= 1) S.swing = null;
+  }
+  const bob = Math.sin(S.walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4);
+  hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
+  hammer.visible = S.weapon === 0; gun.visible = S.weapon > 0 && S.weapon < 6; gun.position.set(.3, -.26 + bob, -.62 + S.recoil * .12); gun.rotation.x = S.recoil * .14;
+  hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob, S.recoil * .1);
+  const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set(.25, -.23 + bob, -.42 + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
+}
+
+// ───────────────────────── long-range aim & soldier/vehicle ray intersection
+export const aimP = new THREE.Vector3(), aimD = new THREE.Vector3();
+let foeI = -1;
+
+export function foeRayT(ox, oy, oz, dx, dy, dz, maxT) {
+  const { npcN, nP, vehicles } = hooks.getCombat();
+  let t = maxT, hit = false; foeI = -1; const h2 = dx * dx + dz * dz;
+  if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
+    const q = i * NS, u = ((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2; if (u < 0 || u > t) continue;
+    const ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
+    if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; foeI = i; hit = true; }
+  }
+  for (const V of vehicles) if (V.hp > 0) {
+    const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = cx * dx + cy * dy + cz * dz, d2 = cx * cx + cy * cy + cz * cz - u * u;
+    if (u > 0 && d2 < 2.4) { const e = u - Math.sqrt(2.4 - d2); if (e < t) { t = Math.max(0, e); foeI = -1; hit = true; } }
+  }
+  return hit ? t : -1;
+}
+
+export function foeLine(ox, oy, oz, dx, dy, dz, far, r) {
+  const { npcN, nP, vehicles } = hooks.getCombat();
+  const h2 = dx * dx + dz * dz, r2 = r * r;
+  if (h2 > 1e-4) for (let i = npcN - 1; i >= 0; i--) {
+    const q = i * NS, u = clampv(((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2, 0, far), ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
+    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7);
+  }
+  for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) {
+    const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = clampv(cx * dx + cy * dy + cz * dz, 0, far);
+    if ((cx - dx * u) ** 2 + (cy - dy * u) ** 2 + (cz - dz * u) ** 2 < (r + 1.3) ** 2) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
+  }
+}
+
+export function aim(maxT) {
+  camera.getWorldDirection(aimD); const o = camera.position; let t = rayLong(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, maxT);
+  const { npcN, vehicles } = hooks.getCombat();
+  if (npcN || vehicles.length) { const f = foeRayT(o.x, o.y, o.z, aimD.x, aimD.y, aimD.z, t < 0 ? maxT : t); if (f >= 0) t = f; }
+  aimP.copy(o).addScaledVector(aimD, t < 0 ? maxT : t); return t;
+}
+
+// ───────────────────────── projectiles
+export const shots = [];
+const rocketGeo = new THREE.CylinderGeometry(.11, .15, 1.3, 6).rotateX(Math.PI / 2);
+const bombGeo = new THREE.CapsuleGeometry(.3, 1, 3, 8).rotateX(Math.PI / 2);
+const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+const shellMat = new THREE.MeshStandardMaterial({ color: 0x30343a, roughness: .5, metalness: .3 });
+
+export function shoot(k, x, y, z, vx, vy, vz, s, home) {
+  const m = new THREE.Mesh(k === 2 || k === 4 ? rockGeo : k ? bombGeo : rocketGeo, k === 2 ? hotMat : k === 4 ? hole.core.material : shellMat);
+  m.position.set(x, y, z); if (k === 2) m.scale.setScalar(.45 * s); else if (k === 3) m.scale.setScalar(2.4); else if (k === 4) m.scale.setScalar(.36); else if (k >= 5) m.scale.setScalar(k === 5 ? .7 : k === 8 ? .2 : .32);
+  scene.add(m); shots.push({ k, m, v: new THREE.Vector3(vx, vy, vz), s, home, t: 0 });
+}
+
+export function stepShots(dt) {
+  const { npcN, vehicles, flares } = hooks.getCombat();
+  const jet = hooks.getJet();
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const sh = shots[i], p = sh.m.position, v = sh.v; sh.t += dt;
+    if (sh.k === 1 || sh.k === 3 || sh.k > 6) { v.y -= G * dt; if (sh.k === 3) { const e = Math.exp(-1.1 * dt); v.x *= e; v.z *= e; } }
+    else if (sh.home) {
+      const sp = v.length(); tv.copy(sh.home).sub(p); const d = tv.length();
+      if (d < 7) sh.home = null; else v.lerp(tv.multiplyScalar(sp / d), 1 - Math.exp(-5 * dt)).setLength(sp);
+    }
+    if (sh.k === 5) {
+      if (!sh.decoy) for (const f of flares) if (f.p.distanceToSquared(p) < 10000 && Math.random() < 5 * dt) { sh.decoy = f; break; }
+      const tg = sh.decoy ? sh.decoy.p : hooks.heroPos(_hq), ms = Math.min(84, v.length() + 60 * dt); tv.copy(tg).sub(p); const md = tv.length();
+      v.lerp(tv.multiplyScalar(ms / md), 1 - Math.exp(-1.5 * dt)).setLength(ms);
+      if (!sh.decoy && S.mode === 'jet') hero.lockT = Math.max(hero.lockT, .3);
+      if (md < 5 || sh.t > 9) { scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, 1.2); boom(.6, 700, .5); if (md < 5 && !sh.decoy) hooks.hurt(20, p.x, p.z); continue; }
+    } else if (sh.k === 6 && sh.t >= sh.fuse) {
+      scene.remove(sh.m); shots.splice(i, 1); burst(p.x, p.y, p.z, .6); boom(.25, 900, .25); if (S.mode === 'jet' && jet && p.distanceTo(jet.pos) < 8) hooks.hurt(3, p.x, p.z); continue;
+    }
+    const sp = v.length(), len = sp * dt, dx = v.x / sp, dy = v.y / sp, dz = v.z / sp;
+    let t = raycast(p.x, p.y, p.z, dx, dy, dz, len);
+    if (t < 0) { const x = p.x + dx * len, y = p.y + dy * len, z = p.z + dz * len; if (sh.t > 14 || skyHit(x, y, z) || hooks.titanTouch(x, y, z)) t = len; }
+    if (sh.k < 3 && (npcN || vehicles.length)) { const f = foeRayT(p.x, p.y, p.z, dx, dy, dz, t < 0 ? len : t); if (f >= 0) t = f + .1; }
+    if (t >= 0) {
+      const x = p.x + dx * (t - .1), y = Math.max(.3, p.y + dy * (t - .1)), z = p.z + dz * (t - .1);
+      scene.remove(sh.m); shots.splice(i, 1);
+      if (sh.k === 3) nukeDetonate(x, Math.max(y, 2), z);
+      else if (sh.k === 4) holeOpen(x - dx * 1.4, Math.max(3, y - dy * 1.4), z - dz * 1.4);
+      else {
+        explode(x, y, z, sh.s);
+        if (sh.k === 2) { damageSphere(x + dx * 2 * sh.s, Math.max(.3, y + dy * 2 * sh.s), z + dz * 2 * sh.s, 1.3 * sh.s, 1100, dx, dy, dz, 3); if (fires.length < 40) fires.push([x, y, z, 8 + Math.random() * 8, 1.6]); }
+      }
+      continue;
+    }
+    p.x += dx * len; p.y += dy * len; p.z += dz * len; tv.copy(p).add(v); sh.m.lookAt(tv);
+    if (sh.k === 0) fx(p.x, p.y, p.z, -dx * 4, -dy * 4 + .3, -dz * 4, .8, .9, .8, .6);
+    else if (sh.k === 2) fx(p.x, p.y, p.z, (Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 3, 1.5 * sh.s, 1.1, 1, 1);
+    else if (sh.k === 4) fx(p.x, p.y, p.z, 0, 0, 0, 1.2, .3, .95, 0);
+    else if (sh.k === 5) fx(p.x, p.y, p.z, 0, .3, 0, 1, .9, .75, .5);
+  }
+}
+
+// ───────────────────────── weapons
+const beam = new THREE.Group(), beamLight = new THREE.PointLight(0x66c8ff, 0, 60, 2);
+export const flyby = [];
+beam.add(rayMesh(.28, 0xffffff, 1), rayMesh(.8, 0x58c8ff, .5), rayMesh(1.7, 0x2a7dff, .18)); beam.scale.y = 500; beam.visible = false; scene.add(beam, beamLight);
+
+export function fire() {
+  if (cool[S.weapon] > 0 || S.weapon === 7) return;
+  cool[S.weapon] = CD[S.weapon];
+  const t = aim(500), d = aimD, o = camera.position;
+  if (S.weapon === 1) {
+    tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    shoot(0, o.x + d.x * .9 + tv.x * .3, o.y + d.y * .9 - .22, o.z + d.z * .9 + tv.z * .3, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
+    boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
+  } else if (S.weapon === 8) shotgun();
+  else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
+  else if (S.weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
+  else if (S.weapon === 3) meteors(aimP.x, aimP.z);
+  else if (S.weapon === 5) nukeCall(aimP.x, aimP.z);
+  else if (S.weapon === 6) {
+    if (hole.on) { cool[6] = 0; hooks.say('SINGULARITY STILL OPEN', 1); }
+    else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); S.recoil = 1; }
+  }
+}
+
+export function shotgun() {
+  const { npcN, nP, vehicles } = hooks.getCombat();
+  const o = camera.position, hits = new Map(); camera.getWorldDirection(aimD);
+  tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const mx = o.x + aimD.x * .9 + tv.x * .22 - tv2.x * .14, my = o.y + aimD.y * .9 + tv.y * .22 - tv2.y * .14, mz = o.z + aimD.z * .9 + tv.z * .22 - tv2.z * .14;
+  for (let k = 0; k < 9; k++) {
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04, su = Math.cos(a) * r, sv = Math.sin(a) * r;
+    let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+    let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1; if (t < 0) t = 45;
+    const h2 = dx * dx + dz * dz;
+    if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
+      const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
+      const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
+      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; who = i; wall = false; }
+    }
+    if (who >= 0) hits.set(who, (hits.get(who) || 0) + (t < 20 ? 2 : 1));
+    else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
+    fx(mx, my, mz, dx * 150, dy * 150, dz * 150, .13, Math.min(.3, t / 150), 1, 0);
+  }
+  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) hooks.npcKill(i, aimD.x, aimD.z, 1.4);
+  for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
+    const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
+    if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
+  }
+  for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
+  boom(.9, 650, .22); tone('square', 150, 55, .12, .1); later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
+  S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); pl.pitch = Math.min(1.5, pl.pitch + .018); hooks.npcHear(pl.x, pl.z, 45);
+}
+
+export function airstrike(x, z, dx, dz) {
+  const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  hooks.say('AIRSTRIKE INBOUND', 2); tone('sawtooth', 90, 260, 2.2, .1);
+  const j = hooks.jetModel(); j.position.set(x - dx * 300, 62, z - dz * 300); j.rotation.y = Math.atan2(-dx, -dz); scene.add(j); flyby.push({ j, dx, dz, t: 0 });
+  later(1.7, () => boom(.6, 500, 2.4));
+  for (let k = 0; k < 9; k++) later(1.9 + k * .05, () => shoot(1, x + dx * (k * 4.2 - 20), 60, z + dz * (k * 4.2 - 20), dx * 8.06, -12, dz * 8.06, 2.3));
+}
+
+export function meteors(x, z) {
+  hooks.say('METEOR SHOWER', 2);
+  for (let k = 0; k < 14; k++) later(.4 + k * .23 + Math.random() * .1, () => {
+    const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 12, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r;
+    const sx = tx - 70 + Math.random() * 20, sz = tz - 45 + Math.random() * 20, l = Math.hypot(tx - sx, 150, tz - sz);
+    shoot(2, sx, 150, sz, (tx - sx) / l * 80, -150 / l * 80, (tz - sz) / l * 80, 1.8 + Math.random() * 1.6);
+    tone('sine', 900, 200, 1.6, .03);
+  });
+}
+
+export function nukeCall(x, z) {
+  hooks.say('NUCLEAR STRIKE INBOUND', 4);
+  for (let k = 0; k < 3; k++) later(k * .9, () => tone('square', 440, 660, .7, .06));
+  later(2.2, () => shoot(3, x, 190, z, 0, -40, 0, 1));
+}
+
+// ───────────────────────── hand beams
+const hb = [0, 1].map(() => { const g = new THREE.Group(); g.add(rayMesh(.045, 0xffffff, 1), rayMesh(.12, 0x9af3ff, .55), rayMesh(.3, 0x2f9dff, .2)); g.visible = false; scene.add(g); return g; });
+const hbLight = new THREE.PointLight(0x7fe0ff, 0, 45, 2), hbD = new THREE.Vector3();
+export const hbO = [new THREE.Vector3(), new THREE.Vector3()];
+scene.add(hbLight); let hbOn = false, hbT = 0, hbN = 0;
+const hbTaper = new THREE.CylinderGeometry(1, .1, 1, 12, 1, true).translate(0, .5, 0);
+
+export function handBeams(dt, w, Rr, P, skip) {
+  camera.getWorldDirection(aimD); const d = aimD, o = camera.position, ox = o.x + d.x * skip, oy = o.y + d.y * skip, oz = o.z + d.z * skip;
+  let t = rayLong(ox, oy, oz, d.x, d.y, d.z, 180);
+  if (hooks.isTitanOn()) for (let r = 1, far = t < 0 ? 180 : t; r < far; r += 1.5) if (hooks.titanTouch(ox + d.x * r, oy + d.y * r, oz + d.z * r)) { t = r + .8; break; }
+  const far = t < 0 ? 180 : t; aimP.set(ox + d.x * far, oy + d.y * far, oz + d.z * far); hbOn = true;
+  for (let k = 0; k < 2; k++) {
+    const g = hb[k]; hbD.copy(aimP).sub(hbO[k]); const len = hbD.length();
+    g.position.copy(hbO[k]); g.quaternion.setFromUnitVectors(UP, hbD.multiplyScalar(1 / len)); g.scale.set(w, len, w); g.visible = true;
+    for (const m of g.children) m.geometry = skip ? rayMesh.g : hbTaper;
+  }
+  hbLight.position.copy(aimP).addScaledVector(d, -.6); hbLight.intensity = t < 0 ? 0 : (260 + Math.random() * 160) * w;
+  const combat = hooks.getCombat();
+  if ((hbT += dt) > .04 && (combat.npcN || combat.vehicles.length)) foeLine(hbO[0].x, hbO[0].y, hbO[0].z, hbD.copy(aimP).sub(hbO[0]).normalize().x, hbD.y, hbD.z, hbO[0].distanceTo(aimP), .3 + .3 * w);
+  if (t >= 0 && hbT > .04) {
+    hbT = 0; const x = aimP.x, y = aimP.y, z = aimP.z;
+    damageSphere(x + d.x * .35, y + d.y * .35, z + d.z * .35, Rr, P, d.x, d.y, d.z, 2);
+    if (!(++hbN & 3)) for (let r = 1.1, th = 0, need = w > 2 ? 8 : 4; r <= 3.6 && th < need; r += .6) th += hooks.titanHit(x, y, z, r);
+    fx(x, y, z, -d.x * 5 + (Math.random() - .5) * 7, -d.y * 5 + 2 + Math.random() * 4, -d.z * 5 + (Math.random() - .5) * 7, 1.1 * w, .4, 1, 0);
+    if (Math.random() < .25) fx(x, y, z, 0, 2, 0, 2 * w, 2.2, .15, 1.2);
+    S.shake = Math.min(.025, S.shake + .003);
+  } else if (hbT > .04) hbT = 0;
+}
+
+export function updateWeapons(dt) {
+  for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
+  S.recoil *= Math.exp(-9 * dt);
+  let on = false;
+  if (S.tHold && S.weapon === 0 && S.mode === 'foot' && !S.cine && !build.on) hooks.press(0);
+  if (S.mode === 'foot' && S.firing && !S.cine) {
+    if (S.weapon === 1 || S.weapon === 8) fire();
+    else if (S.weapon === 4 && aim(500) >= 0) {
+      on = true; beam.position.copy(aimP); beamLight.position.copy(aimP).y += 1.5;
+      if ((S.beamT += dt) > .045) {
+        S.beamT = 0; damageSphere(aimP.x, aimP.y - .4, aimP.z, 1.5, 380, 0, -1, 0, 1.6); hooks.titanHit(aimP.x, aimP.y, aimP.z, 1.9);
+        fx(aimP.x, aimP.y + .3, aimP.z, (Math.random() - .5) * 8, 3 + Math.random() * 6, (Math.random() - .5) * 8, 1.4, .5, 1, 0);
+        if (Math.random() < .3) fx(aimP.x, aimP.y + .5, aimP.z, 0, 3, 0, 2.5, 3, .15, 1.5);
+        S.shake = Math.min(.03, S.shake + .004);
+      }
+    } else if (S.weapon === 7) {
+      const o = camera.position; camera.getWorldDirection(aimD);
+      tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      for (let k = 0; k < 2; k++) hbO[k].copy(o).addScaledVector(aimD, .55).addScaledVector(tv, k ? .27 : -.27).addScaledVector(tv2, -.3);
+      handBeams(dt, 1, 1.05, 520, 0);
+    }
+  }
+  beam.visible = on; beamLight.intensity = on ? 600 + Math.random() * 300 : 0;
+  setHumGain(on || hbOn ? .5 : 0, .05);
+  if (!hbOn) { hb[0].visible = hb[1].visible = false; hbLight.intensity = 0; }
+  palmMat.color.setHex(hbOn ? 0xbdf6ff : 0x1c5d78); hbOn = false;
+  for (let i = flyby.length - 1; i >= 0; i--) { const f = flyby[i]; f.j.position.x += f.dx * 140 * dt; f.j.position.z += f.dz * 140 * dt; if ((f.t += dt) > 6) { scene.remove(f.j); flyby.splice(i, 1); } }
+}
+
+// ───────────────────────── black hole (attaches meshes to state.hole)
+{
+  const H = hole;
+  H.g = new THREE.Group();
+  H.light = new THREE.PointLight(0xffb489, 0, 45, 2);
+  const add = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+  const ring = (r0, r1, cols, streak) => {
+    const g = new THREE.RingGeometry(r0, r1, 96, cols.length - 1), n = g.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const k = cols[(i / 97) | 0], f = streak ? .35 + .65 * hash3(i % 96, 5, 1) ** 2 : 1; c[i * 3] = k[0] * f; c[i * 3 + 1] = k[1] * f; c[i * 3 + 2] = k[2] * f; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return new THREE.Mesh(g, add());
+  };
+  H.core = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+  H.rim = ring(.98, 1.1, [[1.5, 1.25, .95], [.9, .4, .1]]);
+  H.halo = ring(1.1, 2.1, [[.38, .14, .03], [.1, .02, .1], [0, 0, 0]]);
+  H.disc = ring(1.25, 3, [[1.3, .95, .6], [.85, .32, .05], [.22, .03, .3], [0, 0, 0]], true);
+  H.wave = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: 0xb9a4ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+  H.wave.visible = false; H.wt = -1;
+  H.rim.add(H.halo); H.g.add(H.core, H.rim, H.disc); H.g.visible = false; scene.add(H.g, H.light, H.wave);
+}
+
+export function holeOpen(x, y, z) {
+  const H = hole; if (H.on) return;
+  H.on = true; H.t = H.ate = H.tick = 0; H.x = x; H.y = y; H.z = z; H.g.position.set(x, y, z); H.g.scale.setScalar(.01); H.g.visible = true; H.light.position.set(x, y, z);
+  hooks.say('SINGULARITY', 2); tone('sawtooth', 70, 34, HOLE_T, .16); tone('sine', 140, 420, HOLE_T + .4, .05); boom(.7, 140, 1.2);
+}
+
+export function stepHole(dt) {
+  const H = hole, NX = W.NX, NZ = W.NZ, yUse = W.yUse, mat = W.mat;
+  if (H.wt >= 0) {
+    const k = (H.wt += dt) / .55; H.wave.scale.setScalar(1 + 26 * Math.sqrt(k)); H.wave.material.opacity = .55 * Math.max(0, 1 - k) ** 2;
+    if (k >= 1) { H.wt = -1; H.wave.visible = false; H.light.intensity = 0; } else H.light.intensity = 2600 * (1 - k) ** 2;
+  }
+  if (!H.on) return;
+  H.t += dt; S.shadowDirty = true;
+  const u = Math.min(1, H.t / HOLE_T), fin = H.t - HOLE_T, x = H.x, y = H.y, z = H.z, cr = .7 + 1.6 * u;
+  H.rim.quaternion.copy(camera.quaternion); H.disc.rotation.set(1.3, .25, H.t * 3.2); H.light.intensity = 70 + 150 * u;
+  if (fin < 0) {
+    const Rr = H.r = 5 + 9 * u, grow = Math.min(1, H.t * 3); H.r2 = (Rr + 4) * (Rr + 4); H.c2 = cr * cr; H.g.scale.setScalar(cr * grow);
+    for (let k = 0; k < 1400; k++) {
+      const a = Math.random() * 6.283, h = Math.random() * 2 - 1, sr = Math.sqrt(1 - h * h), d = Rr * Math.cbrt(Math.random());
+      const ex = Math.cos(a) * sr * d, ey = h * d, ez = Math.sin(a) * sr * d;
+      const cx = Math.floor((x + ex) * INV), cy = Math.floor((y + ey) * INV), cz = Math.floor((z + ez) * INV);
+      if (cx < 1 || cx > NX - 2 || cz < 1 || cz > NZ - 2 || cy < 0 || cy >= yUse) continue;
+      const i = (cy * NZ + cz) * NX + cx, m = mat[i]; if (!m || Math.random() > HOLE_W[m] * (1.15 - d / Rr)) continue;
+      const v = 5 + 9 * (1 - d / Rr), l = d + .01;
+      shed(i, 1.2, -ex / l * v - ez / l * 5, -ey / l * v + 2, -ez / l * v + ex / l * 5, .6); delVox(i); H.ate++; S.structDirty = true;
+    }
+    const c0 = cr + .5, c02 = c0 * c0 * INV * INV, gx = x * INV, gy = y * INV, gz = z * INV, q = Math.ceil(c0 * INV);
+    for (let yy = Math.max(0, Math.floor(gy) - q), y1 = Math.min(yUse - 1, Math.floor(gy) + q); yy <= y1; yy++) for (let zz = Math.max(1, Math.floor(gz) - q), z1 = Math.min(NZ - 2, Math.floor(gz) + q); zz <= z1; zz++)
+      for (let xx = Math.max(1, Math.floor(gx) - q), x1 = Math.min(NX - 2, Math.floor(gx) + q), i = (yy * NZ + zz) * NX + xx; xx <= x1; xx++, i++)
+        if (mat[i] && (xx + .5 - gx) ** 2 + (yy + .5 - gy) ** 2 + (zz + .5 - gz) ** 2 < c02) { delVox(i); H.ate++; S.structDirty = true; }
+    for (const c of chunks.slice()) {
+      if (c.dead) continue;
+      const p = c.mesh.position, ex = x - p.x, ey = y - p.y, ez = z - p.z, d = Math.hypot(ex, ey, ez);
+      if (d > Rr + 8) continue;
+      if (d < cr + 1.2 && (c.n < 700 || d < cr * .8)) { H.ate += c.n; removeChunk(c); continue; }
+      if (d < cr + 3 && c.n >= 700 && c.gen < 5 && chunks.length < MAX_CHUNKS && (c.hf = (c.hf || 0) - dt) <= 0) { c.hf = .3; fracture(c, tv2.set(x, y, z), 14); continue; }
+      const a = (30 + 30 * u) * dt / (d + .5), e = Math.exp(-.8 * dt);
+      c.vel.multiplyScalar(e); c.vel.x += ex * a; c.vel.y += ey * a + G * dt * .9; c.vel.z += ez * a; c.rest = 0;
+    }
+    if (S.mode !== 'jet') {
+      const ex = x - pl.x, ez = z - pl.z, d = Math.hypot(ex, y - pl.y - 1, ez);
+      if (d < Rr + 6 && d > 1) { const a = 28 * (1 - d / (Rr + 6)) * dt / d; pl.vx += ex * a; pl.vz += ez * a; }
+    }
+    if ((H.tick -= dt) <= 0) { H.tick = .2; hooks.titanHit(x, y, z, Rr * .5); if (hooks.getCombat().npcN) { hooks.npcBlast(x, y, z, cr + 1.5); hooks.npcScare(x, z, Rr); } }
+    if (Math.random() < .6) {
+      const a = Math.random() * 6.283, r = cr * (1.5 + Math.random()), cs = Math.cos(a), sn = Math.sin(a);
+      fx(x + cs * r, y + (Math.random() - .5) * cr * .3, z + sn * r, -sn * 6 - cs * 5, 0, cs * 6 - sn * 5, .22 + .1 * u, .3, 1, 0);
+    }
+    const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+    if (cd < 60) S.shake = Math.max(S.shake, (.01 + .025 * u) / (1 + cd * .05));
+  } else {
+    const k = Math.max(0, 1 - fin / .4); H.g.scale.setScalar(2.3 * k * k + .02); H.light.intensity = 220 + 900 * (1 - k);
+    if (fin >= .4) {
+      H.on = false; H.g.visible = false; H.r2 = 0; H.wt = 0; H.wave.position.set(x, y, z); H.wave.visible = true;
+      damageSphere(x, y, z, 5.2, 2600, 0, .3, 0, 3); hooks.titanHit(x, y, z, 6); puff(x, y, z, 40, 6, 5);
+      S.blast = new THREE.Vector3(x, y, z); S.blast.s = 3.2; for (const c of chunks) if (!c.dead) kick(c);
+      const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+      S.shake = Math.min(.12, S.shake + .8 / (1 + cd * .3)); boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2); tone('sine', 900, 40, .9, .12);
+      if (S.mode !== 'jet') { const pd = Math.hypot(x - pl.x, z - pl.z) + .5; if (pd < 14) { const j = 16 / (1 + pd * .3); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
+      later(.08, () => { for (let q = 0; q < 10; q++) { const a = q / 10 * 6.283, ox = Math.cos(a), oz = Math.sin(a); damageSphere(x + ox * 7, y, z + oz * 7, 3, 1300, ox, .4, oz, 3); } });
+      const pc = getPc();
+      for (let i = 0; i < pc; i++) {
+        const o = i * STR, ex = PA[o] - x, ey = PA[o + 1] - y, ez = PA[o + 2] - z, d = Math.hypot(ex, ey, ez) + .3;
+        if (d < 16) { const v = 26 / (1 + d * .15); PA[o + 3] = ex / d * v; PA[o + 4] = ey / d * v + 6; PA[o + 5] = ez / d * v; PA[o + 13] = 0; }
+      }
+      hooks.say(H.ate.toLocaleString('en-US') + ' BLOCKS SWALLOWED', 2.6);
+      shot(new THREE.Vector3(x, y, z), 38, 10, 3, .4);
+    }
+  }
+}
+
+// ───────────────────────── nuke
+const nkCell = new Int32Array(LS.max + LG.max), nkOff = new Int32Array(NKB + 1);
+export const nkBall = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+export const nkRing = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+nkBall.visible = nkRing.visible = false; scene.add(nkBall, nkRing);
+
+export function nukeDetonate(x, y, z) {
+  if (S.nuke) { explode(x, y, z, 3); return; }
+  const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, yUse = W.yUse, mat = W.mat;
+  const cx = x * INV, cy = y * INV, cz = z * INV, Rr = NKR * INV, R2 = Rr * Rr;
+  const x0 = Math.max(1, Math.floor(cx - Rr)), x1 = Math.min(NX - 2, Math.ceil(cx + Rr)), y0 = Math.max(0, Math.floor(cy - Rr)), y1 = Math.min(NY - 2, yUse - 1, Math.ceil(cy + Rr)), z0 = Math.max(1, Math.floor(cz - Rr)), z1 = Math.min(NZ - 2, Math.ceil(cz + Rr));
+  for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0, i = (yy * NZ + zz) * NX + x0; xx <= x1; xx++, i++)
+    if (mat[i] && (xx + .5 - cx) ** 2 + (yy + .5 - cy) ** 2 + (zz + .5 - cz) ** 2 < R2) delVox(i);
+  const bk = i => { const ex = (i % NX + .5) * VS - x, ez = (((i / NX) | 0) % NZ + .5) * VS - z, ey = (((i / NXZ) | 0) + .5) * VS - y, b = ((Math.sqrt(ex * ex + ey * ey + ez * ez) - NKR) * 2) | 0; return b < 0 ? 0 : b; };
+  nkOff.fill(0);
+  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) { const b = bk(L.cell[c]); if (b < NKB) nkOff[b + 1]++; }
+  for (let b = 0; b < NKB; b++) nkOff[b + 1] += nkOff[b];
+  const at = nkOff.slice(0, NKB);
+  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) { const i = L.cell[c], b = bk(i); if (b < NKB) nkCell[at[b]++] = i; }
+  S.nuke = { x, y, z, t: 0, rt: 0, b: 0, p: new THREE.Vector3(x, y, z) }; S.nuke.p.s = 45;
+  S.structDirty = true; S.blast = S.nuke.p; for (const c of chunks) if (!c.dead) kick(c);
+  hooks.titanHit(x, y, z, 26);
+  const jet = hooks.getJet();
+  if (jet && jet.on && jet.pos.distanceTo(S.nuke.p) < 38) hooks.jetCrash();
+  if (S.mode === 'foot') { const pd = Math.hypot(pl.x - x, pl.z - z) + 1; if (pd < 70) { const j = 500 / (pd + 12); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
+  for (let k = 0; k < 14 && fires.length < 40; k++) { const a = Math.random() * 6.28, r = 8 + Math.random() * 26; fires.push([x + Math.cos(a) * r, .5, z + Math.sin(a) * r, 14 + Math.random() * 16, 2.5]); }
+  nkBall.visible = nkRing.visible = true; nkRing.position.set(x, .35, z);
+  S.shake = .14; boom(1, 3000, .6); boom(1, 140, 8); later(.5, () => boom(1, 70, 9));
+  tv2.set(x, 22, z); shot(tv2.clone(), 150, 34, 6.5, .5);
+}
+
+export function stepNuke(dt, rdt) {
+  const K = S.nuke; if (!K) return;
+  const NX = W.NX, NZ = W.NZ, mat = W.mat;
+  K.t += dt; K.rt += rdt;
+  const r = NKR + 42 * K.t, b1 = Math.min(NKB, ((r - NKR) * 2) | 0);
+  const combat = hooks.getCombat();
+  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(K.p.x, K.p.y, K.p.z, r);
+  if (K.b < NKB) {
+    S.blast = K.p;
+    for (let b = K.b; b < b1; b++) {
+      const q = (1 - b / NKB) ** 2;
+      for (let j = nkOff[b], e = nkOff[b + 1]; j < e; j++) {
+        const i = nkCell[j], m = mat[i];
+        if (!m || hash3(i, 3, 1) >= NKW[m] * q) continue;
+        const px = (i % NX + .5) * VS - K.x, pz = (((i / NX) | 0) % NZ + .5) * VS - K.z, l = Math.hypot(px, pz) + .1, sp = 14 * q + 2;
+        shed(i, 4, px / l * sp, 2 + 5 * q, pz / l * sp, m === GLASS ? .2 : .05); delVox(i);
+      }
+    }
+    if (b1 > K.b) { K.b = b1; S.structDirty = true; }
+    for (let k = 0; k < 8; k++) { const a = Math.random() * 6.28; puff(K.x + Math.cos(a) * r, 1, K.z + Math.sin(a) * r, 1, 3, 7); }
+    nkRing.scale.setScalar(r); nkRing.material.opacity = .6 * (1 - K.b / NKB);
+  } else nkRing.visible = false;
+  const top = K.y + 8 + Math.min(60, 13 * K.t);
+  nkBall.position.set(K.x, K.y + Math.min(30, 9 * K.t), K.z); nkBall.scale.setScalar(NKR + 7 * Math.sqrt(K.t)); nkBall.material.opacity = Math.max(0, 1 - K.t / 2.6); nkBall.visible = K.t < 2.6;
+  if (K.t < 6.5) for (let k = 0, n = Math.random() < dt * 260 ? 4 : 0; k < n; k++) {
+    const a = Math.random() * 6.28, hot = K.t < 1.3 ? .95 : .32;
+    fx(K.x + Math.cos(a) * 3 * Math.random(), K.y + Math.random() * (top - K.y), K.z + Math.sin(a) * 3 * Math.random(), Math.cos(a), 9 + Math.random() * 8, Math.sin(a), 7 + Math.random() * 5, 4 + Math.random() * 3, hot, 1.5);
+    const rr = 5 + 2.2 * K.t;
+    fx(K.x + Math.cos(a) * rr, top + (Math.random() - .5) * 6, K.z + Math.sin(a) * rr, Math.cos(a) * (5 + Math.random() * 4), 5 + Math.random() * 4, Math.sin(a) * (5 + Math.random() * 4), 10 + Math.random() * 7, 6 + Math.random() * 4, hot, .6);
+  }
+  flashEl.style.opacity = Math.max(0, 1 - K.rt / 2.4) ** 2;
+  hemi.intensity = R.HEMI + 7 * Math.exp(-2.5 * K.t);
+  if (K.t < 3) S.shake = Math.max(S.shake, .1 * Math.exp(-K.t));
+  if (K.t > 10) { S.nuke = null; hemi.intensity = R.HEMI; flashEl.style.opacity = 0; }
+}

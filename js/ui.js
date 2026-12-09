@@ -1,0 +1,398 @@
+// ───────────────────────── HUD, menu, settings UI, objective/threat markers, input & touch controls
+import * as THREE from 'three';
+import {
+  TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, WAVES, NS, T_DEAD, T_NAME, clampv,
+} from './constants.js';
+import { S, touchUI, settings, pl, keys, mission, hero, build, cool, save, hooks } from './state.js';
+import { camera, cv, setTod, initPost, R } from './render.js';
+import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
+import { LS, LG } from './world.js';
+import { getPc } from './fx.js';
+import { chunks } from './physics.js';
+import { SCENES, CAMP } from './buildings.js';
+import { endCine, toggleReplay } from './cinema.js';
+import { charges, plantCharge, detonate, fire } from './weapons.js';
+import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
+import { titan, titanSpawn, eng, engineer } from './ai.js';
+import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, dropFlare } from './mission.js';
+
+const hudQ = id => document.getElementById(id);
+const startEl = hudQ('start');
+const altEl = hudQ('talt'), fireEl = hudQ('tfire'), tactEl = hudQ('tact'), wnameEl = hudQ('wname');
+const barEl = hudQ('bar'), msgEl = hudQ('msg');
+const pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
+const markersEl = hudQ('markers'), hudEl = hudQ('hud');
+const hullEl = hudQ('hHull'), objEl = hudQ('hObj'), bossEl = hudQ('boss'), bossFillEl = bossEl.querySelector('s'), bossTxtEl = bossEl.querySelector('span'), noteEl = hudQ('note'), oCineEl = hudQ('oCine');
+const scenesEl = hudQ('scenes'), ledeEl = hudQ('lede'), tabEl = hudQ('tabs');
+const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'), sInvYEl = hudQ('sInvY'), sVolEl = hudQ('sVol'), sVolVEl = hudQ('sVolV'), sMuteEl = hudQ('sMute');
+
+// ───────────────────────── announcements
+export function say(s, t = 2.6) { msgEl.textContent = s; msgEl.style.opacity = 1; S.msgT = t; }
+
+// ───────────────────────── pause & input helpers
+export const active = () => S.freeLook || document.pointerLockElement === cv;
+export const isPaused = () => startEl.style.display !== 'none';
+export function clearInput() { for (const k in keys) keys[k] = false; S.firing = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); }
+export function onPause() { clearInput(); silenceLoops(); if (S.replay) toggleReplay(); }
+addEventListener('blur', clearInput);
+
+export function grab() {
+  if (S.setsDrag) return;
+  audioInit(); if (active()) return;
+  if (mission.over) hooks.reset();   // Start after a result flies the mission again
+  if (touchUI) { S.freeLook = true; startEl.style.display = 'none'; return; }
+  const fail = () => { S.freeLook = true; startEl.style.display = 'none'; };
+  try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(fail); } catch (e) { fail(); }
+}
+
+startEl.addEventListener('click', grab);
+cv.addEventListener('click', grab);
+document.addEventListener('pointerlockerror', () => { S.freeLook = true; startEl.style.display = 'none'; });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) S.freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else S.firing = false; });
+document.addEventListener('mousemove', e => {
+  if (!active()) return;
+  const k = .0022 * settings.sens;
+  pl.yaw -= e.movementX * k;
+  pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5);
+});
+
+export function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
+  if (build.on) { if (btn === 0) buildPlace(); else buildToggle(); return; }
+  if (S.mode === 'brute') { brutePress(btn); return; }
+  if (S.mode === 'tank') { if (btn === 0) S.firing = true; return; }
+  if (S.mode === 'jet') { if (btn === 0) S.firing = true; else if (btn === 2) jetNuke(); return; }
+  if (S.weapon === 0) {
+    if (S.swing) return;
+    if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
+    else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
+  } else if (btn === 0) { S.firing = true; fire(); }
+}
+
+document.addEventListener('mousedown', e => {
+  if (!active() || e.target !== cv) return;
+  if (S.replay) { toggleReplay(); return; }
+  if (S.cine) { endCine(); return; }
+  press(e.button);
+});
+document.addEventListener('mouseup', () => { S.firing = false; });
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('wheel', e => { S.power = Math.max(.5, Math.min(4, S.power * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: true });
+document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
+  if (!isPaused()) keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.repeat) return;
+  command(e.code);
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+export function command(c) {   // one key press, from the keyboard or a touch button
+  if (S.replay) { toggleReplay(); return; }
+  if (S.cine) endCine();
+  const on = active(), job = mission.on && mission.c;
+  if (job && on && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
+  if (c === 'Escape' && on) { S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
+  else if (c === 'KeyR' && on) hooks.reset();
+  else if (c === 'KeyC') { S.autoCine = !S.autoCine; say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
+  else if (c === 'Backquote') S.statsOn = !S.statsOn;
+  else if (c === 'KeyL') { setTod(S.tod + 1); save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }
+  else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
+  else if (/^Digit[1-9]$/.test(c)) {
+    const d = +c[5] - 1;
+    if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
+    else if (build.on) { if (d < BUILDS.length) { build.item = d; tone('square', 950, 700, .04, .025); } }
+    else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
+    else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d) tone('square', 950, 700, .04, .025); S.weapon = d; S.firing = false; }
+  } else if (on) {
+    if (c === 'KeyE') { if (S.mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
+    else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
+    else if (c === 'KeyX') dropFlare();
+    else if (c === 'KeyB' && S.mode === 'foot' && mission.on && mission.waves) buildToggle();
+    else if ((c === 'ShiftLeft' || c === 'ShiftRight') && S.mode === 'jet') jetRoll();
+    else if (c === 'Space' && S.mode === 'jet') jetNuke();
+  }
+  drawHud();
+}
+
+// ───────────────────────── weapon dock & icons
+const svg = (d, f) => `<svg viewBox="0 0 24 24"><path d="${d}"/>${f ? `<path class="f" d="${f}"/>` : ''}</svg>`;
+const ICON = {
+  hammer: svg('M4 20l8.5-8.5M10.5 6.5l3.5-3.5 7 7-3.5 3.5z'),
+  rocket: svg('M6 18l3-8c2-4 6-6 11-6 0 5-2 9-6 11zM9 10H5.5L4 13.5M14 15v3.5L10.5 20M6 18l-3 3', 'M15 7.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
+  strike: svg('M12 3l1.6 6.4L21 13v2l-7-1.6-.8 4.6 2 1.2v.8H8.8v-.8l2-1.2-.8-4.6L3 15v-2l7.4-3.6z'),
+  meteor: svg('M4 4l6.5 6.5M10 3l4 5M3 10l5 4', 'M15.5 11a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9z'),
+  orbit: svg('M12 2v14M8 3v7M16 3v7M6 19.5a6 2 0 1 0 12 0a6 2 0 1 0-12 0'),
+  nuke: svg('M7.5 10.5a4.5 4.5 0 0 1 9 0c2 0 3.5 1 3.5 2.5S18.5 15 16.5 15h-9C5.5 15 4 14.5 4 13s1.5-2.5 3.5-2.5zM10 15v2.5c0 1.2-1 2.5-3 3.5h10c-2-1-3-2.3-3-3.5V15'),
+  hole: svg('M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9M12 6.5a5.5 5.5 0 0 1 5.5 5.5M12 17.5a5.5 5.5 0 0 1-5.5-5.5', 'M12 9.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 0 1 0-5.6z'),
+  beams: svg('M3 8.5h3.5v7H3zM9 12h12M9 9l11-3M9 15l11 3'),
+  charge: svg('M14.5 9.5L17 7M18.5 3v2M20.5 5.5h-2', 'M10 9a6 6 0 1 1 0 12a6 6 0 0 1 0-12z'),
+  blow: svg('M13 2L5 13.5h5.5L9.5 22 18 10h-5.5z'),
+  ai: svg('M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4', 'M10.2 10.2h3.6v3.6h-3.6z'),
+  titan: svg('M6 4h12v9l-2 2.5V20H8v-4.5L6 13zM10.5 20v-2M13.5 20v-2', 'M9.5 8.3a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 0 1 0-2.8zM14.5 8.3a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 0 1 0-2.8z'),
+  jet: svg('M21 3L3 10.5l6.5 2.5L12 20zM9.5 13L21 3'),
+  brute: svg('M3.5 21v-5.5C3.5 12 7 10 12 10s8.5 2 8.5 5.5V21M9 21v-4M15 21v-4', 'M12 2.5a3 3 0 1 1 0 6a3 3 0 0 1 0-6z'),
+  replay: svg('M11 6.5L4 12l7 5.5zM20 6.5L13 12l7 5.5z'),
+  menu: svg('M4 7h16M4 12h16M4 17h16'),
+  tank: svg('M2.5 14.5h19v4h-19zM6.5 14.5v-4h7.5l2 4M13 11.5h8.5'),
+  build: svg('M4 20l9-9M14 4l6 6-3 3-6-6zM3 21h7'),
+  post: svg('M9.5 21V11h5v10M6 21h12M7 11h10V7H7zM15 8.5h6M12 7V3.5'),
+  wall: svg('M3 7h18v11H3zM3 12.5h18M9 7v5.5M15 7v5.5M6 12.5V18M12 12.5V18M18 12.5V18'),
+  mine: svg('M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2', 'M12 7.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9z'),
+  shotgun: svg('M2 9.5h13.5v3H10l-1.2 2.2H5.6l.7-2.2H2zM15.5 9.5H22M15.5 12H21M6 14.7l-1.5 4.8'),
+};
+tactEl.innerHTML = [['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyB', 'build', 'Build'], ['KeyV', 'replay', 'Replay'], ['Escape', 'menu', 'Menu']]
+  .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
+const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
+
+export function drawBar() {
+  const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;
+  cl.toggle('jet', jetOn || drv); cl.toggle('brute', big); cl.toggle('mis', mission.on && jetOn);
+  altEl.textContent = jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : 'Smash'; altEl.style.display = !drv && (jetOn || big || S.weapon === 0) ? '' : 'none'; fireEl.textContent = big ? 'Punch' : 'Fire';
+  const nm = jetOn || big || drv ? '' : build.on ? BUILDS[build.item].name : WNAME[S.weapon];
+  if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }
+  barEl.hidden = (big || drv) && touchUI;
+  barEl.innerHTML = jetOn ? `<div class="chips"><b>Jet</b><span>${jet.spd | 0} m/s</span><span>Alt ${jet.pos.y | 0} m</span>${mission.on ? `<span>Flares ${hero.flares}</span>` : `<span${jet.nukeT > 0 ? '' : ' class="ok"'}>Nuke ${jet.nukeT > 0 ? 'in ' + Math.ceil(jet.nukeT) + ' s' : 'ready'}</span>`}${hint('LMB', 'Missiles')}${hint('RMB', mission.on ? 'Bomb' : 'Nuke')}${mission.on ? hint('X', 'Flare') : ''}${hint('Shift', 'Roll')}${hint('F', 'Eject')}</div>`
+    : drv ? `<div class="chips"><b>Tank</b>${hint('W A S D', 'Drive')}${hint('LMB', 'Fire')}${hint('Z', 'Get out')}</div>`
+    : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
+    : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
+    : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="Digit${i + 1}">${ICON[n]}<u>${i + 1}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
+  for (const b of tactEl.children) {
+    const k = b.dataset.k; b.classList.toggle('on', k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyH' && big);
+    b.hidden = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves);
+    if (k === 'KeyQ') b.lastChild.textContent = charges.length;
+  }
+}
+
+// ───────────────────────── M2 objective markers & threat warnings
+const MAX_MK = 16, mkPool = [], mkData = [];
+for (let i = 0; i < MAX_MK; i++) {
+  const el = document.createElement('div'); el.className = 'mk';
+  const ar = document.createElement('i'); ar.className = 'mk-ar';
+  const tx = document.createElement('b'); tx.className = 'mk-tx';
+  el.append(ar, tx); markersEl.appendChild(el);
+  mkPool.push({ el, ar, tx, on: false, cls: 'mk', txt: '', hw: 80, hh: 17 });
+  mkData.push({ kind: '', label: '', x: 0, y: 0, edge: false, behind: false, dist: 0, t: null });
+}
+let mkCount = 0;
+const _mkCam = new THREE.Vector3(), _mkNdc = new THREE.Vector3();
+const _sapIdx = new Int32Array(4), _sapD2 = new Float32Array(4);
+
+export function getMarkers() { return mkData.slice(0, mkCount).map(o => ({ ...o })); }
+
+export function hideMarkers() {
+  for (let i = 0; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }
+  mkCount = 0;
+}
+
+export function updateMarkers() {
+  const M = mission;
+  if (!M.on || !M.begun || M.over || isPaused() || !active() || S.cine || S.replay) { hideMarkers(); return; }
+  camera.updateMatrixWorld();
+  const invM = camera.matrixWorldInverse, projM = camera.projectionMatrix;
+  const Ww = innerWidth, Hh = innerHeight, port = Hh > Ww, tLand = touchUI && !port;
+  const hudB = hudEl ? hudEl.getBoundingClientRect().bottom : 0;
+  let mL = 68;
+  let mR = tLand ? 176 : 68;
+  let mT = touchUI ? (port ? 256 : 136) : 112;
+  let mB = touchUI ? (port ? 268 : 104) : 104;
+  if (hudB > 0) mT = Math.max(mT, hudB + 20);
+  mL = Math.min(mL, Ww * .30); mR = Math.min(mR, Ww * .34); mT = Math.min(mT, Hh * .42); mB = Math.min(mB, Hh * .36);
+  const cx = Ww * .5, cy = Hh * .5;
+  let used = 0;
+  const emitMk = (kind, cls, label, wx, wy, wz, timer) => {
+    if (used >= MAX_MK) return;
+    _mkCam.set(wx, wy, wz).applyMatrix4(invM);
+    const dist = Math.round(_mkCam.length()), behind = _mkCam.z >= -0.05;
+    let sx = cx, sy = cy, onScreen = false;
+    if (!behind) {
+      _mkNdc.copy(_mkCam).applyMatrix4(projM);
+      sx = (_mkNdc.x * .5 + .5) * Ww; sy = (-_mkNdc.y * .5 + .5) * Hh;
+      onScreen = sx >= mL && sx <= Ww - mR && sy >= mT && sy <= Hh - mB;
+    }
+    const edge = behind || !onScreen;
+    const p = mkPool[used], fCls = edge ? cls + ' edge' : cls;
+    const fTxt = label === null ? '' : (label + (timer == null ? ' ' + dist + 'm' : ''));
+    let dirty = false;
+    if (!p.on) { p.el.style.display = 'flex'; p.on = true; dirty = true; }
+    if (p.cls !== fCls) { p.el.className = fCls; p.cls = fCls; dirty = true; }
+    if (p.txt !== fTxt) { p.tx.textContent = fTxt; p.txt = fTxt; dirty = true; }
+    if (dirty) {
+      p.hw = (p.el.offsetWidth || 160) * .5 + 6;
+      p.hh = (p.el.offsetHeight || 26) * .5 + 4;
+    }
+    const eL = Math.min(Math.max(mL, p.hw), Ww * .48);
+    const eR = Math.min(tLand ? Math.max(mR + p.hw, p.hw) : Math.max(mR, p.hw), Ww * .48);
+    const eT = Math.min(Math.max(mT, p.hh), Hh * .48);
+    const eB = Math.min(Math.max(mB, p.hh), Hh * .48);
+    let ang = 0;
+    if (edge) {
+      let dx = behind ? _mkCam.x : sx - cx, dy = behind ? -_mkCam.y : sy - cy;
+      if (dx * dx + dy * dy < 1e-6) { dx = 0; dy = 1; }
+      let tMax = 1e9;
+      if (dx > 1e-5) tMax = Math.min(tMax, (Ww - eR - cx) / dx);
+      else if (dx < -1e-5) tMax = Math.min(tMax, (eL - cx) / dx);
+      if (dy > 1e-5) tMax = Math.min(tMax, (Hh - eB - cy) / dy);
+      else if (dy < -1e-5) tMax = Math.min(tMax, (eT - cy) / dy);
+      sx = clampv(cx + dx * tMax, eL, Ww - eR);
+      sy = clampv(cy + dy * tMax, eT, Hh - eB);
+      ang = Math.atan2(dy, dx);
+    } else {
+      sx = clampv(sx, eL, Ww - eR);
+      sy = clampv(sy, eT, Hh - eB);
+    }
+    p.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%)`;
+    if (edge) p.ar.style.transform = `rotate(${ang.toFixed(3)}rad)`;
+    const d = mkData[used];
+    d.kind = kind; d.label = fTxt; d.x = sx; d.y = sy; d.edge = edge; d.behind = behind; d.dist = dist; d.t = timer == null ? null : timer;
+    used++;
+  };
+  const npcN = getNpcN();
+  if (M.waves) {
+    for (let i = 0; i < sapM.length && used < MAX_MK; i++) {
+      const m = sapM[i], ft = Math.max(0, m.userData.t || 0);
+      emitMk('charge', 'mk crit', 'CHARGE ' + ft.toFixed(1) + 's', m.position.x, m.position.y + .6, m.position.z, ft);
+    }
+    for (let i = 0; i < npcN && used < MAX_MK; i++) {
+      const o = i * NS;
+      if (nP[o + 16] === 4 && nP[o + 13] === 5) {
+        const pt = Math.max(0, nP[o + 4]);
+        emitMk('plant', 'mk crit', 'PLANTING ' + pt.toFixed(1) + 's', nP[o], nP[o + 1] + 1.8, nP[o + 2], pt);
+      }
+    }
+    for (let i = 0; i < vehicles.length && used < MAX_MK; i++) {
+      const V = vehicles[i];
+      if (V.hp > 0 && V.tank) emitMk('tank', 'mk tank', 'TANK', V.g.position.x, V.g.position.y + 2.2, V.g.position.z, null);
+    }
+    if (M.hq && used < MAX_MK) {
+      let sn = 0; const hx = M.hq.cx, hz = M.hq.cz;
+      for (let i = 0; i < npcN; i++) {
+        const o = i * NS;
+        if (nP[o + 16] !== 4 || nP[o + 13] === 5) continue;
+        const ex = nP[o] - hx, ez = nP[o + 2] - hz, d2 = ex * ex + ez * ez;
+        if (sn === 4 && d2 >= _sapD2[3]) continue;
+        let k = sn < 4 ? sn++ : 3;
+        while (k > 0 && d2 < _sapD2[k - 1]) { _sapD2[k] = _sapD2[k - 1]; _sapIdx[k] = _sapIdx[k - 1]; k--; }
+        _sapD2[k] = d2; _sapIdx[k] = i;
+      }
+      for (let k = 0; k < sn && used < MAX_MK; k++) {
+        const o = _sapIdx[k] * NS;
+        emitMk('sapper', 'mk sap', 'SAPPER', nP[o], nP[o + 1] + 1.8, nP[o + 2], null);
+      }
+    }
+  } else {
+    for (let i = 0; i < M.targets.length && used < MAX_MK; i++) {
+      const T = M.targets[i];
+      if (T.need > 0 && !T.done) emitMk('obj', 'mk', T.name, T.cx, T.cy, T.cz, null);
+    }
+  }
+  for (let i = used; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }
+  mkCount = used;
+}
+
+// ───────────────────────── HUD, Menu, Settings UI
+export function drawHud() {
+  const ld = Math.round(S.peakLoad * 100), T = titan, n = charges.length;
+  hSceneEl.textContent = SCENES[S.level].name; hFillEl.style.width = Math.min(100, ld) + '%'; hPctEl.textContent = 'Load ' + ld + '%'; pillEl.className = ld >= 100 ? 'hot' : ld >= 75 ? 'warm' : '';
+  hChEl.hidden = !n; hChEl.textContent = n + (n === 1 ? ' charge set' : ' charges set');
+  hMoreEl.hidden = !S.statsOn;
+  if (S.statsOn) hMoreEl.innerHTML = [S.fps + ' fps', (LS.m.count + LG.m.count).toLocaleString('en-US') + ' blocks', chunks.length + ' falling, ' + getPc() + ' fragments', 'Solver ' + S.solveMs.toFixed(1) + ' ms', 'Hammer ×' + S.power.toFixed(1)].map(t => `<span>${t}</span>`).join('');
+  bossEl.hidden = !T.on;
+  if (T.on) { bossFillEl.style.width = clampv((T.hp / T.hp0 - .42) / .58 * 100, 0, 100) + '%'; const st = T_NAME[T.state]; bossTxtEl.textContent = T.hunt > 0 && T.state !== T_DEAD ? 'Angry' : st[0] + st.slice(1).toLowerCase(); }
+  const nt = eng.msg || (mission.on && mission.c && mission.begun && mission.t < 9 ? mission.c.brief : ''); noteEl.hidden = !nt; noteEl.textContent = nt;
+  objEl.hidden = !mission.on; hullEl.hidden = !(mission.on && mission.hull);
+  if (mission.on) {
+    const M = mission, r = M.limit ? Math.max(0, Math.ceil(M.limit - M.t)) : -1;
+    objEl.innerHTML = (M.waves && M.begun ? `<span>Wave ${Math.max(1, M.wave)} of ${WAVES.length}</span><span>${M.rest > 0 ? 'Next in ' + Math.ceil(M.rest) : M.foe + ' left'}</span><span class="keep">Cash ${M.cash}</span>` : '') + (r < 0 ? '' : `<span${r < 20 ? ' class="warn"' : ''}>${(r / 60) | 0}:${String(r % 60).padStart(2, '0')}</span>`)
+      + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
+      + (M.c && M.c.titan ? '<span>Titan</span>' : '');
+  }
+  oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oTod').textContent = TOD[S.tod].name;
+  drawBar();
+}
+
+for (const id of ['opts', 'sets', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());
+oCineEl.addEventListener('click', () => { S.autoCine = !S.autoCine; drawHud(); });
+hudQ('oGlow').addEventListener('click', () => { S.glowOn = !S.glowOn; if (S.glowOn && !R.post) initPost(); save(); drawHud(); });
+hudQ('oTod').addEventListener('click', () => { setTod(S.tod + 1); save(); drawHud(); });
+hudQ('oReset').addEventListener('click', () => hooks.reset());
+
+export function syncSettingsUI() {
+  sSensEl.value = String(settings.sens); sSensVEl.textContent = settings.sens.toFixed(1) + '×';
+  sInvYEl.checked = settings.invY;
+  sVolEl.value = String(settings.vol); sVolVEl.textContent = Math.round(settings.vol * 100) + '%';
+  sMuteEl.classList.toggle('on', settings.mute); sMuteEl.textContent = settings.mute ? 'Muted' : 'Mute';
+  setsEl.classList.toggle('muted', settings.mute);
+}
+for (const ev of ['mousedown', 'pointerdown', 'touchstart']) setsEl.addEventListener(ev, e => { S.setsDrag = true; e.stopPropagation(); });
+for (const ev of ['mouseup', 'pointerup', 'touchend', 'touchcancel']) addEventListener(ev, () => { if (S.setsDrag) setTimeout(() => { S.setsDrag = false; }, 0); });
+sSensEl.addEventListener('input', () => { settings.sens = clampv(+sSensEl.value || 1, .2, 3); syncSettingsUI(); save(); });
+sInvYEl.addEventListener('change', () => { settings.invY = !!sInvYEl.checked; syncSettingsUI(); save(); });
+sVolEl.addEventListener('input', () => { settings.vol = clampv(+sVolEl.value, 0, 1); applyVolume(); syncSettingsUI(); save(); });
+sMuteEl.addEventListener('click', () => { settings.mute = !settings.mute; applyVolume(); syncSettingsUI(); save(); });
+
+export function drawMenu() {
+  const free = S.menuTab === 'free';
+  for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
+  scenesEl.classList.toggle('free', free);
+  scenesEl.innerHTML = free ? SCENES.map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}</span></button>`).join('')
+    : CAMP.map((c, i) => { const open = !i || S.stars[i - 1] > 0, n = S.stars[i] || 0; return `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
+  ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Seven jobs. Each one opens the next.';
+}
+scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (S.menuTab === 'free') hooks.setLevel(+b.dataset.i); else hooks.setMission(+b.dataset.i); });
+tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); drawMenu(); } });
+
+// ───────────────────────── touch controls
+if (touchUI) {
+  document.body.classList.add('touch');
+  const stickEl = document.getElementById('tstick'), knobEl = document.getElementById('tknob'), SR = 52;
+  let moveId = -1, lookId = -1, fireId = -1, mx = 0, my = 0, lx = 0, ly = 0;
+  const down = e => {
+    e.preventDefault();
+    if (S.replay) { toggleReplay(); return; }
+    if (S.cine) { endCine(); return; }
+    for (const t of e.changedTouches) {
+      const onFire = t.target === fireEl;
+      if (onFire) { fireId = t.identifier; S.tHold = true; press(0); }
+      if (!onFire && moveId < 0 && t.clientX < innerWidth * .42) {
+        moveId = t.identifier; mx = t.clientX; my = t.clientY;
+        stickEl.style.display = 'block'; stickEl.style.left = mx + 'px'; stickEl.style.top = my + 'px'; knobEl.style.transform = '';
+      } else if (lookId < 0) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+    }
+  };
+  const moved = e => {
+    if (moveId < 0 && lookId < 0) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === moveId) {
+        let dx = t.clientX - mx, dy = t.clientY - my; const l = Math.hypot(dx, dy);
+        if (l > SR) { dx *= SR / l; dy *= SR / l; }
+        S.tS = dx / SR; S.tF = -dy / SR; knobEl.style.transform = `translate(${dx}px,${dy}px)`;
+      } else if (t.identifier === lookId) {
+        const k = .0052 * settings.sens;
+        pl.yaw -= (t.clientX - lx) * k; pl.pitch = clampv(pl.pitch - (t.clientY - ly) * k * (settings.invY ? -1 : 1), -1.5, 1.5); lx = t.clientX; ly = t.clientY;
+      }
+    }
+  };
+  const up = e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === moveId) { moveId = -1; S.tF = S.tS = 0; stickEl.style.display = 'none'; }
+      if (t.identifier === lookId) lookId = -1;
+      if (t.identifier === fireId) { fireId = -1; S.tHold = S.firing = false; }
+    }
+  };
+  S.clearTouch = () => { moveId = lookId = fireId = -1; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
+  cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
+  document.addEventListener('touchmove', moved, { passive: false });
+  document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
+  const tc = document.getElementById('touch'), holdUp = e => { const h = e.target.dataset && e.target.dataset.h; if (h) keys[h] = false; };
+  tc.addEventListener('touchend', holdUp); tc.addEventListener('touchcancel', holdUp);
+  tc.addEventListener('touchstart', e => {
+    const b = e.target;
+    if (b === fireEl || b.tagName !== 'BUTTON') return;
+    e.preventDefault();
+    if (b.dataset.k) command(b.dataset.k); else if (b.dataset.h) keys[b.dataset.h] = true; else press(2);
+  }, { passive: false });
+  barEl.addEventListener('touchstart', e => { const k = e.target.dataset.k; if (k) { e.preventDefault(); command(k); } }, { passive: false });
+  pillEl.addEventListener('touchstart', e => { e.preventDefault(); command('Backquote'); }, { passive: false });
+}

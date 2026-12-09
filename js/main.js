@@ -1,0 +1,243 @@
+// ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
+import {
+  VS, OX, OZ, NY, STEP, BRICKS, LOT, LOTW, TOD, BUILDS, WAVES, T_NAME, clampv,
+} from './constants.js';
+import {
+  S, touchUI, settings, pl, mission, hero, build, cool, fuelQ, hole,
+  timers, runTimers, save, hooks,
+} from './state.js';
+import {
+  renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
+  placeSun, setTod, initPost, R,
+} from './render.js';
+import { applyVolume, audioInit, setEngGain, getAudioInfo } from './audio.js';
+import {
+  W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, setGrid,
+  resizeLayer, anyDirty, bakeAO, uploadLayers, damageSphere,
+} from './world.js';
+import {
+  getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
+  fires, resetFx, stepFx, stepFires,
+} from './fx.js';
+import { solve, solveAll, chunks, stepChunks } from './physics.js';
+import { B, tower, highrise, track, SCENES, CAMP } from './buildings.js';
+import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay } from './cinema.js';
+import {
+  updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
+  updateCharges, aimP, aim, shots, shoot, stepShots, flyby, fire,
+  airstrike, meteors, nukeCall, updateWeapons, holeOpen, stepHole,
+  nkBall, nkRing, nukeDetonate, stepNuke,
+} from './weapons.js';
+import {
+  spawnPlayer, updatePlayer, jetModel, jet, ccip, boardJet, jetRoll, jetNuke,
+  jetCrash, updateJet, brute, bruteToggle, updateBrute, myTank, tankToggle, updateTank,
+} from './vehicles.js';
+import {
+  titan, tBeam, roar, titanSpawn, titanHit, titanTouch, updateTitan,
+  eng, engArrow, engineer, stepEngineer,
+} from './ai.js';
+import {
+  turrets, vehicles, flares, sapM, mines, ghost, nP, SQ, getNpcN,
+  getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
+  buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
+  blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission,
+} from './mission.js';
+import {
+  active, isPaused, onPause, press, say, drawBar, drawHud, drawMenu,
+  syncSettingsUI, hideMarkers, updateMarkers, getMarkers,
+} from './ui.js';
+
+const msgEl = document.getElementById('msg');
+const resEl = document.getElementById('res');
+const lockEl = document.getElementById('lock');
+const hitEl = document.getElementById('hit');
+const dirEl = document.getElementById('dir');
+const feedEl = document.getElementById('feed');
+const crossEl = document.getElementById('cross');
+const flashEl = document.getElementById('flash');
+
+// ───────────────────────── resize & reset
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  if (R.post) { R.post.setPixelRatio(renderer.getPixelRatio()); R.post.setSize(innerWidth, innerHeight); }
+  camera.aspect = vmCam.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
+  dustMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+}
+
+function reset() {
+  for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); }
+  for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
+  chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
+  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;
+  W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
+  if ((SCENES[S.level].grid || 320) !== W.NX) setGrid(SCENES[S.level].grid || 320);
+  for (const L of LAYERS) { L.m.count = 0; resizeLayer(L, 65536); }
+  resetDust(); tX0.fill(W.NX); tX1.fill(-1); tZ0.fill(W.NZ); tZ1.fill(-1);
+  for (const sh of shots) scene.remove(sh.m); for (const f of flyby) scene.remove(f.j);
+  shots.length = flyby.length = timers.length = 0; resetFx();
+  resetMissionEntities();
+  resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0;
+  S.stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = hero.debrisT = 0; hideMarkers();
+  hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
+  S.nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = R.HEMI;
+  titan.on = false; titan.root.visible = tBeam.visible = false;
+  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; S.mode = 'foot'; S.firing = false;
+  eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); S.cineCool = 0; S.timeScale = 1; cool.fill(0); S.solveWait = 0;
+  const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, res = (wide || SCENES[S.level].grid > 320) && !touchUI ? 4096 : 2048, sk = ext / 27;
+  placeSun(); sc.far = 120 * sk;
+  if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
+  if (wide && !roads.material.map) paintRoads(LOT, LOTW, W.NX);
+  roads.visible = wide;
+  if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
+  fuelQ.length = 0; S.blast = null; B.brick = BRICKS[0];
+  const C = S.camp >= 0 ? CAMP[S.camp] : null;
+  if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
+  bakeAO();
+  for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
+  solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); drawHud();
+}
+
+function setLevel(i) { S.camp = -1; S.level = i; reset(); drawMenu(); }
+function setMission(k) { S.camp = k; S.level = CAMP[k].site; reset(); drawMenu(); }
+
+// ───────────────────────── wire upward hooks before any runtime code runs
+Object.assign(hooks, {
+  getSceneExt: () => SCENES[S.level].ext || 27,
+  resize,
+  drawHud,
+  drawBar,
+  drawMenu,
+  shed,
+  onGridResize: resizeNav,
+  npcBlast,
+  npcKill,
+  npcScare,
+  npcHear,
+  vehDie,
+  hurt,
+  blastHero,
+  heroPos,
+  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares }),
+  bigFall,
+  addTurret,
+  addSoldier,
+  addVehicle,
+  say,
+  isActionHot: () => !!(chunks.length || shots.length || S.nuke || hole.on || titan.on || S.mode !== 'foot'),
+  titanHit,
+  titanTouch,
+  isTitanOn: () => titan.on,
+  jetModel,
+  getJet: () => jet,
+  jetCrash,
+  press,
+  roar,
+  active,
+  onPause,
+  reset,
+  setLevel,
+  setMission,
+});
+
+// ───────────────────────── main loop
+let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, frameN = 0, slowN = 0, pxr = Math.min(devicePixelRatio, 2);
+
+function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
+  const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1); if (S.stopT > 0) S.stopT -= rdt;
+  runTimers(dt);
+  if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
+  updateJet(dt); updateSwing(dt); updateWeapons(dt); if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
+  stepCine(rdt);
+  setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
+  acc += dt; let steps = 0;
+  while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
+  if (steps === 4) acc = 0;
+  if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
+  S.solveWait -= rdt;
+  if (S.structDirty && S.solveWait <= 0) {
+    const t0 = performance.now(); solve(); S.solveMs = performance.now() - t0; S.solveWait = Math.min(.45, S.solveMs * .003);
+    S.structDirty = anyDirty(); if (!S.structDirty) S.blast = null;
+  } else if (!S.structDirty) S.blast = null;
+  stepDust(dt); stepFx(dt); stepFires(dt);
+  if (S.msgT > 0 && (S.msgT -= rdt) <= 0) msgEl.style.opacity = 0;
+  uploadLayers();
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
+  const paused = isPaused();
+  if (paused && !S.wasPaused) onPause();
+  S.wasPaused = paused;
+  if (S.replay) { hideMarkers(); stepReplay(dt); return; }
+  if (!paused) tick(dt);
+  uploadLayers();
+  if (S.peek) { const k = typeof S.peek === 'function' ? S.peek() : S.peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
+  const skip = LS.m.count > 300000 && (frameN & 1);
+  if (S.shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
+  S.shadowDirty = (S.shadowDirty && skip) || (!paused && (chunks.length > 0 || getPc() > 0));
+  dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
+  if (R.post && S.glowOn) { R.postVm.enabled = S.mode === 'foot' && !S.cine; R.postGrade.uniforms.uT.value = frameN % 61; R.post.render(); }
+  else { renderer.clear(); renderer.render(scene, camera); if (S.mode === 'foot' && !S.cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
+  updateMarkers();
+  if (!paused) record(dt);
+  fpsN++; if ((fpsT += dt) > .5) {
+    S.fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
+    if (S.fps < 30 && R.post && S.glowOn) { if (++R.slowG >= 4) { S.glowOn = false; say('GLOW OFF TO KEEP THE FRAME RATE', 2.4); drawHud(); } } else R.slowG = 0;
+    if (S.fps < 26 && pxr > .7) { if (++slowN >= 4) { slowN = 0; pxr *= .8; renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;
+    drawHud();
+  }
+}
+
+// ───────────────────────── boot
+syncSettingsUI();
+addEventListener('resize', resize);
+resize();
+if (S.glowOn) initPost();
+setTod(S.tod);
+if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else setLevel(0);
+requestAnimationFrame(frame);
+
+// ───────────────────────── console / test hooks (100% backward-compatible window.DEMO)
+window.DEMO = {
+  pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY,
+  get NX() { return W.NX; },
+  get NZ() { return W.NZ; },
+  get mat() { return W.mat; },
+  SCENES,
+  shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen,
+  mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
+  npc: getNpcArray,
+  setMission, setTod, CAMP,
+  camp: () => S.camp,
+  stars: () => S.stars,
+  engineer, toggleReplay, aim, aimP, camera, highrise, tower,
+  get settings() { return { ...settings }; },
+  audioInit,
+  audio: getAudioInfo,
+  sapM,
+  fldH: getFldH,
+  markers: getMarkers,
+  updateMarkers,
+  check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!W.mat[i] || inst(i) !== c || ((i / W.NXZ) | 0) >= W.yUse) bad++; } return { bad, voxels: n, table: W.ihN }; },
+  set: o => {
+    if ('weapon' in o) S.weapon = o.weapon;
+    if ('firing' in o) S.firing = o.firing;
+    if ('cine' in o) S.autoCine = o.cine;
+    if ('peek' in o) S.peek = o.peek;
+    let su = false;
+    if ('sens' in o && typeof o.sens === 'number' && Number.isFinite(o.sens)) { settings.sens = clampv(o.sens, .2, 3); su = true; }
+    if ('invY' in o && typeof o.invY === 'boolean') { settings.invY = o.invY; su = true; }
+    if ('vol' in o && typeof o.vol === 'number' && Number.isFinite(o.vol)) { settings.vol = clampv(o.vol, 0, 1); applyVolume(); su = true; }
+    if ('mute' in o && typeof o.mute === 'boolean') { settings.mute = o.mute; applyVolume(); su = true; }
+    if (su) { syncSettingsUI(); save(); }
+  },
+  stats: () => ({
+    scene: SCENES[S.level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
+    mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length, shots: shots.length, nuke: !!S.nuke,
+    mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
+    hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,
+  }),
+};

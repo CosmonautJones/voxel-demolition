@@ -1,0 +1,263 @@
+// ───────────────────────── voxel grid, instanced layers, raycast, radial damage
+import * as THREE from 'three';
+import {
+  VS, INV, NY, NX0, NZ0, CX0, CZ0, AIR, GLASS, RUB, HP0, TILE, AO_F, DX, DZ, hash3,
+} from './constants.js';
+import { S, hooks } from './state.js';
+import { scene, boxGeo, solidMat, glassMat, R } from './render.js';
+
+const initNXZ = NX0 * NZ0, initN = initNXZ * NY;
+
+export const W = {
+  NX: NX0, NZ: NZ0, NXZ: initNXZ, N: initN,
+  CX: CX0, CZ: CZ0,
+  mat: new Uint8Array(initN),
+  hp: new Uint8Array(initN),
+  sup: new Int8Array(initN),
+  seenB: new Uint8Array((initN >> 3) + 1),
+  yUse: 0,
+  rec: null,
+  ihB: 16,
+  ihK: new Int32Array(1 << 16).fill(-1),
+  ihV: new Int32Array(1 << 16),
+  ihN: 0,
+  TN: NX0 / TILE,
+  TT: (NX0 / TILE) * (NX0 / TILE),
+  tNext: 0,
+};
+
+export function ihSlot(i) {
+  const K = W.ihK, m = K.length - 1, sh = 32 - W.ihB;
+  let s = Math.imul(i, -1640531535) >>> sh;
+  while (K[s] !== i && K[s] !== -1) s = (s + 1) & m;
+  return s;
+}
+export const inst = i => W.ihV[ihSlot(i)];
+
+export function ihSet(i, c) {
+  let s = ihSlot(i);
+  if (W.ihK[s] === -1) {
+    if (++W.ihN * 2 > W.ihK.length) {   // half full: double it
+      const K = W.ihK, V = W.ihV;
+      W.ihB++; W.ihK = new Int32Array(1 << W.ihB).fill(-1); W.ihV = new Int32Array(1 << W.ihB);
+      for (let j = 0; j < K.length; j++) if (K[j] !== -1) { const t = ihSlot(K[j]); W.ihK[t] = K[j]; W.ihV[t] = V[j]; }
+      s = ihSlot(i);
+    }
+    W.ihK[s] = i;
+  }
+  W.ihV[s] = c;
+}
+
+export function ihDel(i) {   // linear probing with backward-shift deletion, so no tombstones build up
+  const K = W.ihK, V = W.ihV, m = K.length - 1, sh = 32 - W.ihB;
+  let s = ihSlot(i); if (K[s] !== i) return;
+  for (let j = (s + 1) & m; K[j] !== -1; j = (j + 1) & m) {
+    const h = Math.imul(K[j], -1640531535) >>> sh;
+    if (((j - h) & m) >= ((j - s) & m)) { K[s] = K[j]; V[s] = V[j]; s = j; }
+  }
+  K[s] = -1; W.ihN--;
+}
+
+export function ihReset() {
+  W.ihB = 16; W.ihK = new Int32Array(1 << 16).fill(-1); W.ihV = new Int32Array(1 << 16); W.ihN = 0;
+}
+
+export const idx = (x, y, z) => (y * W.NZ + z) * W.NX + x;
+export const seenHas = i => W.seenB[i >> 3] & (1 << (i & 7));
+export const seenSet = i => { W.seenB[i >> 3] |= 1 << (i & 7); };
+export const seenClr = i => { W.seenB[i >> 3] &= ~(1 << (i & 7)); };
+
+export function makeLayer(material, max, shadows) {
+  const m = new THREE.InstancedMesh(boxGeo, material, 1);
+  m.count = 0; m.frustumCulled = false; m.castShadow = shadows; m.receiveShadow = shadows;
+  scene.add(m);
+  const L = { m, max, cap: 0, cell: null, dirty: false, blk: null };   // blk: dirty flags per 1024 instances
+  resizeLayer(L, 65536); return L;
+}
+
+// A layer's buffers, and their copies on the GPU, are only as long as the scene needs: they double when the layer
+// fills and start small again on a reset. Callers must not hold a layer's arrays across an addVox.
+// static usage on purpose: with a dynamic hint the D3D11 backend re-streams the whole instance buffer on every draw
+// (22 ms a frame for 600k voxels against 3 ms); changed blocks are still patched in place by the upload loop
+export function resizeLayer(L, cap) {
+  cap = Math.min(L.max, cap); if (cap === L.cap) return;
+  const m = L.m, n = Math.min(m.count, cap), A = new Float32Array(cap * 16), C = new Float32Array(cap * 3), cell = new Int32Array(cap);
+  if (n) { A.set(m.instanceMatrix.array.subarray(0, n * 16)); C.set(m.instanceColor.array.subarray(0, n * 3)); cell.set(L.cell.subarray(0, n)); }
+  m.dispose();   // drops the GPU copies of the outgoing buffers
+  m.instanceMatrix = new THREE.InstancedBufferAttribute(A, 16); m.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
+  L.cap = cap; L.cell = cell; L.blk = new Uint8Array((cap >> 10) + 1);
+}
+
+export const LS = makeLayer(solidMat, 720000, true);
+export const LG = makeLayer(glassMat, 170000, false);
+export const LAYERS = [LS, LG];
+
+// Grid changes are tracked per 16 m tile, as the footprint of what changed inside it.
+export const tX0 = new Int16Array(64).fill(NX0);
+export const tX1 = new Int16Array(64).fill(-1);
+export const tZ0 = new Int16Array(64).fill(NZ0);
+export const tZ1 = new Int16Array(64).fill(-1);
+
+export const AO_OFF = [
+  1, -1, NX0, -NX0, initNXZ, -initNXZ,
+  1 + NX0, 1 - NX0, -1 + NX0, -1 - NX0,
+  1 + initNXZ, 1 - initNXZ, -1 + initNXZ, -1 - initNXZ,
+  NX0 + initNXZ, NX0 - initNXZ, -NX0 + initNXZ, -NX0 - initNXZ,
+];
+export const HOFF = [1, -1, NX0, -NX0];
+export const NB = [1, -1, NX0, -NX0, initNXZ, -initNXZ];
+
+export function setGrid(nx) {   // make the world grid nx × nx cells (a multiple of 80) and bring everything that depends on its size along
+  W.NX = W.NZ = nx; W.NXZ = nx * nx; W.N = W.NXZ * NY; W.CX = nx * VS / 2; W.CZ = nx * VS / 2;
+  if (W.mat.length < W.N) { W.mat = new Uint8Array(W.N); W.hp = new Uint8Array(W.N); W.sup = new Int8Array(W.N); W.seenB = new Uint8Array((W.N >> 3) + 1); }
+  W.TN = nx / TILE; W.TT = W.TN * W.TN; tX0.fill(nx); tX1.fill(-1); tZ0.fill(nx); tZ1.fill(-1); W.tNext = 0;
+  const NXZ = W.NXZ;
+  AO_OFF.splice(0, 18, 1, -1, nx, -nx, NXZ, -NXZ, 1 + nx, 1 - nx, -1 + nx, -1 - nx, 1 + NXZ, 1 - NXZ, -1 + NXZ, -1 - NXZ, nx + NXZ, nx - NXZ, -nx + NXZ, -nx - NXZ);
+  HOFF.splice(0, 4, 1, -1, nx, -nx); NB.splice(0, 6, 1, -1, nx, -nx, NXZ, -NXZ);
+  hooks.onGridResize(nx);
+  R.skyMesh.position.set(W.CX - CX0, 0, W.CZ - CZ0);   // the skyline stays centred on the site
+}
+
+export function touch(x, z) {
+  const t = ((x / TILE) | 0) + ((z / TILE) | 0) * W.TN;
+  if (x < tX0[t]) tX0[t] = x; if (x > tX1[t]) tX1[t] = x; if (z < tZ0[t]) tZ0[t] = z; if (z > tZ1[t]) tZ1[t] = z;
+}
+
+export function anyDirty() { for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0) return true; return false; }
+
+// Ambient occlusion, baked per voxel when a site is built
+export function bakeAO() {
+  const C = LS.m.instanceColor.array, cell = LS.cell, top = W.yUse * W.NXZ, mat = W.mat;
+  for (let c = 0, n = LS.m.count; c < n; c++) {
+    const i = cell[c]; let open = 0;
+    for (let k = 0; k < 18 && open < 6; k++) { const j = i + AO_OFF[k]; if (j >= 0 && (j >= top || !mat[j] || mat[j] === GLASS)) open++; }
+    if (open < 6) { const f = AO_F[open]; C[c * 3] *= f; C[c * 3 + 1] *= f; C[c * 3 + 2] *= f; }
+  }
+}
+
+export function addVox(i, m, h, r, g, b) {
+  const L = m === GLASS ? LG : LS, c = L.m.count;
+  if (c >= L.cap) { if (c >= L.max) return false; resizeLayer(L, L.cap * 2); }
+  W.mat[i] = m; W.hp[i] = h; ihSet(i, c); L.cell[c] = i; if (W.rec) W.rec.push(i);
+  const x = i % W.NX, z = ((i / W.NX) | 0) % W.NZ, y = (i / W.NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
+  if (y >= W.yUse) W.yUse = y + 1;
+  a[o] = a[o + 5] = a[o + 10] = a[o + 15] = 1; a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
+  const ca = L.m.instanceColor.array; ca[c * 3] = r; ca[c * 3 + 1] = g; ca[c * 3 + 2] = b;
+  W.sup[i] = 1;                  // counts as held until the solver has looked at its tile
+  if (m !== RUB) touch(x, z);    // loose rubble lying where it fell cannot take support away from anything: no re-solve needed
+  L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
+}
+
+export function delVox(i) {
+  const L = W.mat[i] === GLASS ? LG : LS, c = inst(i), last = L.m.count - 1;
+  touch(i % W.NX, ((i / W.NX) | 0) % W.NZ);
+  L.blk[c >> 10] = 1;
+  if (c !== last) {
+    const li = L.cell[last], a = L.m.instanceMatrix.array, ca = L.m.instanceColor.array;
+    a[c * 16 + 12] = a[last * 16 + 12]; a[c * 16 + 13] = a[last * 16 + 13]; a[c * 16 + 14] = a[last * 16 + 14];
+    ca[c * 3] = ca[last * 3]; ca[c * 3 + 1] = ca[last * 3 + 1]; ca[c * 3 + 2] = ca[last * 3 + 2];
+    L.cell[c] = li; ihSet(li, c);
+  }
+  ihDel(i); L.m.count = last; W.mat[i] = AIR; L.dirty = true;
+}
+
+export function uploadLayers() {
+  for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed
+    L.dirty = false;
+    const M = L.m.instanceMatrix, C = L.m.instanceColor, nb = (L.m.count + 1023) >> 10, B = L.blk;
+    // ranges queue up until the renderer consumes them; if draws are being skipped, fall back to one full upload
+    if (M.updateRanges.length > 48) { M.clearUpdateRanges(); C.clearUpdateRanges(); B.fill(1, 0, nb); }
+    for (let b = 0; b < nb; b++) if (B[b]) {
+      let e = b; while (e + 1 < nb && B[e + 1]) e++;
+      const s = b << 10, n = Math.min(L.m.count, (e + 1) << 10) - s;
+      M.addUpdateRange(s * 16, n * 16); C.addUpdateRange(s * 3, n * 3); b = e;
+    }
+    B.fill(0); S.shadowDirty = true;
+    if (M.updateRanges.length) M.needsUpdate = C.needsUpdate = true;
+  }
+}
+
+export function solidW(x, y, z) {
+  const cx = Math.floor(x * INV), cy = Math.floor(y * INV), cz = Math.floor(z * INV);
+  return cx >= 0 && cx < W.NX && cy >= 0 && cy < W.yUse && cz >= 0 && cz < W.NZ && W.mat[(cy * W.NZ + cz) * W.NX + cx] !== 0;
+}
+
+export function colTop(x, z) {   // height in voxels of the highest structure in a column
+  const mat = W.mat, NX = W.NX, NZ = W.NZ, NXZ = W.NXZ;
+  for (let y = Math.min(NY - 2, W.yUse - 1), i = (y * NZ + z) * NX + x; y > 0; y--, i -= NXZ) if (mat[i] && mat[i] !== RUB) return y;
+  return 0;
+}
+
+// settled fragments re-enter the grid as rubble: fall, then slide to respect a 45° angle of repose
+export function placeRubble(wx, wy, wz, r, g, b) {
+  const NX = W.NX, NZ = W.NZ, mat = W.mat;
+  let x = Math.floor(wx * INV), z = Math.floor(wz * INV), y = Math.min(NY - 2, W.yUse, Math.max(0, Math.floor(wy * INV)));
+  if (x < 1 || x > NX - 2 || z < 1 || z > NZ - 2) return;
+  for (let it = 0; it < 6; it++) {
+    while (y > 0 && !mat[idx(x, y - 1, z)]) y--;
+    let up = 0; while (mat[idx(x, y, z)] && up++ < 10 && y < NY - 2) y++;
+    if (mat[idx(x, y, z)]) return;
+    if (y === 0) break;
+    let moved = false; const s0 = (Math.random() * 4) | 0;
+    for (let k = 0; k < 4; k++) {
+      const d = (s0 + k) & 3, ax = x + DX[d], az = z + DZ[d];
+      if (ax < 1 || ax > NX - 2 || az < 1 || az > NZ - 2) continue;
+      if (!mat[idx(ax, y, az)] && !mat[idx(ax, y - 1, az)]) { x = ax; z = az; moved = true; break; }
+    }
+    if (!moved) break;
+  }
+  addVox(idx(x, y, z), RUB, HP0[RUB], r, g, b);
+}
+
+export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
+  const NX = W.NX, NZ = W.NZ, yUse = W.yUse, mat = W.mat;
+  let x = Math.floor(ox * INV), y = Math.floor(oy * INV), z = Math.floor(oz * INV);
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+  const tdx = dx ? Math.abs(VS / dx) : Infinity, tdy = dy ? Math.abs(VS / dy) : Infinity, tdz = dz ? Math.abs(VS / dz) : Infinity;
+  let tmx = dx ? ((dx > 0 ? x + 1 : x) * VS - ox) / dx : Infinity, tmy = dy ? ((dy > 0 ? y + 1 : y) * VS - oy) / dy : Infinity, tmz = dz ? ((dz > 0 ? z + 1 : z) * VS - oz) / dz : Infinity;
+  let t = 0;
+  for (let s = 0; s < lim; s++) {
+    if (y < 0) { const tg = -oy / dy; return tg <= maxT ? tg : -1; }
+    if (x >= 0 && x < NX && y < yUse && z >= 0 && z < NZ && mat[(y * NZ + z) * NX + x]) return t;
+    if (tmx < tmy && tmx < tmz) { t = tmx; tmx += tdx; x += sx; } else if (tmy < tmz) { t = tmy; tmy += tdy; y += sy; } else { t = tmz; tmz += tdz; z += sz; }
+    if (t > maxT) return -1;
+  }
+  return -1;
+}
+
+export function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
+  let t0 = 0, t1 = maxT;
+  if (dx) { const a = -ox / dx, b = (W.NX * VS - ox) / dx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (ox < 0 || ox > W.NX * VS) t1 = -1;
+  if (dz) { const a = -oz / dz, b = (W.NZ * VS - oz) / dz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (oz < 0 || oz > W.NZ * VS) t1 = -1;
+  if (dy > 0) t1 = Math.min(t1, (NY * VS - oy) / dy); else if (dy < 0 && oy > NY * VS) t0 = Math.max(t0, (NY * VS - oy) / dy);
+  if (t1 > t0) { t0 += 1e-4; const t = raycast(ox + dx * t0, oy + dy * t0, oz + dz * t0, dx, dy, dz, t1 - t0, 1400); if (t >= 0) return t0 + t; }
+  const tg = dy < 0 ? -oy / dy : -1;
+  return tg >= 0 && tg <= maxT ? tg : -1;
+}
+
+export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1) { // smooth-kernel radial damage with per-voxel noise
+  const combat = hooks.getCombat();
+  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(px, py, pz, R * .75 + .3);
+  const NX = W.NX, NZ = W.NZ, mat = W.mat, hp = W.hp;
+  const R2 = R * R, seed = ++S.hitSeed;
+  const x0 = Math.max(1, Math.floor((px - R) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R) * INV));
+  const y0 = Math.max(0, Math.floor((py - R) * INV)), y1 = Math.min(NY - 2, W.yUse - 1, Math.floor((py + R) * INV));
+  const z0 = Math.max(1, Math.floor((pz - R) * INV)), z1 = Math.min(NZ - 2, Math.floor((pz + R) * INV));
+  let broken = 0;
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    const i = (y * NZ + z) * NX + x, m = mat[i]; if (!m) continue;
+    const ex = (x + .5) * VS - px, ey = (y + .5) * VS - py, ez = (z + .5) * VS - pz, d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 >= R2) continue;
+    const f = 1 - d2 / R2, dmg = Pw * f * f * (.55 + .9 * hash3(x + seed, y, z));
+    if (dmg >= hp[i]) {
+      const l = Math.sqrt(d2) + .05, sp = (1.5 + 2.5 * f) * kick;
+      hooks.shed(i, 2.5, ex / l * sp + dx * 3 * f, ey / l * sp + dy * 3 * f + 1, ez / l * sp + dz * 3 * f, m === GLASS ? 1 : .55);
+      delVox(i); broken++;
+    } else {
+      hp[i] -= dmg;
+      const L = m === GLASS ? LG : LS, q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
+    }
+  }
+  if (broken) S.structDirty = true;
+  return broken;
+}
