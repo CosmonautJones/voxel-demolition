@@ -104,7 +104,7 @@
   html:has(body.touch),body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   body.touch #touch,body.touch #start details.tc{display:block}
   body.touch #start details.kb{display:none}
-  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross,#lock,#dir,#feed){visibility:hidden}   /* the menu has the screen to itself */
+  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross,#lock,#dir,#feed,#markers){visibility:hidden}   /* the menu has the screen to itself */
   body.touch #start h1{font-size:40px} body.touch #lede{margin:4px 0 10px;font-size:16px}
   body.touch #pill,body.touch #bar .slot{pointer-events:auto}
   body.touch #bar .slot u{display:none}
@@ -135,12 +135,24 @@
     #scenes{grid-template-columns:repeat(2,1fr)} #start dl{grid-template-columns:repeat(2,1fr)}
     #touch #tfire{bottom:calc(96px + env(safe-area-inset-bottom))} #talt{bottom:calc(84px + env(safe-area-inset-bottom))} #tjump{bottom:calc(192px + env(safe-area-inset-bottom))} #touch #tbeam{bottom:calc(156px + env(safe-area-inset-bottom))}   /* clear of the full-width weapon row */
   }
-  @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none} #lock{animation:none}}
+  #markers{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+  .mk{position:fixed;left:0;top:0;display:none;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:rgba(var(--ink),.74);border:1px solid var(--haz);color:var(--chalk);font-size:13px;font-weight:600;white-space:nowrap;letter-spacing:.03em;box-shadow:0 1px 6px rgba(0,0,0,.45);will-change:transform;pointer-events:none}
+  .mk.edge{border-color:rgba(255,178,26,.92)}
+  .mk .mk-ar{display:none;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid var(--haz);flex:none}
+  .mk.edge .mk-ar{display:block}
+  .mk .mk-tx{font-weight:600}
+  .mk.crit{background:rgba(255,75,51,.9);border-color:#fff;color:#fff;animation:mkp .55s ease-in-out infinite alternate}
+  .mk.crit .mk-ar{border-left-color:#fff}
+  .mk.tank{border-color:var(--alarm);color:#ffd5cf}
+  .mk.tank .mk-ar{border-left-color:var(--alarm)}
+  .mk.sap{border-color:var(--haz);color:var(--chalk)}
+  @keyframes mkp{from{box-shadow:0 0 0 0 rgba(255,75,51,.7)}to{box-shadow:0 0 12px 3px rgba(255,75,51,.9)}}
+  @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none} #lock,.mk.crit{animation:none}}
 </style>
 </head>
 <body>
 <div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
-<div id="vig"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
+<div id="vig"></div><div id="markers"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
 <div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div>
 <div id="cross"></div><div id="dock"><div id="wname"></div><div id="bar"></div></div>
 <div id="lbox"></div><canvas id="rep"></canvas><div id="replab">Replay</div><div id="flash"></div><div id="msg"></div>
@@ -1702,7 +1714,130 @@ function drawBar() {   // the dock: weapon slots on foot, a short status line in
   }
 }
 const hudQ = id => document.getElementById(id), pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
-const dirEl = hudQ('dir'), feedEl = hudQ('feed');
+const dirEl = hudQ('dir'), feedEl = hudQ('feed'), markersEl = hudQ('markers'), hudEl = hudQ('hud');
+const MAX_MK = 16, mkPool = [], mkData = [];
+for (let i = 0; i < MAX_MK; i++) {
+  const el = document.createElement('div'); el.className = 'mk';
+  const ar = document.createElement('i'); ar.className = 'mk-ar';
+  const tx = document.createElement('b'); tx.className = 'mk-tx';
+  el.append(ar, tx); markersEl.appendChild(el);
+  mkPool.push({ el, ar, tx, on: false, cls: 'mk', txt: '', hw: 80, hh: 17 });
+  mkData.push({ kind: '', label: '', x: 0, y: 0, edge: false, behind: false, dist: 0, t: null });
+}
+let mkCount = 0;
+const _mkCam = new THREE.Vector3(), _mkNdc = new THREE.Vector3();
+const _sapIdx = new Int32Array(4), _sapD2 = new Float32Array(4);
+function hideMarkers() {
+  for (let i = 0; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }
+  mkCount = 0;
+}
+function updateMarkers() {
+  const M = mission;
+  if (!M.on || !M.begun || M.over || isPaused() || !active() || cine || replay) { hideMarkers(); return; }
+  camera.updateMatrixWorld();
+  const invM = camera.matrixWorldInverse, projM = camera.projectionMatrix;
+  const W = innerWidth, H = innerHeight, port = H > W, tLand = touchUI && !port;
+  const hudB = hudEl ? hudEl.getBoundingClientRect().bottom : 0;
+  let mL = 68;
+  let mR = tLand ? 176 : 68;
+  let mT = touchUI ? (port ? 256 : 136) : 112;
+  let mB = touchUI ? (port ? 268 : 104) : 104;
+  if (hudB > 0) mT = Math.max(mT, hudB + 20);
+  mL = Math.min(mL, W * .30); mR = Math.min(mR, W * .34); mT = Math.min(mT, H * .42); mB = Math.min(mB, H * .36);
+  const cx = W * .5, cy = H * .5;
+  let used = 0;
+  const emit = (kind, cls, label, wx, wy, wz, timer) => {
+    if (used >= MAX_MK) return;
+    _mkCam.set(wx, wy, wz).applyMatrix4(invM);
+    const dist = Math.round(_mkCam.length()), behind = _mkCam.z >= -0.05;
+    let sx = cx, sy = cy, onScreen = false;
+    if (!behind) {
+      _mkNdc.copy(_mkCam).applyMatrix4(projM);
+      sx = (_mkNdc.x * .5 + .5) * W; sy = (-_mkNdc.y * .5 + .5) * H;
+      onScreen = sx >= mL && sx <= W - mR && sy >= mT && sy <= H - mB;
+    }
+    const edge = behind || !onScreen;
+    const p = mkPool[used], fCls = edge ? cls + ' edge' : cls;
+    const fTxt = label === null ? '' : (label + (timer == null ? ' ' + dist + 'm' : ''));
+    let dirty = false;
+    if (!p.on) { p.el.style.display = 'flex'; p.on = true; dirty = true; }
+    if (p.cls !== fCls) { p.el.className = fCls; p.cls = fCls; dirty = true; }
+    if (p.txt !== fTxt) { p.tx.textContent = fTxt; p.txt = fTxt; dirty = true; }
+    if (dirty) {
+      p.hw = (p.el.offsetWidth || 160) * .5 + 6;
+      p.hh = (p.el.offsetHeight || 26) * .5 + 4;
+    }
+    const eL = Math.min(Math.max(mL, p.hw), W * .48);
+    const eR = Math.min(tLand ? Math.max(mR + p.hw, p.hw) : Math.max(mR, p.hw), W * .48);
+    const eT = Math.min(Math.max(mT, p.hh), H * .48);
+    const eB = Math.min(Math.max(mB, p.hh), H * .48);
+    let ang = 0;
+    if (edge) {
+      let dx = behind ? _mkCam.x : sx - cx, dy = behind ? -_mkCam.y : sy - cy;
+      if (dx * dx + dy * dy < 1e-6) { dx = 0; dy = 1; }
+      let tMax = 1e9;
+      if (dx > 1e-5) tMax = Math.min(tMax, (W - eR - cx) / dx);
+      else if (dx < -1e-5) tMax = Math.min(tMax, (eL - cx) / dx);
+      if (dy > 1e-5) tMax = Math.min(tMax, (H - eB - cy) / dy);
+      else if (dy < -1e-5) tMax = Math.min(tMax, (eT - cy) / dy);
+      sx = clampv(cx + dx * tMax, eL, W - eR);
+      sy = clampv(cy + dy * tMax, eT, H - eB);
+      ang = Math.atan2(dy, dx);
+    } else {
+      sx = clampv(sx, eL, W - eR);
+      sy = clampv(sy, eT, H - eB);
+    }
+    p.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%)`;
+    if (edge) p.ar.style.transform = `rotate(${ang.toFixed(3)}rad)`;
+    const d = mkData[used];
+    d.kind = kind; d.label = fTxt; d.x = sx; d.y = sy; d.edge = edge; d.behind = behind; d.dist = dist; d.t = timer == null ? null : timer;
+    used++;
+  };
+  if (M.waves) {
+    // Priority 1A: planted sapper charges with fuse countdown
+    for (let i = 0; i < sapM.length && used < MAX_MK; i++) {
+      const m = sapM[i], ft = Math.max(0, m.userData.t || 0);
+      emit('charge', 'mk crit', 'CHARGE ' + ft.toFixed(1) + 's', m.position.x, m.position.y + .6, m.position.z, ft);
+    }
+    // Priority 1B: actively planting sappers
+    for (let i = 0; i < npcN && used < MAX_MK; i++) {
+      const o = i * NS;
+      if (nP[o + 16] === 4 && nP[o + 13] === 5) {
+        const pt = Math.max(0, nP[o + 4]);
+        emit('plant', 'mk crit', 'PLANTING ' + pt.toFixed(1) + 's', nP[o], nP[o + 1] + 1.8, nP[o + 2], pt);
+      }
+    }
+    // Priority 2: enemy tanks
+    for (let i = 0; i < vehicles.length && used < MAX_MK; i++) {
+      const V = vehicles[i];
+      if (V.hp > 0 && V.tank) emit('tank', 'mk tank', 'TANK', V.g.position.x, V.g.position.y + 2.2, V.g.position.z, null);
+    }
+    // Priority 3: top 4 approaching sappers nearest to HQ
+    if (M.hq && used < MAX_MK) {
+      let sn = 0; const hx = M.hq.cx, hz = M.hq.cz;
+      for (let i = 0; i < npcN; i++) {
+        const o = i * NS;
+        if (nP[o + 16] !== 4 || nP[o + 13] === 5) continue;
+        const ex = nP[o] - hx, ez = nP[o + 2] - hz, d2 = ex * ex + ez * ez;
+        if (sn === 4 && d2 >= _sapD2[3]) continue;
+        let k = sn < 4 ? sn++ : 3;
+        while (k > 0 && d2 < _sapD2[k - 1]) { _sapD2[k] = _sapD2[k - 1]; _sapIdx[k] = _sapIdx[k - 1]; k--; }
+        _sapD2[k] = d2; _sapIdx[k] = i;
+      }
+      for (let k = 0; k < sn && used < MAX_MK; k++) {
+        const o = _sapIdx[k] * NS;
+        emit('sapper', 'mk sap', 'SAPPER', nP[o], nP[o + 1] + 1.8, nP[o + 2], null);
+      }
+    }
+  } else {
+    for (let i = 0; i < M.targets.length && used < MAX_MK; i++) {
+      const T = M.targets[i];
+      if (T.need > 0 && !T.done) emit('obj', 'mk', T.name, T.cx, T.cy, T.cz, null);
+    }
+  }
+  for (let i = used; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }
+  mkCount = used;
+}
 const hullEl = hudQ('hHull'), hullFillEl = hullEl.querySelector('s'), objEl = hudQ('hObj'), lockEl = hudQ('lock'), hitEl = hudQ('hit'), resEl = hudQ('res');
 const bossEl = hudQ('boss'), bossFillEl = bossEl.querySelector('s'), bossTxtEl = bossEl.querySelector('span'), noteEl = hudQ('note'), oCineEl = hudQ('oCine');
 let statsOn = false;
@@ -1852,7 +1987,7 @@ function reset() {
   for (const S of shots) scene.remove(S.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = fires.length = 0; fLife.fill(0); fLive = true;
   for (const t of turrets) scene.remove(t.g); for (const V of vehicles) scene.remove(V.g); for (const m of sapM) scene.remove(m); sapM.length = 0; for (const m of mines) scene.remove(m); mines.length = 0; build.on = false; ghost.visible = false;
-  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = npcL.count = npcR.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = hero.debrisT = 0;
+  turrets.length = vehicles.length = flares.length = mission.targets.length = npcN = npcM.count = npcL.count = npcR.count = 0; mission.on = false; resEl.hidden = lockEl.hidden = true; hitEl.style.opacity = dirEl.style.opacity = feedEl.style.opacity = 0; stopT = 0; crossEl.classList.remove('hit'); hero.markT = hero.dirT = hero.debrisT = 0; hideMarkers();
   hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = HEMI;
   titan.on = false; titan.root.visible = tBeam.visible = false;
@@ -2613,7 +2748,16 @@ const CAMP = [
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8], can: 'EQ', hull: true, par: [330, 420] },
 ];
 function track(name, need, lose, f) {   // build something and remember its cells: need is the share to destroy, lose the share that must not be lost
-  rec = []; f(); mission.targets.push({ name, need, lose, cells: Int32Array.from(rec.filter(c => mat[c])), pct: 0, done: false }); rec = null;
+  rec = []; f();
+  const cells = Int32Array.from(rec.filter(c => mat[c]));
+  let sx = 0, sz = 0, y0 = 1e9, y1 = -1;
+  for (let k = 0; k < cells.length; k++) {
+    const c = cells[k], x = c % NX, z = ((c / NX) | 0) % NZ, y = (c / NXZ) | 0;
+    sx += x; sz += z; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const n = cells.length || 1;
+  mission.targets.push({ name, need, lose, cells, pct: 0, done: false, cx: (sx / n + .5) * VS, cy: (y1 >= y0 ? y0 + (y1 - y0) * .75 + .5 : 1) * VS, cz: (sz / n + .5) * VS });
+  rec = null;
 }
 function heroPos(out) { return mode === 'jet' ? out.copy(jet.pos) : out.set(pl.x, pl.y + (mode === 'brute' ? 5 : 1.4), pl.z); }   // the tank's 1.4 m is about its turret
 function base() {
@@ -2757,14 +2901,14 @@ function stepWaves(dt) {
   } else if (M.age > 80 && M.wave < WAVES.length && !M.q.length) waveStart();   // they do not wait for stragglers
 }
 function sapCharge(x, y, z) {   // a sapper's charge: it blinks for three seconds, then takes a bite out of the wall
-  const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set(x, y + .25, z); m.scale.setScalar(1.8); scene.add(m); sapM.push(m);
+  const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set(x, y + .25, z); m.scale.setScalar(1.8); m.userData.t = 3; scene.add(m); sapM.push(m);
   for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { tone('square', 1250, 1250, .05, .03); m.visible = !m.visible; } });
   later(3, () => { const i = sapM.indexOf(m); if (i < 0) return; sapM.splice(i, 1); scene.remove(m); explode(x, y + .6, z, 1); });
 }
 // Building, on a wave site: B opens it. The dock lists what can be built and its price, a ghost shows where it would
 // go (green if it can), fire puts it there and secondary fire or B leaves. What is built is ordinary voxels: the enemy
 // has to walk round a wall, drive through it or blow it up, and a gun post dies with the steel post it stands on.
-const BUILDS = [{ name: 'Gun post', cost: 120, icon: 'post', w: 1.4, h: 2.4 }, { name: 'Wall', cost: 20, icon: 'wall', w: 3, h: 1.6 }, { name: 'Mine', cost: 30, icon: 'mine', w: .5, h: .16 }];
+const BUILDS = [{ name: 'Gun post', cost: 120, icon: 'post', w: 1.4, h: 2.4 }, { name: 'Wall', cost: 20, icon: 'wall', w: 3.8, h: 1.6 }, { name: 'Mine', cost: 30, icon: 'mine', w: .5, h: .16 }];
 const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0 }, mines = [];
 const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x5dff7a, transparent: true, opacity: .38, depthWrite: false, fog: false })); ghost.visible = false; scene.add(ghost);
 function buildToggle() {
@@ -2772,7 +2916,7 @@ function buildToggle() {
   build.on = !build.on; ghost.visible = false; firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); drawBar();
 }
 function buildFits(item, vx, vz, ax) {   // is the ground free where this would stand
-  const hx = item === 0 ? 3 : item === 1 ? (ax ? 7 : 0) : 0, hz = item === 0 ? 3 : item === 1 ? (ax ? 0 : 7) : 0, top = item === 0 ? 10 : item === 1 ? 7 : 0;
+  const hx = item === 0 ? 3 : item === 1 ? (ax ? 9 : 0) : 0, hz = item === 0 ? 3 : item === 1 ? (ax ? 0 : 9) : 0, top = item === 0 ? 10 : item === 1 ? 7 : 0;
   if (vx - hx < 3 || vz - hz < 3 || vx + hx > NX - 5 || vz + hz > NZ - 5) return false;
   for (let y = 0; y <= top; y++) for (let z = vz - hz; z <= vz + hz + (item === 1 && ax ? 1 : 0); z++) for (let x = vx - hx; x <= vx + hx + (item === 1 && !ax ? 1 : 0); x++) if (mat[idx(x, y, z)]) return false;
   return true;
@@ -2785,7 +2929,7 @@ function buildDo(item, vx, vz, ax) {   // put it there and take the money; false
     for (let y = 0; y < 2; y++) for (let z = vz - 3; z <= vz + 3; z++) for (let x = vx - 3; x <= vx + 3; x++) put(x, y, z, CONC);
     for (let y = 2; y <= 10; y++) for (let z = vz - 1; z <= vz + 1; z++) for (let x = vx - 1; x <= vx + 1; x++) put(x, y, z, STEEL);
     addTurret(1, vx, 10, vz, true);
-  } else if (item === 1) { for (let y = 0; y < 8; y++) for (let k = -7; k <= 7; k++) for (let w = 0; w < 2; w++) put(ax ? vx + k : vx + w, y, ax ? vz + w : vz + k, CONC, .92); }
+  } else if (item === 1) { for (let y = 0; y < 8; y++) for (let k = -9; k <= 9; k++) for (let w = 0; w < 2; w++) put(ax ? vx + k : vx + w, y, ax ? vz + w : vz + k, CONC, .92); }
   else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
   structDirty = true; fhT = fldT = 0; boom(.3, 500, .15); tone('square', 300, 520, .08, .05); puff((vx + .5) * VS, .4, (vz + .5) * VS, 8, 1.2, 1.5); drawHud(); return true;
 }
@@ -3049,7 +3193,7 @@ function stepMission(dt) {
     say(C ? C.name.toUpperCase() : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
   }
   const live = M.begun && !M.over && active(), q = heroPos(hq), air = mode === 'jet';
-  if (live) { M.t += dt; if (M.waves) { stepWaves(dt); if ((fhT -= dt) <= 0) { fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
+  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if ((fhT -= dt) <= 0) { fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
   if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
   if (live && !air && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);   // on the ground, a few quiet seconds and it mends
   const low = live && hero.hp < 30;   // low hull: the edge of the screen pulses and a tone repeats
@@ -3154,13 +3298,18 @@ function stepMission(dt) {
       if (nS[i] === 2) { if (nP[o + 13] === 5) nP[o + 13] = 0; if (nP[o + 4] <= 0) nS[i] = 1; sp = 4.4; }   // running from a blast, from the brute, or because the squad broke; a sapper who runs has to start setting his charge again
       else if (big && d < 13) { nS[i] = 2; nP[o + 4] = 2; nP[o + 5] = x - dx / d * 14; nP[o + 6] = z - dz / d * 14; sp = 4.4; }
       else if (nP[o + 16] === 4 && M.hq) {                                                                // a sapper: to the wall, set the charge, get clear, come back
-        const hx = M.hq.cx - x, hz = M.hq.cz - z, hl = Math.hypot(hx, hz) + .01;
+        const hx = M.hq.cx - x, hz = M.hq.cz - z, hl = Math.hypot(hx, hz) + .01, ux = hx / hl, uz = hz / hl;
         if (nP[o + 13] === 5) {
           kn = 1; yaw = Math.atan2(-hx, -hz);
-          if (nP[o + 4] <= 0) { sapCharge(x + hx / hl * .35, y, z + hz / hl * .35); nP[o + 13] = 0; nS[i] = 2; nP[o + 4] = 3.5 + Math.random() * 2; nP[o + 5] = x - hx / hl * 13; nP[o + 6] = z - hz / hl * 13; }
-        } else if (((fldH[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)] + 1) & 65535) < 2 || hl < 7) {   // (also when no way in is left: then it is your wall he sets it against)               // at its foot: straight on until there is wall in front of him (or he is in at the door), then set it
-          const ax = x + hx / hl * .5, az = z + hz / hl * .5;
-          if (hl < 1.5 || solidW(ax, y + .5, az) || solidW(ax, y + 1.3, az)) { nP[o + 13] = 5; nP[o + 4] = 2.2; } else { nP[o + 5] = M.hq.cx; nP[o + 6] = M.hq.cz; sp = 3; }
+          if (nP[o + 4] <= 0) {
+            const wt = raycast(x, y + .5, z, ux, 0, uz, .85), wt2 = wt >= 0 ? wt : raycast(x, y + 1.1, z, ux, 0, uz, .85);
+            const pd = wt2 >= 0 ? Math.max(.1, wt2 - .05) : .35;
+            sapCharge(x + ux * pd, y, z + uz * pd);
+            nP[o + 13] = 0; nS[i] = 2; nP[o + 4] = 3.5 + Math.random() * 2; nP[o + 5] = x - ux * 13; nP[o + 6] = z - uz * 13;
+          }
+        } else if (((fldH[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)] + 1) & 65535) < 2 || hl < 7) {   // (also when no way in is left: then it is your wall he sets it against)
+          if (hl < 1.5 || raycast(x, y + .5, z, ux, 0, uz, .75) >= 0 || raycast(x, y + 1.1, z, ux, 0, uz, .75) >= 0) { nP[o + 13] = 5; nP[o + 4] = 2.2; }
+          else { nP[o + 5] = M.hq.cx; nP[o + 6] = M.hq.cz; sp = 3; }
         } else { fieldStep(x, z, 0, M.hq.cx, M.hq.cz, fldH); nP[o + 5] = fsx; nP[o + 6] = fsz; sp = 3.6; }
       } else if (air) {
         if (d < 190) { yaw = Math.atan2(-dx, -dz); if (nP[o + 7] <= 0) { nP[o + 7] = 1.4 + Math.random() * 2.4; bullet(x, y + 1.25, z, q, 1, .05); } } else pat = true;
@@ -3647,7 +3796,7 @@ function frame(now) {
   const paused = isPaused();
   if (paused && !wasPaused) onPause();
   wasPaused = paused;
-  if (replay) { stepReplay(dt); return; }
+  if (replay) { hideMarkers(); stepReplay(dt); return; }
   if (!paused) tick(dt);
   uploadLayers();
   if (peek) { const k = typeof peek === 'function' ? peek() : peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
@@ -3657,6 +3806,7 @@ function frame(now) {
   dustMat.uniforms.uLin.value = post && glowOn ? 1 : 0;
   if (post && glowOn) { postVm.enabled = mode === 'foot' && !cine; postGrade.uniforms.uT.value = frameN % 61; post.render(); }
   else { renderer.clear(); renderer.render(scene, camera); if (mode === 'foot' && !cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
+  updateMarkers();
   if (!paused) record(dt);
   fpsN++; if ((fpsT += dt) > .5) {
     fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
@@ -3673,6 +3823,7 @@ requestAnimationFrame(frame);
 window.DEMO = { pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY, get NX() { return NX; }, get NZ() { return NZ; }, get mat() { return mat; }, SCENES,
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen, mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcHear, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier, npc: () => Array.from({ length: npcN }, (_, i) => ({ x: nP[i * NS], y: nP[i * NS + 1], z: nP[i * NS + 2], st: nS[i], sq: nP[i * NS + 10], ph: nP[i * NS + 13], saw: nP[i * NS + 15], role: nP[i * NS + 16], arr: nP[i * NS + 17] })), setMission, setTod, CAMP, camp: () => camp, stars: () => stars, engineer, toggleReplay, aim, aimP, camera, highrise, tower,
   get settings() { return { ...settings }; }, audioInit, audio: () => ({ ready: !!AC, state: AC ? AC.state : null, gain: masterG ? masterG.gain.value : null }),
+  sapM, fldH: (x, z) => fldH[clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1)], markers: () => mkData.slice(0, mkCount).map(o => ({ ...o })), updateMarkers,
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!mat[i] || inst(i) !== c || ((i / NXZ) | 0) >= yUse) bad++; } return { bad, voxels: n, table: ihN }; },   // grid, layers and index table agree
   set: o => { if ('weapon' in o) weapon = o.weapon; if ('firing' in o) firing = o.firing; if ('cine' in o) autoCine = o.cine; if ('peek' in o) peek = o.peek;
     let su = false;

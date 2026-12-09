@@ -29,8 +29,8 @@ Every Survey feature assigned a milestone (none unassigned).
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Batch 1A: Pause, Settings & Falling Debris Damage | F1, F2, F3 on `index.html` | none | DONE (Iter 2 Gate PASS: Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers CONFIRMED) |
-| M2 | Batch 1B: Objective Markers, Threat Warnings & Sealed-Yard Sapper Breach | F4, F5, F6 on `index.html` | M1 | PLANNED |
+| M1 | Batch 1A: Pause, Settings & Falling Debris Damage | F1, F2, F3 on `index.html` | none | DONE (`503c807`, Iter 2 Gate PASS) |
+| M2 | Batch 1B: Objective Markers, Threat Warnings & Sealed-Yard Sapper Breach | F4, F5, F6 on `index.html` | M1 | DONE (Iter 2 Gate PASS: Auditor CLEAN, 2 Reviewers APPROVE, 2 Challengers PASS) |
 | M3 | Native ES Module Split | F7: split `index.html` into `js/*.js` | M2 | PLANNED |
 | M4 | Batch 2A: Audio Pass & Block-Built Hammer/Launcher | F8, F9 on modularized `js/*.js` | M3 | PLANNED |
 | M5 | Batch 2B: Stress View | F10 on modularized `js/*.js` | M4 | PLANNED |
