@@ -31,6 +31,7 @@ export function audioInit() {
     OUT.connect(masterG); masterG.connect(AC.destination);
     groanG = AC.createGain(); groanG.gain.value = 1; groanG.connect(OUT);
     engG = noiseLoop(240, .6); humG = noiseLoop(1500, 8);
+    loadSamples();
     if (AC.state === 'suspended') AC.resume().catch(() => {});
   } catch (e) { AC = OUT = masterG = engG = humG = groanG = null; }
 }
@@ -108,6 +109,29 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
   if (now - lastBoom > ms) { lastBoom = now; boom(vol, cutoff, dur, pos, rolloff); }
 }
 
+// ───────────────────────── recorded sounds
+// Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
+// never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore'];
+const smp = {}, smpAt = {};
+function loadSamples() {
+  for (const n of SND) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
+    const d = b.getChannelData(0); let pk = 0, i0 = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
+    while (i0 < d.length && Math.abs(d[i0]) < pk * .03) i0++;   // the silence in front is skipped, and every clip is brought to the same peak
+    smp[n] = { b, t0: Math.max(0, i0 / b.sampleRate - .004), k: pk > .01 ? .9 / pk : 1 };
+  }).catch(() => {});
+}
+export const sampled = n => !!smp[n];
+export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0) {   // gap: milliseconds before the same clip may start again
+  const m = smp[n]; if (!AC || !m) return false;
+  const now = performance.now(); if (now - (smpAt[n] || 0) < gap) return true;
+  ensureRunning();
+  const sp = spatialParams(pos, rolloff), v = vol * sp.gain; if (!Number.isFinite(v) || v < .004) return true;
+  smpAt[n] = now;
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.4, v * m.k);
+  s.connect(g); g.connect(destFor(pos, sp.pan)); s.start(0, m.t0); return true;
+}
+
 function matFamily(m) {
   if (m === GLASS) return 'glass';
   if (m === STEEL) return 'steel';
@@ -129,6 +153,7 @@ export function playMatImpact(matId, count = 1, pos = null, intensity = 1) {
   matCool[fam] = now;
   lastMat = fam;
   matEvents[fam]++;
+  if (sample(fam === 'glass' ? 'glass' : fam === 'steel' ? 'hit_steel' : fam === 'wood' ? 'hit_wood' : 'hit_conc', scale * .55, pos, 0, 1, 120)) return;
 
   const t = AC.currentTime, dest = destFor(pos, sp.pan);
   if (fam === 'glass') {
@@ -212,6 +237,7 @@ export function playGroan(load, pos = null) {
   groanG.gain.setValueAtTime(1, t);
   groanCount++;
 
+  if (sample('creak', stress * .5, pos, 0.04, .75 + Math.random() * .4, 1200)) return;
   const dest = destFor(pos, sp.pan, groanG);
   const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
   const f0 = 62 + Math.random() * 32;
@@ -260,6 +286,7 @@ export function getAudioInfo() {
     lastPan,
     lastDist,
     lastMat,
+    samples: Object.fromEntries(Object.entries(smp).map(([n, m]) => [n, [+m.b.duration.toFixed(2), +m.t0.toFixed(3), +m.k.toFixed(2)]])),
     matEvents: { ...matEvents },
     groanCount,
     groanPos: { load: S.peakLoad, x: S.groanX, y: S.groanY, z: S.groanZ },

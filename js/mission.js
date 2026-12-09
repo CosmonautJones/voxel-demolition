@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene } from './render.js';
-import { tone, boom } from './audio.js';
+import { tone, boom, sample } from './audio.js';
 import { W, idx, solidW, raycast, damageSphere, matter } from './world.js';
 import { emit, puff, fx, fires, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP } from './buildings.js';
@@ -110,6 +110,7 @@ const GIBN = 48, GIB_T = 7, bodies = [], limbs = [], nBody = [0, 0, 0, 0, 0, 0],
 const gibMesh = (g, n) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
 const gB = GBODY.map(g => gibMesh(g, GIBN)), gP = GPART.map((g, k) => gibMesh(g, k ? GIBN : GIBN * 2));
 const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _ga = new THREE.Vector3(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .06, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
 const blood = (x, y, z, vx, vy, vz, n) => { for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
 
 // how: 1 a blast takes a leg, 2 both, 3 he is shot; (dx, dz) is the way the blow was going; (hx, hy, hz) is where a shot landed, from his feet
@@ -117,6 +118,7 @@ function gib(x, y, z, yaw, dx, dz, pw, how, hx, hy, hz) {
   const c = Math.cos(yaw), sn = Math.sin(yaw);
   const body = (v, hip, legs) => bodies.push({ x, z, gy: y, yaw, ax: dz, az: -dx, ang: 0, w: 2 + pw, hip, hy: hip ? .8 : 0, vy: hip ? 1 + pw : 0, legs, v, t: GIB_T });   // hip: with a leg gone he pivots there and drops
   const part = (k, lx, ly, rest) => limbs.push({ k, x: x + lx * c, y: y + ly, z: z - lx * sn, vx: dx * (2 + pw * 2) + Math.random() * 3 - 1.5, vy: 3.5 + pw * 1.5 + Math.random() * 2, vz: dz * (2 + pw * 2) + Math.random() * 3 - 1.5, yaw, ang: 0, sp: (Math.random() < .5 ? -1 : 1) * (6 + Math.random() * 8), gy: y, rest, t: GIB_T });
+  wet(how === 3 && hy >= .8 && hy < 1.42 && Math.abs(hx * c - hz * sn) <= .19 ? 'flesh' : 'gore', x, y, z);
   if (how === 3) {
     const side = hx * c - hz * sn, s = side < 0 ? -1 : 1;   // across his body: his own left is negative
     if (hy >= 1.42) { body(3, 0, 3); part(2, 0, 1.4, .2); blood(x, y + 1.45, z, dx * 3, 3, dz * 3, 9); }
@@ -206,10 +208,10 @@ function zomHit(i, ex, ez, pw, how, hx, hy, hz) {
   if (how === 3) {
     if (crawl && hy > 1.15) return 1;   // the shot went over it
     const side = hx * c - hz * sn, s = side < 0 ? -1 : 1, top = crawl ? .68 : 1.42, arm = s < 0 ? 4 : 8;
-    if (hy >= top) { fling(2, o, 0, top, .2, dx, dz, pw); blood(x, y + top, z, dx * 3, 3, dz * 3, 9); zomDown(o, dx, dz, pw, 0); return 2; }
-    if (!crawl && hy < .8) { nP[o + 14] = bits | (s < 0 ? 1 : 2); nP[o + 4] = .6; fling(0, o, s * .1, .8, .12, dx, dz, pw); blood(x + s * .1 * c, y + .7, z - s * .1 * sn, dx * 3, 1.5, dz * 3, 8); return 1; }
-    if (Math.abs(side) > .19 && !(bits & arm)) { nP[o + 14] = bits | arm; nP[o + 4] = .25; fling(1, o, s * .25, crawl ? .6 : 1.3, .08, dx, dz, pw); blood(x + s * .25 * c, y + (crawl ? .6 : 1.3), z - s * .25 * sn, dx * 3, 2, dz * 3, 8); return 1; }
-    const gut = hy < (crawl ? .35 : 1.02); nP[o + 14] = bits | (gut ? 32 : 16); nP[o + 4] = .35; blood(x + dx * .25, y + (crawl ? .4 : gut ? .95 : 1.15), z + dz * .25, dx * 7, 1, dz * 7, 10);
+    if (hy >= top) { wet('gore', x, y, z); fling(2, o, 0, top, .2, dx, dz, pw); blood(x, y + top, z, dx * 3, 3, dz * 3, 9); zomDown(o, dx, dz, pw, 0); return 2; }
+    if (!crawl && hy < .8) { wet('gore', x, y, z); nP[o + 14] = bits | (s < 0 ? 1 : 2); nP[o + 4] = .6; fling(0, o, s * .1, .8, .12, dx, dz, pw); blood(x + s * .1 * c, y + .7, z - s * .1 * sn, dx * 3, 1.5, dz * 3, 8); return 1; }
+    if (Math.abs(side) > .19 && !(bits & arm)) { wet('gore', x, y, z); nP[o + 14] = bits | arm; nP[o + 4] = .25; fling(1, o, s * .25, crawl ? .6 : 1.3, .08, dx, dz, pw); blood(x + s * .25 * c, y + (crawl ? .6 : 1.3), z - s * .25 * sn, dx * 3, 2, dz * 3, 8); return 1; }
+    const gut = hy < (crawl ? .35 : 1.02); wet('flesh', x, y, z); nP[o + 14] = bits | (gut ? 32 : 16); nP[o + 4] = .35; blood(x + dx * .25, y + (crawl ? .4 : gut ? .95 : 1.15), z + dz * .25, dx * 7, 1, dz * 7, 10);
     if (!solidW(x + dx * .3, y + .5, z + dz * .3)) { nP[o] += dx * .3; nP[o + 2] += dz * .3; }   // it rocks back a step
     if ((nP[o + 11] += pw > 1 ? 2 : 1) < 3) return 1;
     zomDown(o, dx, dz, pw, 1); return 2;
@@ -218,7 +220,7 @@ function zomHit(i, ex, ez, pw, how, hx, hy, hz) {
   if (crawl) { zomDown(o, dx, dz, pw, 1); return 2; }   // the edge of a blast finishes one already on the ground
   const keep = how === 2 ? 0 : Math.random() < .5 ? 1 : 2; nP[o + 14] = bits | (3 & ~keep); nP[o + 4] = 1;   // and takes a leg, or both, from one still standing
   for (let s = -1; s < 2; s += 2) if (!(keep & (s < 0 ? 1 : 2))) fling(0, o, s * .1, .8, .12, dx, dz, pw);
-  blood(x, y + .8, z, dx * 3, 2, dz * 3, 9); return 1;
+  wet('gore', x, y, z); blood(x, y + .8, z, dx * 3, 2, dz * 3, 9); return 1;
 }
 
 function zomThink(i, q, dt, air) {   // one of them moves; false when the fire has finished it
@@ -246,7 +248,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   if (!air && d < (crawl ? 1 : 1.25) && Math.abs(pl.y - y) < 1.3) {   // close enough to tear at you
     nP[o + 3] = Math.atan2(-dx, -dz); nP[o + 13] = -1;
     if (nP[o + 7] <= 0 && zBite <= 0) { nP[o + 7] = 1.1; zBite = .3; hurt(arms ? 7 : 4, x, z);   // however many have hold of you, only so many bites land in a second
-      tone('sawtooth', 170, 70, .16, .07); }
+      if (!sample('zom_bite', .6)) tone('sawtooth', 170, 70, .16, .07); }
     return true;
   }
   const f = nav.fld[cc]; let tx = q.x, tz = q.z;
@@ -568,6 +570,7 @@ export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) { 
   const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = (zb ? ZTG[0] : SOLG).userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
   if (zb === 2) { /* it has left its own body */ } else if (!zb && how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
   else {
+  wet('gore', x, y, z, .8);
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   }
@@ -588,7 +591,7 @@ export function bullet(x, y, z, q, dmg, acc) {
   const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
   if (t >= 0 && t < d - 1.5) return;
   fx(x, y, z, dx / d * 120, dy / d * 120, dz / d * 120, .3, Math.min(.6, d / 120), 1, 0);
-  if (Math.random() < .3) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
+  if (Math.random() < .3 && !sample('rifle', Math.min(.45, 5 / (6 + d)), { x, y, z }, 0, 1, 80)) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
   if (Math.random() < acc) hurt(dmg, x, z);
 }
 
@@ -652,7 +655,7 @@ export function stepMission(dt) {
       }
       if (b < 0) continue;
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
-      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
+      fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
       if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
       continue;
     }
@@ -808,7 +811,7 @@ export function stepMission(dt) {
   }
   if (M.zom) {
     zomDraw(dt);
-    if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .3 + Math.random() * 3 / Math.sqrt(npcN); const o = ((Math.random() * npcN) | 0) * NS; tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }, .05); }
+    if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .3 + Math.random() * 3 / Math.sqrt(npcN); const o = ((Math.random() * npcN) | 0) * NS, at = { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }; if (!sample('zom' + (1 + ((Math.random() * 3) | 0)), .5, at, .07, .85 + Math.random() * .3)) tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, at, .05); }
   }
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }

@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, build, cool, fuelQ, hole, later, hooks } from './state.js';
 import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
-import { tone, boom, setHumGain, playMatImpact } from './audio.js';
+import { tone, boom, setHumGain, playMatImpact, sample, sampled } from './audio.js';
 import {
   W, idx, seenHas, seenSet, seenClr, LS, LG, LW, LAYERS, NB, delVox, matter,
   raycast, rayLong, damageSphere,
@@ -39,7 +39,8 @@ export function strike(heavy) {
   }
   puff(hx - tv.x * .1, hy - tv.y * .1, hz - tv.z * .1, 5 + Math.min(24, n >> 1), Rr * .9, .8 + Rr);
   S.shake = Math.min(.07, S.shake + .012 + Rr * .02);
-  boom(.45, 2200, .12, hitPos, 0.04); boom(.55 + Rr * .2, 320, .22 + Rr * .25, hitPos, 0.04);
+  if (!sampled('hit_conc')) boom(.45, 2200, .12, hitPos, 0.04);   // what it struck is heard from its own recording; the thud under it stays
+  boom(.55 + Rr * .2, 320, .22 + Rr * .25, hitPos, 0.04);
 }
 
 // ───────────────────────── demolition charges & explosions
@@ -93,7 +94,9 @@ export function explode(x, y, z, s = 1) {
   }
   const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z), pos = { x, y, z };
   S.shake = Math.min(.12, S.shake + .25 * s / (1 + d * .35));
-  boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7, pos, 0); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s, pos, 0);
+  if (!sample(s >= 1.3 ? (Math.random() < .5 ? 'boom1' : 'boom2') : 'blast', Math.min(1, 1.8 * s / (1 + d * .08)), pos, 0, s < .8 ? 1.3 : s > 2.5 ? .8 : 1, 60)) {
+    boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7, pos, 0); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s, pos, 0);
+  }
   if (S.mode === 'foot') {
     const pd = Math.hypot(x - pl.x, z - pl.z) + .5;
     if (pd < 4 * s && Math.abs(y - pl.y) < 4 * s) { const j = 7 * s / (1 + pd); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .6; pl.ground = false; }
@@ -313,7 +316,7 @@ export function fire() {
     const mx = o.x + d.x * .9 + tv.x * .3, my = o.y + d.y * .9 - .22, mz = o.z + d.z * .9 + tv.z * .3;
     shoot(0, mx, my, mz, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
     for (let k = 0; k < 3; k++) fx(mx, my, mz, d.x * (6 + k * 4), d.y * (6 + k * 4) + .4, d.z * (6 + k * 4), .55 - k * .1, .12 + k * .03, 1, .4);
-    boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
+    if (!sample('rocket', .6)) { boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); } S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
   } else if (S.weapon === 8) shotgun();
   else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
   else if (S.weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
@@ -350,7 +353,7 @@ export function shotgun() {
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
   }
   for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
-  boom(.9, 650, .22); tone('square', 150, 55, .12, .1); later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
+  if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
   S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); pl.pitch = Math.min(1.5, pl.pitch + .018); hooks.npcHear(pl.x, pl.z, 45);
 }
 

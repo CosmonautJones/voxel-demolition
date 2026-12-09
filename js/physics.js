@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
-import { boom, boomThrottled, playMatImpact, playMatBatch } from './audio.js';
+import { boom, boomThrottled, playMatImpact, playMatBatch, sample } from './audio.js';
 import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
@@ -180,7 +180,10 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
     if (m > 5000) hooks.bigFall(c, m);
   }
   if (glassN > 0) playMatImpact(GLASS, glassN, { x: gx / glassN * VS, y: gy / glassN * VS, z: gz / glassN * VS }, clampv(0.4 + glassN / 60, 0.4, 1.1));
-  if (released > 150) boom(Math.min(.8, .15 + released / 4000), 240, 1.4, { x: rx / released, y: ry / released, z: rz / released }, 0.03);
+  if (released > 150) {   // a little coming down is rubble; a lot is the building going
+    const at = { x: rx / released, y: ry / released, z: rz / released }, big = released > 1500;
+    if (!sample(big ? 'collapse' : 'rubble', Math.min(.9, .25 + released / 5000), at, 0.03, 1, big ? 2500 : 700)) boom(Math.min(.8, .15 + released / 4000), 240, 1.4, at, 0.03);
+  }
   return true;
 }
 
