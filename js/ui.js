@@ -43,7 +43,8 @@ export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
 export function clearInput() { for (const k in keys) keys[k] = false; S.firing = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); }
 export function onPause() { clearInput(); silenceLoops(); if (S.replay) toggleReplay(); }
-addEventListener('blur', clearInput);
+addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
 export function grab() {
   if (S.setsDrag) return;

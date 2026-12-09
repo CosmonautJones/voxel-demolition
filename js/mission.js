@@ -92,54 +92,70 @@ const [npcM, npcL, npcR] = [SOLG, LEGG, LEGG].map(g => {
 });
 const NPCM = [npcM, npcL, npcR];
 
-// A soldier who is shot, or caught at the edge of a blast, does not simply burst. A shot leaves a hole through the
-// chest and the body topples away from it. A blast underneath takes one leg or both, which fly off as legs, and what
-// is left drops where it stood. Bodies and legs lie for a few seconds and are gone, so nothing builds up.
-const SOLH = voxGeo(.1, [...SOLP, 0x7a0d0d], [...SOLB.slice(0, 9), [-3, 9, -1, 1, 3, 3, 1, 1], [-3, 8, 0, 1, 1, 1, 3, 1],   // the same soldier, rifle dropped and arms at his sides,
-  [-2, 10, -1, 4, 4, 3, 8], [-2, 10, -2, 4, 2, 1, 8], [-2, 10, 2, 4, 3, 1, 8], [-1, 11, -2, 2, 2, 5, 0]], 0, 0, .5);                                 // the chest bloodied round a hole clean through
-const GIBN = 48, GIB_T = 7, bodies = [], limbs = [];
-const [gT, gH, gL] = [[SOLG, GIBN], [SOLH, GIBN], [LEGG, GIBN * 2]].map(([g, n]) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; });
+// A soldier who is shot, or caught at the edge of a blast, does not simply burst. A shot wounds him where it lands:
+// the head comes off, or an arm, or the leg on that side, or it leaves a hole through the chest or the gut; the body
+// drops its rifle and goes over away from the shot. A blast underneath takes one leg or both. What comes off flies as
+// what it is, tumbles and lies where it lands. Bodies and parts lie for a few seconds and are gone, so nothing builds up.
+const SOLR = [...SOLP, 0x7a0d0d], TRUNK = SOLB.slice(0, 5), HEAD = SOLB.slice(6, 9), ARM = s => [[s < 0 ? -3 : 2, 9, -1, 1, 5, 3, 1], [s < 0 ? -3 : 2, 8, 0, 1, 1, 1, 3]];   // 8 in this palette is blood; arms hang at his sides once the rifle is dropped
+const GBODY = [SOLG,                                                                                                                             // 0 whole, rifle and all (he has lost a leg or two)
+  [...TRUNK, ...HEAD, ...ARM(-1), ...ARM(1), [-2, 10, -1, 4, 4, 3, 8], [-2, 10, -2, 4, 2, 1, 8], [-2, 10, 2, 4, 3, 1, 8], [-1, 11, -2, 2, 2, 5, 0]],   // 1 a hole through the chest
+  [...TRUNK, ...HEAD, ...ARM(-1), ...ARM(1), [-2, 8, -1, 4, 3, 3, 8], [-2, 10, -2, 4, 1, 1, 8], [-2, 10, 2, 4, 1, 1, 8], [-1, 9, -2, 2, 2, 5, 0]],     // 2 a hole through the gut
+  [...TRUNK, ...ARM(-1), ...ARM(1), [-2, 13, -1, 4, 1, 3, 8], [-1, 14, 0, 2, 1, 1, 8]],                                                           // 3 no head
+  [...TRUNK, ...HEAD, ...ARM(1), [-2, 12, -1, 1, 2, 3, 8]],                                                                                      // 4 no left arm
+  [...TRUNK, ...HEAD, ...ARM(-1), [1, 12, -1, 1, 2, 3, 8]],                                                                                      // 5 no right arm
+].map(g => Array.isArray(g) ? voxGeo(.1, SOLR, g, 0, 0, .5) : g);
+const GPART = [LEGG, voxGeo(.1, SOLR, [[0, -5, -1, 1, 5, 3, 1], [0, -6, 0, 1, 1, 1, 3], [0, -1, -1, 1, 1, 3, 8]], .5, 0, .5),                           // 0 a leg, 1 an arm from the shoulder,
+  voxGeo(.1, SOLR, [...HEAD.map(b => [b[0], b[1] - 14, ...b.slice(2)]), [-1, -1, 0, 2, 1, 1, 8]], 0, 0, .5)];                                          // 2 a head in its helmet
+const GIBN = 48, GIB_T = 7, bodies = [], limbs = [], nBody = [0, 0, 0, 0, 0, 0], nPart = [0, 0, 0];
+const gibMesh = (g, n) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
+const gB = GBODY.map(g => gibMesh(g, GIBN)), gP = GPART.map((g, k) => gibMesh(g, k ? GIBN : GIBN * 2));
 const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _ga = new THREE.Vector3(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 const blood = (x, y, z, vx, vy, vz, n) => { for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
 
-function gib(x, y, z, yaw, dx, dz, pw, how) {   // how: 1 loses a leg, 2 loses both, 3 is shot through; (dx, dz) is the way the blow was going
+// how: 1 a blast takes a leg, 2 both, 3 he is shot; (dx, dz) is the way the blow was going; (hx, hy, hz) is where a shot landed, from his feet
+function gib(x, y, z, yaw, dx, dz, pw, how, hx, hy, hz) {
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const body = (v, hip, legs) => bodies.push({ x, z, gy: y, yaw, ax: dz, az: -dx, ang: 0, w: 2 + pw, hip, hy: hip ? .8 : 0, vy: hip ? 1 + pw : 0, legs, v, t: GIB_T });   // hip: with a leg gone he pivots there and drops
+  const part = (k, lx, ly, rest) => limbs.push({ k, x: x + lx * c, y: y + ly, z: z - lx * sn, vx: dx * (2 + pw * 2) + Math.random() * 3 - 1.5, vy: 3.5 + pw * 1.5 + Math.random() * 2, vz: dz * (2 + pw * 2) + Math.random() * 3 - 1.5, yaw, ang: 0, sp: (Math.random() < .5 ? -1 : 1) * (6 + Math.random() * 8), gy: y, rest, t: GIB_T });
   if (how === 3) {
-    bodies.push({ x, z, gy: y, yaw, ax: dz, az: -dx, ang: 0, w: 2 + pw, hip: 0, hy: 0, vy: 0, legs: 3, hole: 1, t: GIB_T });
-    blood(x + dx * .25, y + 1.15, z + dz * .25, dx * 7, 1, dz * 7, 10); return;
+    const side = hx * c - hz * sn, s = side < 0 ? -1 : 1;   // across his body: his own left is negative
+    if (hy >= 1.42) { body(3, 0, 3); part(2, 0, 1.4, .2); blood(x, y + 1.45, z, dx * 3, 3, dz * 3, 9); }
+    else if (hy < .8) { body(0, 1, s < 0 ? 2 : 1); part(0, s * .1, .8, .12); blood(x + s * .1 * c, y + .7, z - s * .1 * sn, dx * 3, 1.5, dz * 3, 8); }
+    else if (Math.abs(side) > .19) { body(s < 0 ? 4 : 5, 0, 3); part(1, s * .25, 1.4, .08); blood(x + s * .25 * c, y + 1.3, z - s * .25 * sn, dx * 3, 2, dz * 3, 8); }
+    else { const gut = hy < 1.02; body(gut ? 2 : 1, 0, 3); blood(x + dx * .25, y + (gut ? .95 : 1.15), z + dz * .25, dx * 7, 1, dz * 7, 10); }
+    return;
   }
-  const keep = how === 2 ? 0 : Math.random() < .5 ? 1 : 2, c = Math.cos(yaw), sn = Math.sin(yaw);
-  bodies.push({ x, z, gy: y, yaw, ax: dz, az: -dx, ang: 0, w: 2.5 + pw, hip: 1, hy: .8, vy: 1 + pw, legs: keep, hole: 0, t: GIB_T });
-  for (let s = -1; s < 2; s += 2) if (!(keep & (s < 0 ? 1 : 2)))
-    limbs.push({ x: x + s * .1 * c, y: y + .8, z: z - s * .1 * sn, vx: dx * (2 + pw * 2) + Math.random() * 3 - 1.5, vy: 3.5 + pw * 1.5 + Math.random() * 2, vz: dz * (2 + pw * 2) + Math.random() * 3 - 1.5, yaw, ang: 0, sp: (Math.random() < .5 ? -1 : 1) * (6 + Math.random() * 8), gy: y, t: GIB_T });
+  const keep = how === 2 ? 0 : Math.random() < .5 ? 1 : 2; body(0, 1, keep);
+  for (let s = -1; s < 2; s += 2) if (!(keep & (s < 0 ? 1 : 2))) part(0, s * .1, .8, .12);
   blood(x, y + .8, z, dx * 3, 2, dz * 3, 9);
 }
 
-export const getGibs = () => ({ bodies: bodies.length, whole: gT.count, holed: gH.count, legs: gL.count, loose: limbs.length });
+export const getGibs = () => ({ bodies: bodies.length, whole: gB[0].count, holed: gB[1].count + gB[2].count, chest: gB[1].count, gut: gB[2].count, headless: gB[3].count, armless: gB[4].count + gB[5].count, legs: gP[0].count, arms: gP[1].count, heads: gP[2].count, loose: limbs.length });
 
 function stepGibs(dt) {
-  if (!bodies.length && !limbs.length) { if (gT.count || gH.count || gL.count) gT.count = gH.count = gL.count = 0; return; }
-  let nT = 0, nH = 0, nL = 0;
+  if (!bodies.length && !limbs.length) { for (const m of gB) m.count = 0; for (const m of gP) m.count = 0; return; }
+  nBody.fill(0); nPart.fill(0);
   for (let i = bodies.length - 1; i >= 0; i--) {
     const b = bodies[i]; if ((b.t -= dt) <= 0) { bodies.splice(i, 1); continue; }
     if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);   // it goes over, faster as it goes
-    if (b.hip) { b.vy -= G * dt; b.hy = Math.max(.17, b.hy + b.vy * dt); }             // with the legs gone it pivots at the hip, and the hip drops to the ground
+    if (b.hip) { b.vy -= G * dt; b.hy = Math.max(.17, b.hy + b.vy * dt); }
     _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy.setFromAxisAngle(UPV, b.yaw));
     _gm.compose(_gp.set(b.x, b.gy + (b.hip ? b.hy : .18 * Math.sin(b.ang)), b.z), _gq, _gs.setScalar(Math.min(1, b.t / .5)));
     if (b.hip) _gm.multiply(_gl.makeTranslation(0, -.8, 0));
-    if (b.hole) gH.setMatrixAt(nH++, _gm); else gT.setMatrixAt(nT++, _gm);
-    for (let s = -1; s < 2; s += 2) if (b.legs & (s < 0 ? 1 : 2)) gL.setMatrixAt(nL++, _gl.makeTranslation(s * .1, .8, 0).premultiply(_gm));
+    gB[b.v].setMatrixAt(nBody[b.v]++, _gm);
+    for (let s = -1; s < 2; s += 2) if (b.legs & (s < 0 ? 1 : 2)) gP[0].setMatrixAt(nPart[0]++, _gl.makeTranslation(s * .1, .8, 0).premultiply(_gm));
   }
   for (let i = limbs.length - 1; i >= 0; i--) {
     const p = limbs[i]; if ((p.t -= dt) <= 0) { limbs.splice(i, 1); continue; }
     if (p.sp) {   // in the air: it tumbles, stops dead against a wall, and lies flat where it lands
       p.vy -= G * dt; if (solidW(p.x + p.vx * dt, p.y, p.z + p.vz * dt)) p.vx = p.vz = 0;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.ang += p.sp * dt;
-      if (p.vy < 0 && p.y < p.gy + .12) { p.y = p.gy + .12; p.sp = 0; p.ang = 1.5708; }
+      if (p.vy < 0 && p.y < p.gy + p.rest) { p.y = p.gy + p.rest; p.sp = 0; p.ang = 1.5708; }
     }
     _gq.setFromAxisAngle(UPV, p.yaw).multiply(_gy.setFromAxisAngle(_ga.set(1, 0, 0), p.ang));
-    gL.setMatrixAt(nL++, _gm.compose(_gp.set(p.x, p.y, p.z), _gq, _gs.setScalar(Math.min(1, p.t / .5))));
+    gP[p.k].setMatrixAt(nPart[p.k]++, _gm.compose(_gp.set(p.x, p.y, p.z), _gq, _gs.setScalar(Math.min(1, p.t / .5))));
   }
-  gT.count = nT; gH.count = nH; gL.count = nL; gT.instanceMatrix.needsUpdate = gH.instanceMatrix.needsUpdate = gL.instanceMatrix.needsUpdate = true; S.shadowDirty = true;
+  gB.forEach((m, k) => { m.count = nBody[k]; m.instanceMatrix.needsUpdate = true; }); gP.forEach((m, k) => { m.count = nPart[k]; m.instanceMatrix.needsUpdate = true; }); S.shadowDirty = true;
 }
 
 export function resetMissionEntities() {
@@ -150,7 +166,7 @@ export function resetMissionEntities() {
   build.on = false; ghost.visible = false;
   turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
   npcN = npcM.count = npcL.count = npcR.count = 0;
-  bodies.length = limbs.length = 0; gT.count = gH.count = gL.count = 0;
+  bodies.length = limbs.length = 0; for (const m of gB) m.count = 0; for (const m of gP) m.count = 0;
   mission.on = false;
 }
 
@@ -400,9 +416,9 @@ export function addSoldier(x, z, sq, role) {
   nS[npcN++] = 1; return true;
 }
 
-export function npcKill(i, ex, ez, pw = 1, how = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot through
+export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot at (hx, hy, hz) from his feet
   const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = SOLG.userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
-  if (how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how);
+  if (how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
   else {
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
@@ -489,7 +505,7 @@ export function stepMission(dt) {
       if (b < 0) continue;
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
       fx(p.x, p.y + .7, p.z, ex / e * 130, ey / e * 130, ez / e * 130, .22, Math.min(.3, e / 130), 1, 0); boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
-      if (Math.random() < .12) npcKill(b, ex, ez, 1, 3);
+      if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
       continue;
     }
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);

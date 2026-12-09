@@ -229,7 +229,7 @@ export function foeLine(ox, oy, oz, dx, dy, dz, far, r) {
   const h2 = dx * dx + dz * dz, r2 = r * r;
   if (h2 > 1e-4) for (let i = npcN - 1; i >= 0; i--) {
     const q = i * NS, u = clampv(((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2, 0, far), ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
-    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7, 3);
+    if (ex * ex + ez * ez < r2 && ey > -r && ey < 1.8 + r) hooks.npcKill(i, dx, dz, .7, 3, ex, ey, ez);
   }
   for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) {
     const q = V.g.position, cx = q.x - ox, cy = q.y + 1 - oy, cz = q.z - oz, u = clampv(cx * dx + cy * dy + cz * dz, 0, far);
@@ -333,18 +333,18 @@ export function shotgun() {
   for (let k = 0; k < 9; k++) {
     const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04, su = Math.cos(a) * r, sv = Math.sin(a) * r;
     let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
-    let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1; if (t < 0) t = 45;
+    let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1, hx = 0, hy = 0, hz = 0; if (t < 0) t = 45;
     const h2 = dx * dx + dz * dz;
     if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
       const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
       const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
-      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; who = i; wall = false; }
+      if (ex * ex + ez * ez < .2 && ey > -.1 && ey < 1.9) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
     }
-    if (who >= 0) hits.set(who, (hits.get(who) || 0) + (t < 20 ? 2 : 1));
+    if (who >= 0) { const h = hits.get(who) || [0, 0, 0, 0, 0]; h[0] += t < 20 ? 2 : 1; h[1]++; h[2] += hx; h[3] += hy; h[4] += hz; hits.set(who, h); }   // weight, pellets, and where they landed on him
     else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
     fx(mx, my, mz, dx * 150, dy * 150, dz * 150, .13, Math.min(.3, t / 150), 1, 0);
   }
-  for (const i of [...hits.keys()].filter(i => hits.get(i) > 1).sort((a, b) => b - a)) hooks.npcKill(i, aimD.x, aimD.z, 1.4, 3);
+  for (const i of [...hits.keys()].filter(i => hits.get(i)[0] > 1).sort((a, b) => b - a)) { const h = hits.get(i); hooks.npcKill(i, aimD.x, aimD.z, 1.4, 3, h[2] / h[1], h[3] / h[1], h[4] / h[1]); }
   for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
     const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
