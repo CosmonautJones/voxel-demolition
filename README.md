@@ -165,7 +165,7 @@ Measured in Chrome on an RTX 3090 at 1289 × 809: Metropolis holds 60 fps standi
 
 The stronghold has not been run in a visible window yet. Drawing one frame of it with its shadow pass took 5.9 ms in a background pane on the same machine, against 8.3 ms for Metropolis, and its 140 soldiers cost about half a millisecond a frame.
 
-Last stand has been balanced by script only: a scripted defender that kills about one soldier a second and hits a tank every second wins all eight waves in about four and a half minutes, slower ones are overrun in the last wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
+Last stand has been balanced by script only: a scripted defender that kills four soldiers every five seconds and hits a tank every two wins all eight waves in about four and a half minutes with a fifth of the tower gone, one less than half as quick is overrun in the seventh wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
 
 ## Known limits
 
