@@ -1,5 +1,5 @@
 // threeMapsPlay: an auto-filled battle on each map plays to its end (a win, or the five-minute stalemate) without page
-errors; across the three, squads fire from buildings' windows and men take cover (not
+// errors; across the three, squads fire from buildings' windows and men take cover (not
 // necessarily at once: men pushing on a route or holding a building do not look for cover)
 module.exports = async (page, t) => {
   const res = [];
