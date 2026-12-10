@@ -8,8 +8,9 @@ import { fx, burst, puff, emit, fires, VOXM } from '../fx.js';
 import { boom, tone, sample } from '../audio.js';
 import { TEAMS, TYPES, WPN, ZONES, ZZ, GRID } from './config.js';
 import { soldierGeo, legGeo, headlessGeo, gibParts, makeTank, makeGun, SS } from './models.js';
-import { flowDir, groundAt, canWalk, navAround, buildField } from './nav.js';
+import { flowDir, groundAt, canWalk, navAround, buildField, coverToward } from './nav.js';
 import { scorch, blood } from './map.js';
+import { findCover, claimCell, releaseCell, clearClaims, poseFor } from './cover.js';
 import { shake, hotspot, cam } from './camera.js';
 
 export const units = [];
@@ -100,15 +101,15 @@ function dropUnit(i) {
   if (u.V) { const k = vehicles.indexOf(u.V); if (k >= 0) vehicles.splice(k, 1); }
   units.splice(i, 1);
 }
-export function clearUnits(team) { for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) dropUnit(i); for (let i = gibs.length - 1; i >= 0; i--) if (team == null || gibs[i].team === team) gibs.splice(i, 1); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
+export function clearUnits(team) { for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) { releaseCell(units[i]); dropUnit(i); } if (team == null) clearClaims(); for (let i = gibs.length - 1; i >= 0; i--) if (team == null || gibs[i].team === team) gibs.splice(i, 1); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
 export function resetStats() { stats.lost = [0, 0]; stats.value = [0, 0]; stats.shots = 0; stats.kills = [0, 0]; stats.feed.length = 0; clock = 0; }
 export const alive = t => units.reduce((n, u) => n + (u.alive && u.team === t ? 1 : 0), 0);
 export const strength = t => units.reduce((n, u) => n + (u.alive && u.team === t ? u.T.cost / u.T.squad * (u.hp / u.T.hp) : 0), 0);
 export function armyCost(t) { const g = new Set(); let c = 0; for (const u of units) if (u.team === t && !g.has(u.grp)) { g.add(u.grp); c += u.T.cost; } return c; }
 
 // ───────────────────────── sight
-const eyeH = u => u.kind === 'inf' ? 1.45 : u.kind === 'tank' ? 1.6 : 1.1;
-const midH = u => u.kind === 'inf' ? (u.alive ? .95 : .2) : u.kind === 'tank' ? 1.0 : .7;
+const eyeH = u => u.kind === 'inf' ? (u.inCover ? u.cv.eye : 1.45) : u.kind === 'tank' ? 1.6 : 1.1;
+const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
 function los(a, b) {
   const ox = a.x, oy = a.y + eyeH(a), oz = a.z, dx = b.x - ox, dy = b.y + midH(b) - oy, dz = b.z - oz, d = Math.hypot(dx, dy, dz);
   if (d < .5) return true;
@@ -166,7 +167,8 @@ function unitHit(s, x0, y0, z0, x1, y1, z1) {   // the first unit the segment pa
   let bt = 2, bu = null;
   for (const u of units) {
     if (!u.alive || u.team === s.team) continue;   // nothing hits its own side directly: the blast still can
-    const r = u.kind === 'inf' ? .36 : u.T.r * .85, cy = u.y + (u.kind === 'inf' ? .9 : .9), hy = u.kind === 'inf' ? .9 : 1;
+    const ih = u.kind === 'inf' && u.inCover && u.cv.crouch ? (u.cv.eye + .2) / 2 : .9;   // a kneeling man is a smaller mark
+    const r = u.kind === 'inf' ? .36 : u.T.r * .85, cy = u.y + ih, hy = u.kind === 'inf' ? ih : 1;
     const ex = u.x - x0, ez = u.z - z0; if (ex * ex + ez * ez > L2 + 16) continue;
     let t = (ex * sx + (cy - y0) * sy + ez * sz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
     const px = x0 + sx * t - u.x, py = y0 + sy * t - cy, pz = z0 + sz * t - u.z;
@@ -256,7 +258,7 @@ function hurt(u, dmg, kx, ky, kz, src, why = 'fire', sev = 0) {
 const FNAME = { rifle: 'rifleman', rocket: 'rocket trooper', tank: 'tank', arty: 'howitzer' };
 function kill(u, kx, ky, kz, why, sev = 0) {
   if (!u.alive) return;
-  u.alive = false; u.hp = 0; u.deadT = 0; u.tgt = null;
+  u.alive = false; u.hp = 0; u.deadT = 0; u.tgt = null; releaseCell(u); u.cv = null; u.inCover = false;
   stats.lost[u.team]++; stats.value[u.team] += u.T.cost / u.T.squad;
   if (u.kind === 'inf') {   // how a toy soldier dies depends on what hit him: blown to his blocks, legs taken off, a head shot away, or just knocked flat
     u.fx = kx; u.fy = ky; u.fz = kz; u.spin = (Math.random() - .5) * 10; u.fall = 0; u.fdir = Math.random() < .5 ? -1 : 1;
@@ -340,16 +342,35 @@ export function stepBattle(dt) {
   for (let i = fuelQ.length - 1; i >= 0; i--) { const f = fuelQ[i]; if ((f.t -= dt) <= 0) { fuelQ.splice(i, 1); blast(f.x, f.y, f.z, WPN.shell, -1, null); burst(f.x, f.y + .5, f.z, 2.4); } }
 }
 
+// cover: when he is fighting, or being shot at, a man goes to ground behind the nearest cover that faces his enemy.
+// Not while his squad is pushing along its route. He keeps it while the enemy is that way, for a while after he loses sight.
+function thinkCover(u) {
+  const e = u.tgt, pm = u.plan && u.plan.mode, pushing = pm === 'move' || pm === 'occupy';
+  if (pushing || u.slot) { if (u.cv) { releaseCell(u); u.cv = null; u.inCover = false; } return; }
+  if (u.cv) {   // he holds it while the enemy he took it against is alive and near, even when the hedge hides him for a moment
+    const f = e || (u.cvFoe && u.cvFoe.alive && Math.hypot(u.cvFoe.x - u.x, u.cvFoe.z - u.z) < u.T.range + 5 ? u.cvFoe : null);
+    const top = f ? coverToward(u.cv.x, u.cv.z, f.x, f.z) : 0;
+    if (!canWalk(u.cv.x, u.cv.z) || top < .5) { releaseCell(u); u.cv = null; u.inCover = false; u.cvFoe = null; }
+    else { if (e) u.cvFoe = e; if (top !== u.cv.top) Object.assign(u.cv, { top }, poseFor(top)); return; }
+  }
+  if (!e || !u.los && u.dmgT <= 0) return;
+  if (Math.hypot(e.x - u.x, e.z - u.z) > u.T.range && u.dmgT <= 0) return;
+  const c = findCover(u, e.x, e.z); if (!c) return;
+  claimCell(u, c.x, c.z); u.cv = { ...c, ...poseFor(c.top) }; u.cvFoe = e;
+}
+export const __test = { fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u) };
+
 function stepUnit(u, dt) {
   const T = u.T;
   u.cd -= dt; u.recoil = Math.max(0, u.recoil - dt * 3); if (u.dmgT > 0) u.dmgT -= dt;
-  if ((u.think -= dt) <= 0 || (u.tgt && !u.tgt.alive)) { u.think = .3 + Math.random() * .25; acquire(u); }
+  if ((u.think -= dt) <= 0 || (u.tgt && !u.tgt.alive)) { u.think = .3 + Math.random() * .25; acquire(u); if (u.kind === 'inf') thinkCover(u); }
   const e = u.tgt;
   const dx = e ? e.x - u.x : 0, dz = e ? e.z - u.z : 0, d = Math.hypot(dx, dz);
   const inRange = e && d <= T.range;
   let move = true;
   if (u.kind === 'inf') {
-    if (inRange && (u.los || u.type === 'rocket')) {
+    if (u.cv) { u.inCover = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) < .35; move = !u.inCover; }
+    if ((!u.cv || u.inCover) && inRange && (u.los || u.type === 'rocket')) {
       move = false; turnTo(u, Math.atan2(dx, dz), 9, dt);
       if (u.cd <= 0 && Math.abs(wrap(Math.atan2(dx, dz) - u.h)) < .25) {
         if (u.type === 'rifle') {
@@ -412,7 +433,8 @@ function stepUnit(u, dt) {
 
 function moveUnit(u, dt, e) {
   const T = u.T;
-  flowDir(u.team, u.x, u.z, tmp);
+  if (u.cv && !u.inCover) { const l = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) || 1; tmp.x = (u.cv.x - u.x) / l; tmp.z = (u.cv.z - u.z) / l; if (l < .25) { u.x = u.cv.x; u.z = u.cv.z; } }   // to his cover, straight
+  else flowDir(u.team, u.x, u.z, tmp);
   let dx = tmp.x, dz = tmp.z;
   if (!dx && !dz) {   // no route: walk straight at the enemy, or hold
     if (!e) { u.moving = Math.max(0, u.moving - dt * 4); return; }
@@ -571,11 +593,13 @@ export function draw() {
       const key = u.team + u.type + (u.head === false ? 'h' : ''), im = bodyIM[key], k = cnt[key]++;
       if (k >= im.instanceMatrix.count) continue;
       const bob = u.alive ? Math.abs(Math.sin(u.walkT * 2.6)) * .045 * u.moving : 0;
-      M1.makeRotationY(u.h).setPosition(u.x, u.y + bob, u.z);
+      const kneel = u.alive && u.inCover && u.cv.crouch ? Math.max(0, 1.45 - u.cv.eye) : 0;   // down on one knee behind low cover
+      u.kn = (u.kn || 0) + ((kneel ? 1 : 0) - (u.kn || 0)) * .25;
+      M1.makeRotationY(u.h).setPosition(u.x, u.y + bob - kneel * u.kn, u.z);
       if (!u.alive) { M2.makeRotationX(u.rx); M1.multiply(M2); if (u.piv) { M2.makeTranslation(0, -u.piv, 0); M1.multiply(M2); } }
       else if (u.type === 'rocket' && u.recoil > 0) { M2.makeRotationX(-u.recoil * .12); M1.multiply(M2); }
       im.setMatrixAt(k, M1);
-      const sw = u.alive ? Math.sin(u.walkT * 2.6) * .7 * u.moving : (u.fall * .3);
+      const sw = u.alive ? Math.sin(u.walkT * 2.6) * .7 * u.moving * (1 - u.kn) + 1.1 * u.kn : (u.fall * .3);
       for (let s = 0; s < 2; s++) {
         if (!u.alive && !(u.legs & (1 << s))) continue;
         M2.makeRotationX(s ? sw : -sw).setPosition(s ? .105 : -.105, 10 * SS, 0); M3.multiplyMatrices(M1, M2);
