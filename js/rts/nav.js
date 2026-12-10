@@ -11,18 +11,27 @@ export const field = [new Float32Array(NC * NC), new Float32Array(NC * NC)];   /
 export const door = new Uint8Array(NC * NC);        // 1: a doorway, walkable only for squads sent into the building (written by sites.js)
 const STEP = 5, HEAD = 9;                           // climbable step and headroom, in voxels
 
+const colBlk = new Uint8Array(25);
 function readCell(cx, cz) {
   const mat = W.mat, NX = W.NX, NXZ = W.NXZ, yUse = W.yUse;
   let pass = 0, hs = 0;
-  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
-    const x = cx * CELL + 1 + a * 1.5 | 0, z = cz * CELL + 1 + b * 1.5 | 0, c = z * NX + x;
+  for (let b = 0; b < CELL; b++) for (let a = 0; a < CELL; a++) {   // every column of the cell: floor within a step, headroom above
+    const c = (cz * CELL + b) * NX + cx * CELL + a;
     let f = 0; while (f <= STEP && f < yUse && mat[f * NXZ + c]) f++;
-    if (f > STEP) continue;
-    let clear = true; for (let y = f, e = Math.min(yUse, f + HEAD); y < e; y++) if (mat[y * NXZ + c]) { clear = false; break; }
-    if (clear) { pass++; hs += f; }
+    let clear = f <= STEP;
+    if (clear) for (let y = f, e = Math.min(yUse, f + HEAD); y < e; y++) if (mat[y * NXZ + c]) { clear = false; break; }
+    colBlk[b * CELL + a] = clear && f < STEP ? 0 : 1;   // for the wall test, a metre of blocks is a wall even where it could be climbed
+    if (clear && (a === 1 || a === 2 || a === 4) && (b === 1 || b === 2 || b === 4)) { pass++; hs += f; }   // the nine samples that judge rubble
+  }
+  let wall = false;   // a wall or hedge right across the cell: one blocked column in every row, or every column, in a line
+  for (let i = 0; i < CELL && !wall; i++) {
+    let r = true, q = true;
+    for (let j = 0; j < CELL; j++) { if (!colBlk[i * CELL + j]) r = false; if (!colBlk[j * CELL + i]) q = false; }
+    wall = r || q;
   }
   const k = cz * NC + cx;
-  walk[k] = pass >= 5 ? 1 : 0; hgt[k] = pass ? hs / pass * VS : 0;
+  walk[k] = pass >= 5 && !wall && !door[k] ? 1 : 0;   // a doorway is walked only by squads sent into the building
+  hgt[k] = pass ? hs / pass * VS : 0;
 }
 
 let row = 0;

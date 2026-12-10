@@ -3,10 +3,17 @@ import * as THREE from 'three';
 import { VS, H, CONC, BRICK, WOOD, GLASS, STEEL, HP0, BRICKS, CARS, hash3 } from '../constants.js';
 import { scene, roads, R } from '../render.js';
 import { W, idx, addVox, delVox } from '../world.js';
-import { B, house, tower, block, office, car } from '../buildings.js';
+import { B, house as house0, tower as tower0, block as block0, office as office0, car } from '../buildings.js';
 import { VOXM } from '../fx.js';
 import { GRID, MAP_M, ZONES, ZZ } from './config.js';
 import { treeGeo } from './models.js';
+import { addSite, clearSites } from './sites.js';
+
+// every building a squad could hold is recorded as a site with its footprint (voxels)
+const house = (ox, oz) => { house0(ox, oz); addSite(ox, oz, ox + 32, oz + 32, 'house'); };
+const office = (ox, oz) => { office0(ox, oz); addSite(ox, oz, ox + 62, oz + 47, 'office'); };
+const tower = (ox, oz, bx, bz, f) => { tower0(ox, oz, bx, bz, f); addSite(ox, oz, ox + bx, oz + bz, 'tower'); };
+const block = (ox, oz, bx, bz, f) => { block0(ox, oz, bx, bz, f); addSite(ox, oz, ox + bx, oz + bz, 'block'); };
 
 const SRGB = THREE.SRGBColorSpace, cc = new THREE.Color();
 
@@ -176,7 +183,8 @@ function barn(ox, oz, bx, bz, hgt) {   // timber barn with a red pitched roof
   for (let y = 0; y < hgt; y++) for (let z = 0; z < bz; z++) for (let x = 0; x < bx; x++) {
     const edge = x === 0 || z === 0 || x === bx - 1 || z === bz - 1; if (!edge) continue;
     const door = z === 0 && x > bx / 2 - 6 && x < bx / 2 + 6 && y < hgt - 3;
-    if (!door) pv(ox + x, y, oz + z, WOOD, (x + z) % 9 < 1 ? 0x5e3a26 : 0x8a3b2c, 30, .18);
+    const win = (x === 0 || x === bx - 1) && z >= 3 && z <= bz - 4 && (z - 3) % 7 < 3 && y >= 6 && y <= 9;   // a row of small windows along the eaves walls
+    if (!door && !win) pv(ox + x, y, oz + z, WOOD, (x + z) % 9 < 1 ? 0x5e3a26 : 0x8a3b2c, 30, .18);
   }
   for (let k = 0; 2 * k <= bx; k++) for (let z = -1; z <= bz; z++) { for (const d of [-1, 0]) { pv(ox + k + d, hgt + k, oz + z, WOOD, 0x4a4440, 30); pv(ox + bx - 1 - k - d, hgt + k, oz + z, WOOD, 0x4a4440, 30); } }
   for (let k = 0; 2 * k < bx; k++) for (let x = k; x < bx - k; x++) { pv(ox + x, hgt + k, oz, WOOD, 0x8a3b2c, 30); pv(ox + x, hgt + k, oz + bz - 1, WOOD, 0x8a3b2c, 30); }
@@ -187,6 +195,7 @@ function barn(ox, oz, bx, bz, hgt) {   // timber barn with a red pitched roof
     for (let x = 1; x < bx - 1; x++) for (let y = 0; y < hgt; y++) if (!(x > 2 && x < 10 && y < hgt - 4)) pv(ox + x, y, z, WOOD, 0x6e4a32, 30, .18);
     for (let k = 0; 2 * k < bx; k++) for (let x = k; x < bx - k; x++) pv(ox + x, hgt + k, z, WOOD, 0x6e4a32, 30, .18);
   }
+  addSite(ox, oz, ox + bx, oz + bz, 'barn');
 }
 function hay(x, z) { claim(x - 1, z - 1, x + 7, z + 6); for (let y = 0; y < 5; y++) for (let a = 0; a < 6; a++) for (let b = 0; b < 5; b++) pv(x + a, y, z + b, WOOD, 0xd8b85e, 6, .2); }
 
@@ -304,7 +313,7 @@ export const MAPS = [
 export function buildMap(i) {
   const M = MAPS[i];
   paint.g.setTransform(1, 0, 0, 1, 0, 0); M.paint(); paint.tex.needsUpdate = true;
-  clearScorch(); M.build();
+  clearScorch(); clearSites(); M.build();
 }
 
 // ───────────────────────── beyond the board: a ring of woodland and low hills, which are scenery and never change

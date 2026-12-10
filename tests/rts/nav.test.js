@@ -18,6 +18,8 @@ module.exports = async (page, t) => {
     N.fillField(F, [x + 1.5, z + .5], true); out.withDoor = F[blocked];
     N.fillField(F, [x + 1.5, z + .5], false); out.without = F[blocked];
     N.door[blocked] = 0;
+    // a 1-voxel brick wall: the west wall of the Village house at voxel x 156 (cell 31), and the hedge at x 26.4 m
+    out.houseWall = N.walk[42 * N.NC + 31]; out.hedgeCell = N.walk[30 * N.NC + 26];
     return out;
   });
   t.ok(r.hedge >= 1.0 && r.hedge <= 1.5, `hedgeGivesCover: ${r.hedge}`);
@@ -27,4 +29,6 @@ module.exports = async (page, t) => {
   t.eq(r.diff, 0, 'fieldsMatch: buildField equals fillField without doors');
   t.ok(r.withDoor < 1e8, `doorsOnlyWithFlag: a door cell is reached with doors (${r.withDoor})`);
   t.ok(r.without >= 1e8, 'doorsOnlyWithFlag: and not without');
+  t.eq(r.houseWall, 0, 'wallsBlock: a cell a house wall runs through cannot be walked');
+  t.eq(r.hedgeCell, 0, 'wallsBlock: nor one a hedge runs through');
 };
