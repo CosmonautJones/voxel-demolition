@@ -362,6 +362,23 @@ function thinkCover(u) {
 }
 export const __test = { fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u), kill: u => kill(u, 0, 1, 0) };
 
+function rifleShot(u, e, d, spread) {
+  const T = u.T;
+  u.cd = T.rof * (.75 + Math.random() * .5);
+  const ox = u.x + Math.sin(u.h) * .55, oz = u.z + Math.cos(u.h) * .55, oy = u.y + 1.02;
+  fire('bullet', u.team, ox, oy, oz, e.x, e.y + midH(e), e.z, (.028 + d * .0006) * spread, u);
+  fx(ox, oy, oz, 0, .2, 0, .35, .05, 1, 0);
+  sample('rifle', .3, { x: ox, y: oy, z: oz }, .02, 1.05 + Math.random() * .2, 30);
+}
+function rocketShot(u, e) {
+  const T = u.T;
+  u.cd = T.rof * (.85 + Math.random() * .3); u.recoil = 1;
+  const ox = u.x + Math.sin(u.h) * .4 + Math.cos(u.h) * .2, oz = u.z + Math.cos(u.h) * .4 - Math.sin(u.h) * .2, oy = u.y + 1.55;
+  fire('rocket', u.team, ox, oy, oz, e.x, e.y + midH(e) * .7, e.z, .02, u);
+  fx(u.x - Math.sin(u.h) * .7, oy, u.z - Math.cos(u.h) * .7, -Math.sin(u.h) * 3, .3, -Math.cos(u.h) * 3, .9, .5, .5, .3);   // back-blast
+  if (!sample('rocket', .45, { x: ox, y: oy, z: oz }, .02)) tone('sawtooth', 300, 90, .4, .2, { x: ox, y: oy, z: oz }, .02);
+}
+
 function stepUnit(u, dt) {
   const T = u.T;
   u.cd -= dt; u.recoil = Math.max(0, u.recoil - dt * 3); if (u.dmgT > 0) u.dmgT -= dt;
@@ -372,28 +389,21 @@ function stepUnit(u, dt) {
   let move = true;
   if (u.kind === 'inf') {
     if (u.cv) { u.inCover = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) < .35; move = !u.inCover; }
-    if ((!u.cv || u.inCover) && inRange && (u.los || u.type === 'rocket')) {
-      move = false; turnTo(u, Math.atan2(dx, dz), 9, dt);
-      if (u.cd <= 0 && Math.abs(wrap(Math.atan2(dx, dz) - u.h)) < .25) {
-        if (u.type === 'rifle') {
-          u.cd = T.rof * (.75 + Math.random() * .5);
-          const ox = u.x + Math.sin(u.h) * .55, oz = u.z + Math.cos(u.h) * .55, oy = u.y + 1.02;
-          fire('bullet', u.team, ox, oy, oz, e.x, e.y + midH(e), e.z, .028 + d * .0006, u);
-          fx(ox, oy, oz, 0, .2, 0, .35, .05, 1, 0);
-          sample('rifle', .3, { x: ox, y: oy, z: oz }, .02, 1.05 + Math.random() * .2, 30);
-        } else {
-          u.cd = T.rof * (.85 + Math.random() * .3); u.recoil = 1;
-          const ox = u.x + Math.sin(u.h) * .4 + Math.cos(u.h) * .2, oz = u.z + Math.cos(u.h) * .4 - Math.sin(u.h) * .2, oy = u.y + 1.55;
-          fire('rocket', u.team, ox, oy, oz, e.x, e.y + midH(e) * .7, e.z, .02, u);
-          fx(u.x - Math.sin(u.h) * .7, oy, u.z - Math.cos(u.h) * .7, -Math.sin(u.h) * 3, .3, -Math.cos(u.h) * 3, .9, .5, .5, .3);   // back-blast
-          if (!sample('rocket', .45, { x: ox, y: oy, z: oz }, .02)) tone('sawtooth', 300, 90, .4, .2, { x: ox, y: oy, z: oz }, .02);
-        }
-      }
+    const pm = planOf(u)?.mode, push = pm === 'move' || pm === 'occupy', shoot = (!u.cv || u.inCover) && inRange && (u.los || u.type === 'rocket');
+    const bear = Math.atan2(dx, dz);
+    if (push && u.type === 'rifle') {   // on the march: he fires as he walks, less steadily
+      if (shoot && u.los && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < 1.6) rifleShot(u, e, d, 2.2);
+    } else if (push) {   // a rocket man stops for a moment to fire, then goes on
+      if (u.halt > 0) { u.halt -= dt; move = false; turnTo(u, bear, 9, dt); if (shoot && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) rocketShot(u, e); }
+      else if (shoot && u.los && u.cd <= 0) { u.halt = .4; move = false; }
+    } else if (shoot) {
+      move = false; turnTo(u, bear, 9, dt);
+      if (u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) { if (u.type === 'rifle') rifleShot(u, e, d, 1); else rocketShot(u, e); }
     }
   } else if (u.kind === 'tank') {
     const want = e ? Math.atan2(dx, dz) : u.h;
     u.aim += clampA(wrap(want - u.aim), 1.5 * dt);
-    if (inRange && u.los && d < T.range * .75) move = false;
+    if (inRange && u.los && d < T.range * .75 && planOf(u)?.mode !== 'move' && planOf(u)?.mode !== 'occupy') move = false;   // on the march it fires on the move
     if (inRange && u.cd <= 0 && Math.abs(wrap(want - u.aim)) < .05) {
       u.cd = T.rof * (.85 + Math.random() * .3); u.recoil = 1;
       const ox = u.x + Math.sin(u.aim) * 3.2, oz = u.z + Math.cos(u.aim) * 3.2, oy = u.y + 1.22;

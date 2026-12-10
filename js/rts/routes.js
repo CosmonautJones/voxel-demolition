@@ -25,7 +25,7 @@ export function startPlans(placements, units) {
 
 function advance(plan) {
   plan.i++; plan.stuck = 0; plan.lx = plan.leader.x; plan.lz = plan.leader.z;
-  if (plan.i >= plan.pts.length) plan.mode = plan.occ >= 0 ? 'occupy' : 'hold';
+  if (plan.i >= plan.pts.length) { plan.mode = plan.occ >= 0 ? 'occupy' : 'hold'; plan.quiet = 0; }
 }
 
 export function stepPlans(dt, units) {
@@ -37,7 +37,20 @@ export function stepPlans(dt, units) {
       if (!L) { plans.delete(plan.grp); continue; }
       plan.lx = L.x; plan.lz = L.z; plan.stuck = 0;
     }
+    // pushing on: a squad on the move fires as it goes, and stops to fight only when an enemy it can see is within
+    // 12 m or it has lost half its men (once). It goes on after 3 s with nothing in sight; a held point is given up
+    // for hunting after 20 s with nothing in sight.
+    let sight = false, close = false, alive = 0;
+    for (const u of units) if (u.grp === plan.grp && u.alive) {
+      alive++; const e = u.tgt;
+      if (e && e.alive && u.los) { sight = true; if (Math.hypot(e.x - u.x, e.z - u.z) < 12) close = true; }
+    }
+    plan.quiet = sight ? 0 : plan.quiet + dt;
+    if (plan.mode === 'fight') { if (plan.quiet >= 3) { plan.mode = 'move'; plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; } continue; }
+    if (plan.mode === 'hold') { if (plan.quiet >= 20) plan.mode = 'hunt'; continue; }
     if (plan.mode !== 'move') continue;
+    const halved = !plan.halved && alive < plan.n0 / 2;
+    if (close || halved) { if (halved) plan.halved = true; plan.mode = 'fight'; continue; }
     const p = plan.pts[plan.i];
     if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); continue; }
     if (Math.hypot(L.x - plan.lx, L.z - plan.lz) >= 1) { plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; }   // stuck: 6 s without getting a metre on
