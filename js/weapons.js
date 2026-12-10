@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   VS, INV, HALF, NY, GLASS, STEEL, FUEL, G, MAX_CHUNKS, CD, NS,
-  HOLE_T, HOLE_W, NKR, NKB, NKW, clampv, hash3, ease, lerp,
+  HOLE_T, HOLE_W, NKR, NKB, NKW, AIM, clampv, hash3, ease, lerp,
 } from './constants.js';
 import { S, pl, mission, hero, build, cool, fuelQ, hole, later, hooks } from './state.js';
 import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
@@ -215,6 +215,44 @@ const mgHot = new THREE.Mesh(new THREE.BoxGeometry(.042, .042, .23), new THREE.M
 mgHot.position.set(0, 0, -.59); mgun.add(mgBelt, mgBolt, mgHot);
 mgun.visible = false; vmScene.add(mgun);
 
+// What you hold to call something down. A radio with a laser clamped to its side for the airstrike and the nuke (the
+// nuke's has a guarded red switch on top), a slate with a dish for the orbital beam, and for the meteors a shard of
+// something from further off that hangs above the hand and turns.
+const CALLP = [0x4a5236, 0x2b2f35, 0x1c1e22, 0x6b7078, 0xd23a2a, 0x38c8e8, 0xf2c230, 0x3a3f46];
+export const radio = new THREE.Group(), uplink = new THREE.Group(), cosmic = new THREE.Group();
+radio.add(new THREE.Mesh(voxGeo(.016, CALLP, [
+  [-3, -7, -2, 6, 13, 4, 1],     // body
+  [-2, 1, -3, 4, 4, 1, 3],       // speaker
+  [-2, -5, -3, 4, 4, 1, 2],      // keypad
+  [-3, 6, -2, 2, 1, 4, 4],       // top plate
+  [1, 6, -1, 1, 12, 1, 3],       // aerial
+  [3, -2, -9, 2, 2, 11, 2],      // the laser, clamped along its side
+  [3, -2, -10, 2, 2, 1, 5],      // its lens
+  [-4, -4, -1, 1, 6, 2, 4],      // talk bar
+]), VOXM));
+const radioKey = new THREE.Mesh(voxGeo(.016, CALLP, [[-3, 6, -2, 4, 2, 4, 7], [-2, 8, -1, 2, 1, 2, 5]]), VOXM);   // the nuke's guarded switch
+radio.add(radioKey);
+uplink.add(new THREE.Mesh(voxGeo(.016, CALLP, [
+  [-7, -1, -5, 14, 2, 10, 2],    // slate
+  [-6, 1, -4, 12, 1, 8, 3],      // screen surround
+  [-5, 1, -3, 10, 1, 6, 6],      // screen
+  [-9, -2, -2, 2, 3, 4, 8], [7, -2, -2, 2, 3, 4, 8],   // grips
+  [4, 2, -7, 1, 5, 1, 4],        // mast
+  [2, 7, -8, 5, 3, 1, 4], [3, 6, -9, 3, 5, 1, 4],      // dish
+]), VOXM));
+const cosmicCore = new THREE.Mesh(new THREE.OctahedronGeometry(.045, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, .7, 2.4), toneMapped: false }));
+const cosmicHalo = new THREE.Mesh(new THREE.OctahedronGeometry(.075, 0), new THREE.MeshBasicMaterial({ color: 0x9a4dff, transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false }));
+const shardG = voxGeo(.012, [0x6a3fd0, 0xc9a2ff, 0x2a1a5a], [[-1, -2, -1, 2, 4, 2, 1], [0, 2, 0, 1, 1, 1, 2], [-1, -3, 0, 1, 1, 1, 3]]);
+const cosmicShards = [0, 1, 2, 3].map(() => new THREE.Mesh(shardG, VOXM));
+cosmic.add(cosmicCore, cosmicHalo, ...cosmicShards);
+radio.visible = uplink.visible = cosmic.visible = false; vmScene.add(radio, uplink, cosmic);
+// Where a call-in will land: a thin beam from what you hold to the spot, a point of light on it, and a ring as wide as
+// what will arrive. Each has its own colour.
+const SIGHT = { 2: [0xff2a1a, 6], 3: [0xb060ff, 12], 4: [0x40c8ff, 1.6], 5: [0xffb020, 28], 6: [0x8a50ff, 7] };
+const sightM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+const sightBeam = new THREE.Mesh(new THREE.BoxGeometry(.012, .012, 1).translate(0, 0, .5), sightM), sightDot = new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), sightM), sightRing = new THREE.Mesh(new THREE.RingGeometry(.94, 1, 40).rotateX(-Math.PI / 2), sightM);
+sightBeam.visible = sightDot.visible = sightRing.visible = false; scene.add(sightBeam, sightDot, sightRing);
+
 // the flash at the muzzle of whatever was just fired, and the light it throws on the world for the same instant
 export const mzFlash = new THREE.Group(), muzzleLight = new THREE.PointLight(0xffb860, 0, 18, 2);
 {
@@ -235,16 +273,21 @@ export function updateSwing(dt) {
     if (t >= 1) S.swing = null;
   }
   if (S.drawT > 0) S.drawT = Math.max(0, S.drawT - dt);
-  const dip = (S.drawT / .2) ** 2 * .32, q = Math.max(dt, .001);   // a weapon comes up from below as it is drawn, and trails a little behind a turning view
+  const dip = (S.drawT / .2) ** 2 * .32, q = Math.max(dt, .001), az = S.adsT;   // az: how far up to the eye what you hold is   // a weapon comes up from below as it is drawn, and trails a little behind a turning view
   swX += (clampv((pl.yaw - swY0) / q * .012, -.05, .05) - swX) * Math.min(1, dt * 9); swV += (clampv((swP0 - pl.pitch) / q * .012, -.04, .04) - swV) * Math.min(1, dt * 9); swY0 = pl.yaw; swP0 = pl.pitch;
   const bob = Math.sin(S.walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4) - dip;
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
-  hammer.visible = S.weapon === 0; gun.visible = S.weapon > 0 && S.weapon < 6 || S.weapon === 9; gun.position.set(.3 + swX, -.26 + bob + swV, -.62 + S.recoil * .12); gun.rotation.x = S.recoil * .14;
-  hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob, S.recoil * .1);
-  const az = S.adsT, cyc = clampv(cool[10] / CD[10], 0, 1);   // az: how far up to the eye the gun is; cyc: 1 as a round goes, 0 when the next is due
+  hammer.visible = S.weapon === 0; gun.visible = S.weapon === 1 || S.weapon === 9; gun.position.set((.3 + swX) * (1 - az), lerp(-.26, -.125, az) + (bob + swV) * (1 - az), lerp(-.62, -.5, az) + S.recoil * .12); gun.rotation.x = S.recoil * .14;
+  hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob + .03 * az, S.recoil * .1 - .06 * az);
+  radio.visible = S.weapon === 2 || S.weapon === 5; radioKey.visible = S.weapon === 5; radio.position.set(lerp(.24, .15, az) + swX, lerp(-.2, -.1, az) + bob + swV, lerp(-.5, -.44, az) + S.recoil * .04); radio.rotation.set(.12, -.2 * (1 - az), .06);
+  uplink.visible = S.weapon === 4; uplink.position.set(lerp(.15, .08, az) + swX, lerp(-.16, -.11, az) + bob + swV, -.46); uplink.rotation.set(.55 - .2 * az, -.15, 0);
+  const ct = performance.now() * .001; cosmic.visible = S.weapon === 3; cosmic.position.set(lerp(.22, .1, az) + swX, lerp(-.1, -.03, az) + bob + swV + Math.sin(ct * 2) * .008, -.55);
+  cosmicCore.rotation.set(ct * 1.3, ct * 1.7, 0); cosmicHalo.rotation.set(-ct, ct * .6, 0); cosmicHalo.scale.setScalar(1 + .12 * Math.sin(ct * 5) + S.recoil * .5);
+  for (let k = 0; k < 4; k++) { const a = ct * 1.6 + k * 1.5708; cosmicShards[k].position.set(Math.cos(a) * .1, Math.sin(a * 1.3) * .03, Math.sin(a) * .1); cosmicShards[k].rotation.set(a, a * 2, 0); }
+  const cyc = clampv(cool[10] / CD[10], 0, 1);   // 1 as a round goes, 0 when the next is due
   mgun.visible = S.weapon === 10; mgun.position.set((.22 + swX) * (1 - az), lerp(-.2, -.088, az) + (bob + swV) * (1 - az), lerp(-.4, -.52, az) + S.recoil * .05); mgun.rotation.set(S.recoil * .04, 0, Math.sin(performance.now() * .09) * .012 * S.recoil);
   mgBolt.position.z = Math.sin(cyc * Math.PI) * .05; mgBelt.position.x = cyc * .016; mgHot.material.opacity = Math.max(0, S.heat - .35) * 1.3;
-  const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set(.25 + swX, -.23 + bob + swV, -.42 + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
+  const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set((.25 + swX) * (1 - az), lerp(-.23, -.115, az) + (bob + swV) * (1 - az), lerp(-.42, -.46, az) + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
 }
 
 // ───────────────────────── long-range aim & soldier/vehicle ray intersection
@@ -352,16 +395,16 @@ export function fire() {
   const t = aim(500), d = aimD, o = camera.position;
   if (S.weapon === 1) {
     tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    const mx = o.x + d.x * .9 + tv.x * .3, my = o.y + d.y * .9 - .22, mz = o.z + d.z * .9 + tv.z * .3;
+    const sx = .3 * (1 - .7 * S.adsT), mx = o.x + d.x * .9 + tv.x * sx, my = o.y + d.y * .9 - .22 + .1 * S.adsT, mz = o.z + d.z * .9 + tv.z * sx;
     shoot(0, mx, my, mz, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
     for (let k = 0; k < 3; k++) fx(mx, my, mz, d.x * (6 + k * 4), d.y * (6 + k * 4) + .4, d.z * (6 + k * 4), .55 - k * .1, .12 + k * .03, 1, .4);
     if (!sample('rocket', .6)) { boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); } S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
   } else if (S.weapon === 8) shotgun();
   else if (S.weapon === 10) machineGun();
   else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
-  else if (S.weapon === 2) airstrike(aimP.x, aimP.z, d.x, d.z);
-  else if (S.weapon === 3) meteors(aimP.x, aimP.z);
-  else if (S.weapon === 5) nukeCall(aimP.x, aimP.z);
+  else if (S.weapon === 2) { airstrike(aimP.x, aimP.z, d.x, d.z); S.recoil = .8; }
+  else if (S.weapon === 3) { meteors(aimP.x, aimP.z); S.recoil = 1.2; }
+  else if (S.weapon === 5) { nukeCall(aimP.x, aimP.z); S.recoil = .8; }
   else if (S.weapon === 6) {
     if (hole.on) { cool[6] = 0; hooks.say('SINGULARITY STILL OPEN', 1); }
     else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); S.recoil = 1; }
@@ -372,9 +415,9 @@ export function shotgun() {
   const { npcN, nP, vehicles } = hooks.getCombat();
   const o = camera.position, hits = new Map(); camera.getWorldDirection(aimD);
   tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  const mx = o.x + aimD.x * .9 + tv.x * .22 - tv2.x * .14, my = o.y + aimD.y * .9 + tv.y * .22 - tv2.y * .14, mz = o.z + aimD.z * .9 + tv.z * .22 - tv2.z * .14;
+  const gx = .22 * (1 - S.adsT), gy = .14 - .06 * S.adsT, mx = o.x + aimD.x * .9 + tv.x * gx - tv2.x * gy, my = o.y + aimD.y * .9 + tv.y * gx - tv2.y * gy, mz = o.z + aimD.z * .9 + tv.z * gx - tv2.z * gy;
   for (let k = 0; k < 9; k++) {
-    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04, su = Math.cos(a) * r, sv = Math.sin(a) * r;
+    const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04 * (1 - .3 * S.adsT), su = Math.cos(a) * r, sv = Math.sin(a) * r;
     let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1, hx = 0, hy = 0, hz = 0; if (t < 0) t = 45;
     const tg = dy < -.001 ? (.02 - o.y) / dy : 1e9; let ground = tg < t; if (ground) { t = tg; wall = false; }
@@ -395,7 +438,7 @@ export function shotgun() {
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
   }
   for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
-  muzzle(.25, -.2, -.98, 1.5); emit(mx - aimD.x * .4, my, mz - aimD.z * .4, tv.x * 2.4 + Math.random() - .5, 2.2 + Math.random(), tv.z * 2.4 + Math.random() - .5, .7, .1, .08, .22, false);
+  muzzle(.25 * (1 - S.adsT), -.2 + .09 * S.adsT, -.98, 1.5 - .4 * S.adsT); emit(mx - aimD.x * .4, my, mz - aimD.z * .4, tv.x * 2.4 + Math.random() - .5, 2.2 + Math.random(), tv.z * 2.4 + Math.random() - .5, .7, .1, .08, .22, false);
   if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
   S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); climb(.03, .012); hooks.npcHear(pl.x, pl.z, 45);
 }
@@ -518,7 +561,7 @@ export function updateWeapons(dt) {
   if (torch.intensity) { camera.getWorldDirection(tv); torch.position.copy(camera.position).addScaledVector(tv, .2); torch.target.position.copy(camera.position).addScaledVector(tv, 6); torch.target.updateMatrixWorld(); }
   for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
   S.recoil *= Math.exp(-9 * dt);
-  const mg = S.weapon === 10 && S.mode === 'foot' && !build.on; if (!mg) S.ads = false;
+  const mg = S.weapon === 10 && S.mode === 'foot' && !build.on; if (S.mode !== 'foot' || build.on || !AIM[S.weapon]) S.ads = false;
   if (S.kick > 0 && !(mg && S.firing)) { const r = Math.min(S.kick, (S.kick * 7 + .02) * dt); S.kick -= r; pl.pitch -= r; }   // the view comes back down to where it was
   if (tickT > 0 && (tickT -= dt) <= 0) crossEl.classList.remove('tick');
   if (S.heat > 0) {   // the barrel cools, quicker once the firing stops, and smokes while it is hot and quiet
@@ -526,8 +569,17 @@ export function updateWeapons(dt) {
     if (mg && !S.firing && S.heat > .3 && (smokeT -= dt) <= 0) { smokeT = .09; camera.getWorldDirection(tv); tv2.set(1, 0, 0).applyQuaternion(camera.quaternion); const sx = .2 * (1 - S.adsT); puff(camera.position.x + tv.x * .95 + tv2.x * sx, camera.position.y + tv.y * .95 - .12, camera.position.z + tv.z * .95 + tv2.z * sx, 1, .03, .1 + .14 * S.heat); }
   }
   const at = S.ads ? 1 : 0;
-  if (S.adsT !== at && !S.cine) { S.adsT += (at - S.adsT) * Math.min(1, dt * 16); if (Math.abs(S.adsT - at) < .004) S.adsT = at; camera.fov = 72 - 26 * S.adsT; camera.updateProjectionMatrix(); }
-  const cs = mg ? (1 + S.recoil * 2.2) * (1 - .45 * S.adsT) : 1; if (Math.abs(cs - crossS) > .03) crossEl.style.scale = (crossS = cs).toFixed(2);   // the ring opens with the gun's scatter
+  if (S.adsT !== at) { S.adsT += (at - S.adsT) * Math.min(1, dt * 16); if (Math.abs(S.adsT - at) < .004) S.adsT = at; }
+  const fv = 72 - (72 - (AIM[S.weapon] || 72)) * S.adsT; if (!S.cine && Math.abs(camera.fov - fv) > .01) { camera.fov = fv; camera.updateProjectionMatrix(); }   // each weapon narrows the view by its own amount
+  const sg = S.mode === 'foot' && !build.on && !S.cine && !S.view && SIGHT[S.weapon];
+  sightBeam.visible = !!sg; sightDot.visible = sightRing.visible = false;
+  if (sg) {
+    const t = aim(500), o = camera.position; tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    _hq.copy(o).addScaledVector(aimD, .55).addScaledVector(tv, .2 * (1 - .5 * S.adsT)).addScaledVector(tv2, -.13);
+    sightM.color.setHex(sg[0]); sightBeam.position.copy(_hq); sightBeam.lookAt(aimP); sightBeam.scale.z = _hq.distanceTo(aimP) * (t < 0 ? .1 : 1);
+    if (t >= 0) { sightDot.visible = sightRing.visible = true; sightDot.position.copy(aimP); sightDot.scale.setScalar(Math.max(1, t * .02)); sightRing.position.set(aimP.x, aimP.y + .06, aimP.z); sightRing.scale.setScalar(sg[1] * (1 + .03 * Math.sin(performance.now() * .006))); }
+  }
+  const cs = mg ? (1 + S.recoil * 2.2) * (1 - .45 * S.adsT) : 1 - .4 * S.adsT; if (Math.abs(cs - crossS) > .03) crossEl.style.scale = (crossS = cs).toFixed(2);   // the ring opens with the gun's scatter
   if (S.flashT > 0) S.flashT -= dt; mzFlash.visible = S.flashT > 0 && S.mode === 'foot'; muzzleLight.intensity = S.flashT > 0 ? 70 : 0;
   let on = false;
   if (S.tHold && S.weapon === 0 && S.mode === 'foot' && !S.cine && !build.on) hooks.press(0);

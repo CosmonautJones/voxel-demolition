@@ -23,7 +23,7 @@ import { solve, solveAll, chunks, stepChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
-  hammer, gun, sgun, mgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
+  hammer, gun, sgun, mgun, hands, radio, uplink, cosmic, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
   updateCharges, aimP, aim, shots, shoot, stepShots, flyby, fire,
   airstrike, meteors, nukeCall, updateWeapons, holeOpen, stepHole,
   nkBall, nkRing, nukeDetonate, stepNuke,
@@ -256,7 +256,7 @@ window.DEMO = {
   get settings() { return { ...settings }; },
   audioInit,
   audio: getAudioInfo,
-  viewmodels: { hammer, gun, sgun, mgun, hands }, fxCount,
+  viewmodels: { hammer, gun, sgun, mgun, hands, radio, uplink, cosmic }, fxCount,
   sapM,
   fldH: getFldH,
   markers: getMarkers,

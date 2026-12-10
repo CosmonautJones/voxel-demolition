@@ -1,7 +1,7 @@
 // ───────────────────────── HUD, menu, settings UI, objective/threat markers, input & touch controls
 import * as THREE from 'three';
 import {
-  TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, WAVES, NS, T_DEAD, T_NAME, clampv,
+  TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, WAVES, NS, T_DEAD, T_NAME, AIM, clampv,
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, build, cool, save, hooks } from './state.js';
 import { camera, cv, setTod, initPost, stressU, R } from './render.js';
@@ -77,7 +77,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
     if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
     else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
   } else if (btn === 0) { S.firing = true; fire(); }
-  else if (btn === 2 && S.weapon === 10) S.ads = touchUI ? !S.ads : true;   // the machine gun comes up to the eye while the button is held; on a phone the Aim button switches it
+  else if (btn === 2 && AIM[S.weapon]) S.ads = touchUI ? !S.ads : true;   // what you hold comes up to the eye while the button is held; on a phone the Aim button switches it
   else if (btn === 2 && S.weapon === 9) { S.hoseKind = (S.hoseKind + 1) % 4; say('HOSE: ' + matter.kinds[S.hoseKind].toUpperCase(), 1.1); tone('square', 700 + S.hoseKind * 120, 520, .05, .03); drawBar(); }
 }
 
@@ -242,7 +242,7 @@ const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 export function drawBar() {
   const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;
   cl.toggle('jet', jetOn || drv); cl.toggle('brute', big); cl.toggle('mis', mission.on && jetOn);
-  altEl.textContent = build.on ? 'Done' : jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : S.weapon === 10 ? 'Aim' : 'Smash'; altEl.style.display = !drv && (build.on || jetOn || big || S.weapon === 0 || S.weapon === 9 || S.weapon === 10) ? '' : 'none'; fireEl.textContent = build.on ? 'Place' : big ? 'Punch' : 'Fire';
+  altEl.textContent = build.on ? 'Done' : jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : AIM[S.weapon] ? 'Aim' : 'Smash'; altEl.style.display = !drv && (build.on || jetOn || big || S.weapon === 0 || S.weapon === 9 || AIM[S.weapon]) ? '' : 'none'; fireEl.textContent = build.on ? 'Place' : big ? 'Punch' : 'Fire';
   { const ic = build.on ? BUILDS[build.item].icon : WICON[S.weapon]; if (swapEl.dataset.ic !== ic) { swapEl.dataset.ic = ic; swapEl.innerHTML = ICON[ic]; } }
   const nm = jetOn || big || drv ? '' : build.on ? BUILDS[build.item].name : S.weapon === 9 ? 'Hose: ' + matter.kinds[S.hoseKind] : WNAME[S.weapon];
   if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }
