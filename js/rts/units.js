@@ -1,6 +1,6 @@
 // ───────────────────────── the armies: placement, the battle AI, weapons, projectiles, blasts and deaths
 import * as THREE from 'three';
-import { VS, NS, STEEL, hash3 } from '../constants.js';
+import { VS, NS, STEEL, GLASS, hash3 } from '../constants.js';
 import { fuelQ } from '../state.js';
 import { scene, camera } from '../render.js';
 import { W, idx, addVox, delVox, raycast, damageSphere, solidW } from '../world.js';
@@ -112,7 +112,7 @@ const midH = u => u.kind === 'inf' ? (u.alive ? .95 : .2) : u.kind === 'tank' ? 
 function los(a, b) {
   const ox = a.x, oy = a.y + eyeH(a), oz = a.z, dx = b.x - ox, dy = b.y + midH(b) - oy, dz = b.z - oz, d = Math.hypot(dx, dy, dz);
   if (d < .5) return true;
-  const t = raycast(ox + dx / d * .45, oy + dy / d * .45, oz + dz / d * .45, dx / d, dy / d, dz / d, d - .45, 1600);
+  const t = raycast(ox + dx / d * .45, oy + dy / d * .45, oz + dz / d * .45, dx / d, dy / d, dz / d, d - .45, 1600, GLASS);   // you can see through a window
   return t < 0 || t > d - .45 - (b.T.r + .2);
 }
 

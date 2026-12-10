@@ -249,7 +249,7 @@ export function placeRubble(wx, wy, wz, r, g, b, m = RUB) {   // m: what it land
   if (addVox(idx(x, y, z), m, HP0[m], r, g, b) && m === SAND) matter.adopt(idx(x, y, z));
 }
 
-export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
+export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400, pass = 0) { // Amanatides–Woo voxel traversal; returns distance or -1. Voxels of material `pass` are seen through
   const NX = W.NX, NZ = W.NZ, yUse = W.yUse, mat = W.mat;
   let x = Math.floor(ox * INV), y = Math.floor(oy * INV), z = Math.floor(oz * INV);
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
@@ -258,7 +258,7 @@ export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides
   let t = 0;
   for (let s = 0; s < lim; s++) {
     if (y < 0) { const tg = -oy / dy; return tg <= maxT ? tg : -1; }
-    if (x >= 0 && x < NX && y < yUse && z >= 0 && z < NZ && mat[(y * NZ + z) * NX + x]) return t;
+    if (x >= 0 && x < NX && y < yUse && z >= 0 && z < NZ) { const m = mat[(y * NZ + z) * NX + x]; if (m && m !== pass) return t; }
     if (tmx < tmy && tmx < tmz) { t = tmx; tmx += tdx; x += sx; } else if (tmy < tmz) { t = tmy; tmy += tdy; y += sy; } else { t = tmz; tmz += tdz; z += sz; }
     if (t > maxT) return -1;
   }
