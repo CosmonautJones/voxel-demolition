@@ -54,12 +54,19 @@ function dashLine(ax, az, bx, bz, c, a) {
   }
 }
 
-// placements: [{ team, x, z, grp, route, occ }]; sel: the selected squad; alpha: 0 hides everything
+// placements: [{ team, x, z, grp, route, occ }]; sel: the selected squads (an array, or one group id, or null), each
+// marked by a wide ring round where it stands; alpha: 0 hides everything
 export function drawRoutes(placements, sel, alpha) {
   nd = nm = 0;
+  const on = Array.isArray(sel) ? sel : sel == null ? [] : [sel];
   if (alpha > .001) for (const p of placements) {
+    if (on.includes(p.grp) && nm < MAXM) {
+      col.setHex(TEAMS[p.team].ring).lerp(WHITE, .6);
+      rings.setMatrixAt(nm, m4.compose(pos.set(p.x, groundAt(p.x, p.z) + .07, p.z), q.identity(), scl.set(3.6, 1, 3.6)));
+      rings.setColorAt(nm, col); rings.geometry.attributes.ia.array[nm] = alpha; label(nm).visible = false; nm++;
+    }
     if (!p.route || !p.route.length) continue;
-    const a = alpha * (sel == null || p.grp === sel ? 1 : .6);
+    const a = alpha * (!on.length || on.includes(p.grp) ? 1 : .6);
     col.setHex(TEAMS[p.team].ring).lerp(WHITE, .35);   // lifted toward white so it reads over the zone wash
     let px = p.x, pz = p.z, k = 0;
     for (const [x, z] of p.route) {

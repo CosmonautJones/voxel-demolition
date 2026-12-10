@@ -25,7 +25,7 @@ export function startPlans(placements, units) {
     if (p.grp < 0 || !pts.length && occ < 0) continue;
     const men = units.filter(u => u.grp === p.grp && u.alive); if (!men.length) continue;
     const L = men[0];
-    const plan = { grp: p.grp, team: p.team, pts, occ, i: 0, mode: 'move', quiet: 0, stuck: 0, n0: men.length, leader: L, lx: L.x, lz: L.z, chk: 0 };
+    const plan = { grp: p.grp, team: p.team, pts, occ, gid: p.gid ?? null, g0: p.g0 || 0, rank: p.rank || 0, wait: false, i: 0, mode: 'move', quiet: 0, stuck: 0, n0: men.length, leader: L, lx: L.x, lz: L.z, chk: 0 };
     const s = sites[occ];
     if (occ >= 0 && (!s || L.kind !== 'inf' || s.holder[p.team] !== null)) {   // only infantry go in, and one squad of a side per building
       plan.occ = -1; if (s && !pts.length) pts.push(siteMid(s));
@@ -88,8 +88,16 @@ function besideDoor(s, k, team) {
   return alongX ? [along, out] : [out, along];
 }
 
+// group pace: a squad's progress is (waypoints done since the group's first) × 1000 less its leader's distance to the
+// next one, plus 5 m a place in a column (the nearest goes first). A squad more than 6 m ahead of its group's
+// slowest (of those marching with it) waits until it is within 3 m.
+const progress = p => (p.i - p.g0) * 1000 - Math.hypot(p.pts[p.i][0] - p.leader.x, p.pts[p.i][1] - p.leader.z) + p.rank * 5;
+const paced = p => p.gid != null && p.mode === 'move' && p.i >= p.g0 && p.leader && p.leader.alive;
+const slow = new Map();
 export function stepPlans(dt, units, t = 0) {
   clock += dt; budget = 2; now = t; all = units;
+  slow.clear();
+  for (const p of plans.values()) if (paced(p)) { const v = progress(p); if (!(slow.get(p.gid) <= v)) slow.set(p.gid, v); }
   if ((sweep -= dt) <= 0) { sweep = 2; sites.forEach((s, i) => { if (!s.dead && s.doors.length && s.n0 && !siteAlive(i)) retireDoors(i); }); }   // lost buildings
   for (const plan of plans.values()) {
     let L = plan.leader;
@@ -121,7 +129,12 @@ export function stepPlans(dt, units, t = 0) {
     const halved = !plan.halved && alive < plan.n0 / 2;
     const committed = plan.mode === 'occupy' && sites[plan.occ].doors.some(k => { const [x, z] = doorMid(k); return Math.hypot(x - L.x, z - L.z) < 8; });
     if ((close || halved) && !committed) { if (halved) plan.halved = true; plan.mode = 'fight'; continue; }
-    if (plan.mode === 'move') { const p = plan.pts[plan.i]; if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); continue; } }
+    if (plan.mode === 'move') { const p = plan.pts[plan.i]; if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); plan.wait = false; continue; } }
+    if (plan.mode === 'move') {   // keeping pace with the group; waiting is not being stuck
+      const lead = paced(plan) ? progress(plan) - slow.get(plan.gid) : 0;
+      plan.wait = lead > (plan.wait ? 3 : 6);
+      if (plan.wait) { plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; continue; }
+    }
     if (Math.hypot(L.x - plan.lx, L.z - plan.lz) >= 1) { plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; }   // stuck: 6 s without getting a metre on
     else if ((plan.stuck += dt) >= 6) { if (plan.mode === 'occupy') giveUp(plan, units); else advance(plan); }   // a way in that is blocked: give it up and hunt
   }
@@ -199,6 +212,7 @@ export function routeDir(u, out) {
   if (plan.mode === 'hold') { out.x = out.z = 0; return true; }   // holding the last point: stay, fight from here
   if (plan.mode === 'occupy') return occupyDir(u, plan, out);
   if (plan.mode !== 'move') return false;
+  if (plan.wait) { out.x = out.z = 0; return true; }   // ahead of the group: wait for it
   const p = plan.pts[plan.i], F = fieldTo(p[0], p[1], false), L = plan.leader;
   if (F && L && L !== u && L.alive && F[cellOf(u.x, u.z)] < F[cellOf(L.x, L.z)] - 5) { out.x = out.z = 0; return true; }   // too far ahead: wait for him
   if (F && F[cellOf(u.x, u.z)] < 1e8) {

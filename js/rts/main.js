@@ -15,12 +15,13 @@ import { startPlans } from './routes.js';
 import { sites, siteAt } from './sites.js';
 import { canWalk } from './nav.js';
 import { drawRoutes } from './routedraw.js';
+import { formation } from './select.js';
 import { cam, stepCam, bindCam, frameMap, zoomK, shake, hotspot } from './camera.js';
 import { TS, initTilt, resizeTilt, renderFrame } from './post.js';
 import { units, combat, npcKill, placeSquad, canPlace, groupAt, clearUnits, resetStats, stepBattle, afterPhysics, stepDead, draw, setRings, alive, strength, armyCost, stats } from './units.js';
 import { ui, makeThumbs, initUI, refresh, bindBoard, bindKeys, stepGhost, drawBattle, showEnd, hideEnd, say, stepMsg, budgetLeft } from './ui.js';
 
-const G = { phase: 'setup', map: 0, speed: 1, time: 0, endT: 0, blocks0: 0, slowT: 0, placements: [], battleMs: 0, battleN: 0, plansOn: false };   // battleMs/N: time spent in the battle step, read by the tests
+const G = { gidN: 0, phase: 'setup', map: 0, speed: 1, time: 0, endT: 0, blocks0: 0, slowT: 0, placements: [], battleMs: 0, battleN: 0, plansOn: false };   // battleMs/N: time spent in the battle step, read by the tests
 
 // ───────────────────────── hooks the engine calls upward
 Object.assign(hooks, {
@@ -57,6 +58,15 @@ function resetWorld() {
   S.shadowDirty = true;
 }
 
+// a waypoint at (x, z): the point itself if it is walkable and exact, else the nearest walkable cell centre within 3 m
+function snap(x, z, exact) {
+  if (exact && canWalk(x, z)) return [x, z];
+  let best = null, bd = 3.01;
+  for (let cz = Math.floor(z - 3); cz <= z + 3; cz++) for (let cx = Math.floor(x - 3); cx <= x + 3; cx++) {
+    const d = Math.hypot(cx + .5 - x, cz + .5 - z); if (d < bd && canWalk(cx + .5, cz + .5)) { bd = d; best = [cx + .5, cz + .5]; }
+  }
+  return best;
+}
 function respawn() { ui.sel = null; clearUnits(); for (const p of G.placements) p.grp = canPlace(p.type, p.team, p.x, p.z) ? placeSquad(p.type, p.team, p.x, p.z) : -1; }
 function syncPlacements() {   // keep the list of placements in step with what is on the board (squads can be removed)
   const groups = new Set(units.map(u => u.grp)); G.placements = G.placements.filter(p => groups.has(p.grp));
@@ -86,12 +96,34 @@ const actions = {
       if (G.placements.some(q => q !== p && q.team === p.team && q.occ === si)) return 'refused';   // one squad of a side per building
       (p.route ||= []).push([(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2]); p.occ = si; return 'occupy';
     }
-    let best = null, bd = 3.01;   // the nearest walkable cell centre within 3 m
-    for (let cz = Math.floor(z - 3); cz <= z + 3; cz++) for (let cx = Math.floor(x - 3); cx <= x + 3; cx++) {
-      const d = Math.hypot(cx + .5 - x, cz + .5 - z); if (d < bd && canWalk(cx + .5, cz + .5)) { bd = d; best = [cx + .5, cz + .5]; }
-    }
-    if (!best) return 'refused';
+    const best = snap(x, z); if (!best) return 'refused';
     (p.route ||= []).push(best); return 'ok';
+  },
+  // a group sent to (x, z): one point each, 4 m apart across the march ('line') or all the same ('column'). On a
+  // building, the nearest infantry squad goes in and the rest stop outside it, on the side they come from. The
+  // squads share a group id (gid): they keep pace on the way (routes.js).
+  addGroupPoint(gs, x, z, form = 'line') {
+    let ps = gs.map(actions.placementOf).filter(p => p && (p.occ ?? -1) < 0);
+    if (ps.length < 2) return ps.length ? actions.addPoint(ps[0].grp, x, z) : 'refused';
+    if (!ps.every(p => p.gid != null && p.gid === ps[0].gid)) { const gid = ++G.gidN; for (const p of ps) { p.gid = gid; p.g0 = (p.route || []).length; } }
+    const from = p => p.route?.length ? p.route.at(-1) : [p.x, p.z];
+    let occ = false, ok = false;
+    const s = sites[siteAt(x, z)];
+    if (s) {
+      const inf = ps.filter(p => TYPES[p.type].kind === 'inf').sort((a, b) => Math.hypot(from(a)[0] - x, from(a)[1] - z) - Math.hypot(from(b)[0] - x, from(b)[1] - z));
+      for (const p of inf) if (actions.addPoint(p.grp, x, z) === 'occupy') { occ = true; ps = ps.filter(q => q !== p); break; }
+      if (!ps.length) return 'occupy';
+      // outside: 3 m beyond the building's edge, toward the rest of the group's centre
+      const mx = (s.x0 + s.x1) / 2, mz = (s.z0 + s.z1) / 2, cx = ps.reduce((a, p) => a + from(p)[0], 0) / ps.length, cz = ps.reduce((a, p) => a + from(p)[1], 0) / ps.length;
+      let dx = cx - mx, dz = cz - mz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+      const k = Math.min(Math.abs(dx) > 1e-6 ? ((s.x1 - s.x0) / 2 + 3) / Math.abs(dx) : 1e9, Math.abs(dz) > 1e-6 ? ((s.z1 - s.z0) / 2 + 3) / Math.abs(dz) : 1e9);
+      x = mx + dx * k; z = mz + dz * k;
+    }
+    for (const f of formation(ps.map(from), x, z, form)) {
+      const p = ps[f.i], q = snap(f.x, f.z, true); if (!q) continue;
+      (p.route ||= []).push(q); p.rank = f.rank; ok = true;
+    }
+    return occ ? 'occupy' : ok ? 'ok' : 'refused';
   },
   undoPoint(g) { const p = actions.placementOf(g); if (!p || !p.route || !p.route.length) return false; p.route.pop(); p.occ = -1; return true; },
   togglePlans() { G.plansOn = !G.plansOn; say(G.plansOn ? 'Plans shown' : 'Plans hidden', 1); refresh(); },
@@ -189,7 +221,7 @@ function frame(now) {
   tick(rdt);
   stepCam(rdt * (G.slowT > 0 ? .6 : 1), rdt);
   stepGhost(); draw(); stepMsg(rdt);
-  drawRoutes(G.placements, ui.sel, G.phase === 'setup' ? 1 : G.plansOn ? .6 : G.phase === 'battle' ? Math.max(0, 1 - G.time / 2) : 0);   // routes fade out as the battle starts
+  drawRoutes(G.placements, ui.group, G.phase === 'setup' ? 1 : G.plansOn ? .6 : G.phase === 'battle' ? Math.max(0, 1 - G.time / 2) : 0);   // routes fade out as the battle starts
   uploadLayers();
   const moving = G.phase === 'battle' || chunks.length > 0 || getPc() > 0;
   if (S.shadowDirty || (moving && frameN % (fps < 40 ? 3 : 1) === 0)) { renderer.shadowMap.needsUpdate = true; S.shadowDirty = false; }

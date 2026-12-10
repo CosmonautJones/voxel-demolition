@@ -78,6 +78,7 @@
   #keys{right:max(14px,env(safe-area-inset-right));bottom:64px;padding:12px 14px;font-size:14px;line-height:1.6;color:var(--mute)} #keys b{color:var(--chalk);font-weight:600}
 
   /* message and stats */
+  #box{position:fixed;border:1.5px dashed rgba(244,241,232,.85);background:rgba(244,241,232,.08);border-radius:3px;pointer-events:none;z-index:5}
   #msg{position:fixed;left:50%;top:22%;transform:translateX(-50%);padding:8px 18px;border-radius:20px;background:var(--glass);font-size:19px;font-weight:600;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
   #stats{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);font-size:12px;color:rgba(244,241,232,.8);text-shadow:0 1px 3px #000;pointer-events:none}
 
@@ -116,7 +117,7 @@
   <div><h2>Deploy</h2><div id="cards"></div></div>
   <div><h2>Budget per side</h2><div id="budgets" class="seg"></div></div>
   <div class="row"><button id="auto" class="act">Auto-fill side</button><button id="clear" class="act">Clear side</button></div>
-  <div class="tip">Pick a unit and click in a zone to set it down: the west zone is blue's, the east red's. Click a squad to plan its route: click the map for waypoints, a building to have riflemen or rockets hold it; right-click undoes. Right-click a squad to take it back. Right-drag turns the view, the wheel zooms, WASD pans.</div>
+  <div class="tip">Pick a unit and click in a zone to set it down: the west zone is blue's, the east red's. Click a squad to plan its route: click the map for waypoints, a building to have riflemen or rockets hold it; right-click undoes. Drag a box round several to send them together, in a line or (G) a column. Right-click a squad to take it back. Right-drag turns the view, the wheel zooms, WASD pans.</div>
 </aside>
 
 <div id="go"><button id="undo">Undo point</button><button id="fight">FIGHT</button><div id="fightHint"></div></div>
@@ -140,10 +141,12 @@
   <b>Right-drag</b> turn and tilt · <b>Shift-drag</b> pan<br>
   <b>1–5</b> pick a unit · <b>Tab</b> side for Auto-fill / Clear · <b>Space</b> fight / pause<br>
   <b>click a squad</b> to route it, then the map; a building to hold it; <b>right click</b> undoes · <b>Esc</b> let go<br>
+  <b>drag a box</b> round squads to send them together · <b>G</b> line / column<br>
   In battle <b>1–4</b> speed ½× to 4× · <b>P</b> plans · <b>C</b> director · <b>L</b> light · <b>T</b> tilt-shift · <b>`</b> stats
 </div>
 
 <div id="msg"></div>
+<div id="box" hidden></div>
 <div id="stats" hidden></div>
 
 <div id="end" hidden><div id="endc" class="panel" style="position:relative">
@@ -153,7 +156,7 @@
 
 <div id="boot"><div><b>VOXEL FRONT</b><span>Setting out the table</span></div></div>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/audio.js":"./js/audio.js?v=10","./js/buildings.js":"./js/buildings.js?v=10","./js/constants.js":"./js/constants.js?v=10","./js/fx.js":"./js/fx.js?v=10","./js/matter.js":"./js/matter.js?v=10","./js/physics.js":"./js/physics.js?v=10","./js/render.js":"./js/render.js?v=10","./js/state.js":"./js/state.js?v=10","./js/world.js":"./js/world.js?v=10","./js/rts/config.js":"./js/rts/config.js?v=3","./js/rts/models.js":"./js/rts/models.js?v=3","./js/rts/nav.js":"./js/rts/nav.js?v=3","./js/rts/map.js":"./js/rts/map.js?v=3","./js/rts/post.js":"./js/rts/post.js?v=3","./js/rts/camera.js":"./js/rts/camera.js?v=3","./js/rts/units.js":"./js/rts/units.js?v=3","./js/rts/ui.js":"./js/rts/ui.js?v=3","./js/rts/cover.js":"./js/rts/cover.js?v=3","./js/rts/sites.js":"./js/rts/sites.js?v=3","./js/rts/routes.js":"./js/rts/routes.js?v=3","./js/rts/routedraw.js":"./js/rts/routedraw.js?v=3","./js/rts/terrain.js":"./js/rts/terrain.js?v=3"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/audio.js":"./js/audio.js?v=10","./js/buildings.js":"./js/buildings.js?v=10","./js/constants.js":"./js/constants.js?v=10","./js/fx.js":"./js/fx.js?v=10","./js/matter.js":"./js/matter.js?v=10","./js/physics.js":"./js/physics.js?v=10","./js/render.js":"./js/render.js?v=10","./js/state.js":"./js/state.js?v=10","./js/world.js":"./js/world.js?v=10","./js/rts/config.js":"./js/rts/config.js?v=3","./js/rts/models.js":"./js/rts/models.js?v=3","./js/rts/nav.js":"./js/rts/nav.js?v=3","./js/rts/map.js":"./js/rts/map.js?v=3","./js/rts/post.js":"./js/rts/post.js?v=3","./js/rts/camera.js":"./js/rts/camera.js?v=3","./js/rts/units.js":"./js/rts/units.js?v=3","./js/rts/ui.js":"./js/rts/ui.js?v=3","./js/rts/cover.js":"./js/rts/cover.js?v=3","./js/rts/sites.js":"./js/rts/sites.js?v=3","./js/rts/routes.js":"./js/rts/routes.js?v=3","./js/rts/routedraw.js":"./js/rts/routedraw.js?v=3","./js/rts/terrain.js":"./js/rts/terrain.js?v=3","./js/rts/select.js":"./js/rts/select.js?v=3"}}</script>
 <!-- Every module address carries a version tag. The engine's tags match index.html; the battle simulator's (js/rts/) move together when any of its files change. -->
 <script type="module" src="./js/rts/main.js?v=3"></script>
 </body>

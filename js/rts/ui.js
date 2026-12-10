@@ -8,10 +8,16 @@ import { soldierGeo, legGeo, makeTank, makeGun, SS } from './models.js';
 import { MAPS } from './map.js';
 import { cam, groundPick } from './camera.js';
 import { TS } from './post.js';
+import { boxSelect } from './select.js';
 import { units, ghost, canPlace, removeGroupAt, armyCost, stats, alive, strength } from './units.js';
 
 const $ = id => document.getElementById(id);
-export const ui = { team: 0, tool: 'rifle', budget: 1, hover: null, msgT: 0, sel: null };   // team: the side Auto-fill and Clear act on; sel: the squad whose route is being drawn
+// team: the side Auto-fill and Clear act on; group: the selected squads (one, from a click, or several, from a dragged
+// box); sel: the selected squad when there is exactly one; form: how a group is sent, 'line' or 'column'
+export const ui = {
+  team: 0, tool: 'rifle', budget: 1, hover: null, msgT: 0, group: [], form: 'line',
+  get sel() { return this.group.length === 1 ? this.group[0] : null; }, set sel(g) { this.group = g == null ? [] : [g]; },
+};
 export const sideAt = x => x < MAP_M / 2 ? 0 : 1;   // a unit dropped in the west is blue's, in the east red's
 const shown = () => ui.hover ? sideAt(ui.hover[0]) : ui.team;   // the side the cards show: the zone under the pointer
 let A = null;   // the actions main.js hands over
@@ -51,7 +57,7 @@ export function initUI(actions) {
   $('maps').onclick = e => { const b = e.target.closest('button'); if (b) A.setMap(+b.dataset.map); };
   $('budgets').onclick = e => { const b = e.target.closest('button'); if (b) { ui.budget = +b.dataset.bud; refresh(); } };
   $('cards').onclick = e => { const b = e.target.closest('button'); if (b) pickTool(b.dataset.tool); };
-  $('undo').onclick = () => { if (ui.sel != null && !A.undoPoint(ui.sel)) ui.sel = null; refresh(); };
+  $('undo').onclick = () => { undo(); refresh(); };
   $('plans').onclick = () => A.togglePlans();
   $('sides').onclick = e => { const b = e.target.closest('button'); if (b) { ui.team = +b.dataset.team; ui.sel = null; refresh(); } };
   $('auto').onclick = () => { A.autofill(ui.team); refresh(); };
@@ -81,8 +87,8 @@ export function refresh() {
     return `<button data-team="${t}" class="side ${t ? 'red' : 'blue'} ${ui.team === t ? 'on' : ''}"><b>${T.name}</b><span>${n} unit${n === 1 ? '' : 's'}</span><i><s style="width:${B > 1e8 ? 0 : Math.min(100, c / B * 100)}%"></s></i><em>${c.toLocaleString()}${B > 1e8 ? '' : ' / ' + B.toLocaleString()}</em></button>`;
   }).join('');
   document.body.classList.toggle('red', ui.team === 1);
-  if (ui.sel != null && !A.placementOf(ui.sel)) ui.sel = null;
-  document.body.toggleAttribute('data-sel', ui.sel != null);
+  if (ui.group.some(g => !A.placementOf(g))) ui.group = ui.group.filter(g => A.placementOf(g));
+  document.body.toggleAttribute('data-sel', ui.group.length > 0);
   $('plans').classList.toggle('on', A.plansOn());
   $('dir').classList.toggle('on', cam.director);
   $('fight').disabled = !(alive(0) && alive(1));
@@ -101,10 +107,15 @@ function cards() {   // the unit cards, in the colours of the side the next drop
 export function say(s, t = 2.2) { const m = $('msg'); m.textContent = s; m.style.opacity = 1; ui.msgT = t; }
 
 // ───────────────────────── placing and removing on the board
+const undo = () => { if (ui.group.length && !ui.group.map(g => A.undoPoint(g)).some(Boolean)) ui.group = []; };   // each selected squad's last point; with none left, let go
 export function bindBoard(el) {
-  let down = null;
+  let down = null; const box = $('box');
+  const boxOn = e => down && down[2] === 0 && !down[4] && e.pointerType !== 'touch' && Math.abs(e.clientX - down[0]) + Math.abs(e.clientY - down[1]) > 7;
   el.addEventListener('pointermove', e => {
     if (A.phase() !== 'setup' || e.pointerType === 'touch') return;
+    if (boxOn(e)) {   // a left drag draws the selection box
+      const [x0, y0] = down; Object.assign(box.style, { left: Math.min(x0, e.clientX) + 'px', top: Math.min(y0, e.clientY) + 'px', width: Math.abs(e.clientX - x0) + 'px', height: Math.abs(e.clientY - y0) + 'px' }); box.hidden = false;
+    }
     const was = shown(), p = groundPick(e.clientX, e.clientY); ui.hover = p ? [p.x, p.z] : null;
     if (shown() !== was) cards();
   });
@@ -112,27 +123,33 @@ export function bindBoard(el) {
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.button, performance.now(), e.shiftKey]; });
   el.addEventListener('pointerup', e => {
     if (!down || A.phase() !== 'setup') { down = null; return; }
-    const [x0, y0, btn, t0, sh] = down; down = null;
+    const drag = boxOn(e), [x0, y0, btn, t0, sh] = down; down = null; box.hidden = true;
+    if (drag) {   // the squads in the box, of the side with more there
+      ui.group = boxSelect(x0, y0, e.clientX, e.clientY);
+      if (ui.group.length) { ui.team = A.placementOf(ui.group[0])?.team ?? ui.team; say(ui.group.length > 1 ? `${ui.group.length} squads: click the map to send them (G: ${ui.form === 'line' ? 'line' : 'column'})` : 'Squad selected', 1.6); }
+      refresh(); return;
+    }
     if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 7 || sh) return;
     const p = groundPick(e.clientX, e.clientY), long = performance.now() - t0 > 600;
     const remove = () => { if (!p) return; const k = removeGroupAt(p.x, p.z, 0) ?? removeGroupAt(p.x, p.z, 1); if (k) { A.removed(); refresh(); } };
     if (long) { if (e.pointerType === 'touch') remove(); return; }   // on a touch screen, a long press takes a squad back
     if (btn === 2) {   // undo the selected squad's last point (with none left, let go of it); with none selected, take back the squad
-      if (ui.sel != null) { if (!A.undoPoint(ui.sel)) ui.sel = null; refresh(); } else remove();
+      if (ui.group.length) { undo(); refresh(); } else remove();
       return;
     }
     if (btn !== 0) return;
     const g = p && A.groupAt(p.x, p.z);   // a squad, of either side, under the pointer: select it to route it, or let go of it
     if (g != null) { ui.sel = ui.sel === g ? null : g; if (ui.sel != null) ui.team = A.placementOf(g)?.team ?? ui.team; refresh(); return; }
-    if (ui.sel != null) { routeClick(e.clientX, e.clientY); return; }
+    if (ui.group.length) { routeClick(e.clientX, e.clientY); return; }
     if (p) tryPlace(p.x, p.z);
   });
 }
-// with a squad selected, a click on the map adds a waypoint; a building sends infantry in
+// with squads selected, a click on the map adds a waypoint (for a group, one each, in line or column); a building
+// sends infantry in (of a group, the nearest infantry squad; the rest wait outside)
 function routeClick(cx, cy) {
   const p = pickWorld(cx, cy) || groundPick(cx, cy); if (!p) return;
-  const r = A.addPoint(ui.sel, p.x, p.z);
-  if (r === 'occupy') { say('They will take that building and hold it', 1.8); ui.sel = null; }
+  const r = ui.group.length > 1 ? A.addGroupPoint(ui.group, p.x, p.z, ui.form) : A.addPoint(ui.sel, p.x, p.z);
+  if (r === 'occupy') { say(ui.group.length > 1 ? 'One squad takes that building; the rest wait outside' : 'They will take that building and hold it', 1.8); ui.group = []; }
   else if (r === 'refused') say("Can't send them there", 1.6);
   refresh();
 }
@@ -153,7 +170,7 @@ function tryPlace(x, z) {   // the zone the unit is dropped in decides its side
   A.place(ui.tool, t, x, z); ui.team = t; refresh();
 }
 export function stepGhost() {
-  if (A.phase() !== 'setup' || !ui.hover || !ui.tool || ui.sel != null) { ghost(null); return; }
+  if (A.phase() !== 'setup' || !ui.hover || !ui.tool || ui.group.length) { ghost(null); return; }
   const [x, z] = ui.hover, t = sideAt(x); ghost(ui.tool, t, x, z, canPlace(ui.tool, t, x, z) && TYPES[ui.tool].cost <= budgetLeft(t));
 }
 
@@ -164,7 +181,8 @@ export function bindKeys() {
     const ph = A.phase();
     if (ph === 'setup' && e.code >= 'Digit1' && e.code <= 'Digit' + ORDER.length) pickTool(ORDER[+e.code.slice(5) - 1]);
     else if (ph === 'setup' && e.code === 'Tab') { e.preventDefault(); ui.team ^= 1; ui.sel = null; refresh(); }
-    else if (e.code === 'Escape' && ui.sel != null) { ui.sel = null; refresh(); }
+    else if (e.code === 'Escape' && ui.group.length) { ui.group = []; refresh(); }
+    else if (ph === 'setup' && e.code === 'KeyG') { ui.form = ui.form === 'line' ? 'column' : 'line'; say(ui.form === 'line' ? 'Groups go in a line' : 'Groups go in a column', 1.4); }
     else if (ph !== 'setup' && e.code === 'KeyP') A.togglePlans();
     else if (e.code === 'Space') { e.preventDefault(); if (ph === 'setup') A.fight(); else if (ph === 'battle') A.setSpeed(A.speed() ? 0 : 1); }
     else if (e.code === 'KeyC') { cam.director = !cam.director; refresh(); }
