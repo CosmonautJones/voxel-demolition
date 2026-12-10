@@ -103,7 +103,12 @@ orders later.
 
 - A squad with waypoints left moves toward the current one along a flow field to that cell, keeping a loose
   formation around the squad's leader. It is not a single file.
-- **Fighting on the way:** OPEN QUESTION FOR THE USER (see "Decisions still open").
+- **Fighting on the way (the user chose "push on"):** a squad on a route keeps moving along it, firing on the
+  move at what it sees, less accurately than when standing. It stops to fight (and takes cover) only when an enemy
+  is within ~12 m, or once it has lost half its men; it then holds and fights until nothing has been seen for a
+  few seconds, and moves on. The alternatives were stopping at first sight, which stalls most plans at first
+  contact, or a Push/Cautious choice for each squad, which adds a setting. An enemy seen but out of range doesn't
+  pull the squad off its route.
 - A waypoint is reached when the leader is within ~2 m of it, or the squad is stuck for ~6 s (the next waypoint
   then becomes current).
 - **After the last waypoint:** an ordinary route ends with the squad holding there and fighting from cover. If no
@@ -155,14 +160,6 @@ orders later.
 
 - A tank's or howitzer's waypoint on a building is an ordinary waypoint, not an occupy order. A tank sent there
   smashes its way in. *(Builder's call.)*
-
-## Decisions still open
-
-- **What a squad on a route does at first contact.** The zones are ~46 m apart and rifle range is 24 m, so most
-  routes meet the enemy before they end. If squads stop and fight at first sight, flanks and building runs rarely
-  happen. Options: (a) push on along the route, firing on the move (less accurately), and only stop to fight when
-  an enemy is within ~12 m or the squad loses half its men. (b) stop and fight at first sight, resuming when
-  nothing has been seen for a few seconds. (c) a per-squad choice in setup: Push or Cautious. Recommendation: (a).
 
 ## Left to the builder
 
