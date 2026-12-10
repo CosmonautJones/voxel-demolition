@@ -34,6 +34,7 @@ export const S = {
   menuTab: 'camp',
   stars: [],
   glowOn: !touchUI,
+  musicOn: true,
 
   structDirty: false,
   peakLoad: 0,
@@ -154,6 +155,7 @@ try {
     if (Array.isArray(sv.stars)) S.stars = sv.stars;
     if (sv.tab === 'free') S.menuTab = 'free';
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
+    if (typeof sv.music === 'boolean') S.musicOn = sv.music;
     if (typeof sv.tod === 'number' && Number.isFinite(sv.tod) && sv.tod >= 0 && sv.tod < TOD.length) S.tod = sv.tod | 0;
     if (typeof sv.sens === 'number' && Number.isFinite(sv.sens)) settings.sens = clampv(sv.sens, .2, 3);
     if (typeof sv.invY === 'boolean') settings.invY = sv.invY;
@@ -165,7 +167,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, tab: S.menuTab, glow: S.glowOn, tod: S.todWas ?? S.tod,
+      stars: S.stars, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

@@ -114,21 +114,28 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
 const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
 const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
-const smp = {}, smpAt = {}, lp = {};
+const smp = {}, smpAt = {}, lp = {}, asked = {};
+const CUT = { music: [] };   // the part of a track that goes round, in seconds, where that is not the whole of it
 function loadSamples() {
   for (const n of SND) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0, i0 = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     while (i0 < d.length && Math.abs(d[i0]) < pk * .03) i0++;   // the silence in front is skipped, and every clip is brought to the same peak
     smp[n] = { b, t0: Math.max(0, i0 / b.sampleRate - .004), k: pk > .01 ? .9 / pk : 1 };
   }).catch(() => {});
-  for (const n of LOOP) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
+  for (const n of LOOP) loadLoop(n);
+}
+function loadLoop(n) {   // the music is not in LOOP: it is fetched the first time something asks for it, and goes round the limiter, not through it
+  asked[n] = 1;
+  fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
-    const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(OUT); s.start();
+    const s = AC.createBufferSource(), g = AC.createGain(), c = CUT[n]; s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(n === 'music' ? masterG : OUT);
+    if (c && c.length) { s.loopStart = c[0]; s.loopEnd = c[1]; } s.start();
     lp[n] = { g: g.gain, r: s.playbackRate, k: pk > .002 ? .9 / pk : 1, v: 0, q: 1 };
   }).catch(() => {});
 }
 export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1) and speed; false until its recording has arrived
-  const L = lp[n]; if (!AC || !L) return false;
+  const L = lp[n]; if (!AC) return false;
+  if (!L) { if (v > 0 && !asked[n]) loadLoop(n); return false; }
   if (Math.abs(v - L.v) > .004 || (!v && L.v)) L.g.setTargetAtTime((L.v = v) * L.k, AC.currentTime, tc);
   if (Math.abs(rate - L.q) > .01) L.r.setTargetAtTime(L.q = rate, AC.currentTime, .2);
   return true;

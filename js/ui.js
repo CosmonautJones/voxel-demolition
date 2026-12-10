@@ -406,12 +406,13 @@ export function drawHud() {
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
       + (M.c && M.c.titan ? '<span>Titan</span>' : '');
   }
-  oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oTod').textContent = TOD[S.tod].name;
+  oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oMusic').classList.toggle('on', S.musicOn); hudQ('oTod').textContent = TOD[S.tod].name;
   drawBar();
 }
 
 for (const id of ['opts', 'sets', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());
 oCineEl.addEventListener('click', () => { S.autoCine = !S.autoCine; drawHud(); });
+hudQ('oMusic').addEventListener('click', () => { S.musicOn = !S.musicOn; save(); drawHud(); });
 hudQ('oGlow').addEventListener('click', () => { S.glowOn = !S.glowOn; if (S.glowOn && !R.post) initPost(); save(); drawHud(); });
 hudQ('oTod').addEventListener('click', () => { setTod(S.tod + 1); S.torch = S.tod === 2; save(); drawHud(); });
 hudQ('oReset').addEventListener('click', () => hooks.reset());

@@ -160,7 +160,9 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
   {   // the beds under everything: wind that rises with height, the nearest fire, and a drone while a wave is in
     const c = camera.position; let fv = 0; for (const f of fires) fv = Math.max(fv, f[4] * .2 / (1 + Math.hypot(f[0] - c.x, f[1] - c.y, f[2] - c.z) * .2));
-    loop('wind', .06 + Math.min(.12, c.y * .004)); loop('fire', Math.min(.4, fv), .5); loop('dread', mission.on && mission.waves && mission.begun && !mission.over ? (mission.rest > 0 ? .07 : .2) : 0, 1.5);
+    loop('wind', .06 + Math.min(.12, c.y * .004)); loop('fire', Math.min(.4, fv), .5); 
+    const wave = mission.on && mission.waves && mission.begun && !mission.over, mus = wave && mission.zom && S.musicOn, got = loop('music', mus ? .2 : 0, 2);   // the score plays through an Outbreak, and the drone sits lower under it
+    loop('dread', wave ? (mission.rest > 0 ? .07 : .2) * (mus && got ? .4 : 1) : 0, 1.5);
   }
   acc += dt; let steps = 0;
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }

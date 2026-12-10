@@ -93,8 +93,8 @@
   #go{display:block;width:100%;height:46px;margin-top:12px;border:0;border-radius:10px;background:var(--haz);color:#14181d;font-size:21px;font-weight:700;cursor:pointer}
   #opts{display:flex;gap:8px;margin-top:8px}
   #opts button{flex:1;height:36px;border-radius:9px;background:none;border:1px solid var(--line);color:var(--steel);cursor:pointer}
-  #oCine::before,#oGlow::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;border:1.5px solid var(--steel)}
-  #oCine.on,#oGlow.on{color:var(--chalk)} #oCine.on::before,#oGlow.on::before{background:var(--haz);border-color:var(--haz)}
+  #oCine::before,#oGlow::before,#oMusic::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;border:1.5px solid var(--steel)}
+  #oCine.on,#oGlow.on,#oMusic.on{color:var(--chalk)} #oCine.on::before,#oGlow.on::before,#oMusic.on::before{background:var(--haz);border-color:var(--haz)}
   #sets{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;cursor:default}
   #sets .set-sl{flex:1 1 155px;display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);color:var(--steel);box-sizing:border-box}
   #sets .set-sl input{flex:1;min-width:60px;margin:0;accent-color:var(--haz);cursor:pointer;touch-action:pan-x}
@@ -181,7 +181,7 @@
   <p id="lede"></p>
   <div id="scenes"></div>
   <button id="go">Start</button>
-  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
+  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oMusic" class="on">Music</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
   <div id="sets">
     <label class="set-sl"><span>Look</span><input id="sSens" type="range" min="0.2" max="3" step="0.1" value="1"><b id="sSensV">1.0×</b></label>
     <label class="set-chk"><input id="sInvY" type="checkbox"><span>Invert Y</span></label>
@@ -212,8 +212,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=16","./js/audio.js":"./js/audio.js?v=16","./js/buildings.js":"./js/buildings.js?v=16","./js/cinema.js":"./js/cinema.js?v=16","./js/constants.js":"./js/constants.js?v=16","./js/fx.js":"./js/fx.js?v=16","./js/matter.js":"./js/matter.js?v=16","./js/mission.js":"./js/mission.js?v=16","./js/physics.js":"./js/physics.js?v=16","./js/render.js":"./js/render.js?v=16","./js/state.js":"./js/state.js?v=16","./js/ui.js":"./js/ui.js?v=16","./js/vehicles.js":"./js/vehicles.js?v=16","./js/weapons.js":"./js/weapons.js?v=16","./js/world.js":"./js/world.js?v=16"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=17","./js/audio.js":"./js/audio.js?v=17","./js/buildings.js":"./js/buildings.js?v=17","./js/cinema.js":"./js/cinema.js?v=17","./js/constants.js":"./js/constants.js?v=17","./js/fx.js":"./js/fx.js?v=17","./js/matter.js":"./js/matter.js?v=17","./js/mission.js":"./js/mission.js?v=17","./js/physics.js":"./js/physics.js?v=17","./js/render.js":"./js/render.js?v=17","./js/state.js":"./js/state.js?v=17","./js/ui.js":"./js/ui.js?v=17","./js/vehicles.js":"./js/vehicles.js?v=17","./js/weapons.js":"./js/weapons.js?v=17","./js/world.js":"./js/world.js?v=17"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=16"></script>
+<script type="module" src="./js/main.js?v=17"></script>
 </body>
 </html>
