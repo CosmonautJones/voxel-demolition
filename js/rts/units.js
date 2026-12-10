@@ -11,7 +11,7 @@ import { soldierGeo, legGeo, headlessGeo, gibParts, makeTank, makeGun, SS } from
 import { flowDir, groundAt, canWalk, navAround, buildField, coverToward } from './nav.js';
 import { scorch, blood } from './map.js';
 import { findCover, claimCell, releaseCell, clearClaims, poseFor } from './cover.js';
-import { stepPlans, routeDir, clearPlans, planOf } from './routes.js';
+import { stepPlans, routeDir, clearPlans, planOf, walkable } from './routes.js';
 import { shake, hotspot, cam } from './camera.js';
 
 export const units = [];
@@ -110,7 +110,7 @@ export function armyCost(t) { const g = new Set(); let c = 0; for (const u of un
 
 // ───────────────────────── sight
 const eyeH = u => u.kind === 'inf' ? (u.inCover ? u.cv.eye : 1.45) : u.kind === 'tank' ? 1.6 : 1.1;
-const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
+const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : u.slot ? 1 : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
 function los(a, b) {
   const ox = a.x, oy = a.y + eyeH(a), oz = a.z, dx = b.x - ox, dy = b.y + midH(b) - oy, dz = b.z - oz, d = Math.hypot(dx, dy, dz);
   if (d < .5) return true;
@@ -130,6 +130,7 @@ function acquire(u) {
       if (s < bd) { bd = s; best = e; }
       continue;
     }
+    if (u.slot && Math.abs(wrap(Math.atan2(e.x - u.x, e.z - u.z) - Math.atan2(u.slot.dx, u.slot.dz))) > 1.4) continue;   // at a window he sees only out of it
     if (d <= T.sight) cand.push([d - (u.type === 'rocket' && e.kind !== 'inf' ? 10 : 0), e, d]);
   }
   if (u.kind === 'gun') { u.tgt = best; u.los = !!best; return; }
@@ -260,6 +261,7 @@ const FNAME = { rifle: 'rifleman', rocket: 'rocket trooper', tank: 'tank', arty:
 function kill(u, kx, ky, kz, why, sev = 0) {
   if (!u.alive) return;
   u.alive = false; u.hp = 0; u.deadT = 0; u.tgt = null; releaseCell(u); u.cv = null; u.inCover = false;
+  if (u.slotQ) u.slotQ.by = null; if (u.slot) u.slot.by = null; u.slot = u.slotQ = null;   // his window is free for the next man
   stats.lost[u.team]++; stats.value[u.team] += u.T.cost / u.T.squad;
   if (u.kind === 'inf') {   // how a toy soldier dies depends on what hit him: blown to his blocks, legs taken off, a head shot away, or just knocked flat
     u.fx = kx; u.fy = ky; u.fz = kz; u.spin = (Math.random() - .5) * 10; u.fall = 0; u.fdir = Math.random() < .5 ? -1 : 1;
@@ -389,14 +391,15 @@ function stepUnit(u, dt) {
   let move = true;
   if (u.kind === 'inf') {
     if (u.cv) { u.inCover = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) < .35; move = !u.inCover; }
-    const pm = planOf(u)?.mode, push = pm === 'move' || pm === 'occupy', shoot = (!u.cv || u.inCover) && inRange && (u.los || u.type === 'rocket');
+    const pm = planOf(u)?.mode, push = (pm === 'move' || pm === 'occupy') && !u.slot, shoot = (!u.cv || u.inCover) && inRange && (u.los || u.type === 'rocket');
     const bear = Math.atan2(dx, dz);
     if (push && u.type === 'rifle') {   // on the march: he fires as he walks, less steadily
       if (shoot && u.los && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < 1.6) rifleShot(u, e, d, 2.2);
     } else if (push) {   // a rocket man stops for a moment to fire, then goes on
       if (u.halt > 0) { u.halt -= dt; move = false; turnTo(u, bear, 9, dt); if (shoot && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) rocketShot(u, e); }
       else if (shoot && u.los && u.cd <= 0) { u.halt = .4; move = false; }
-    } else if (shoot) {
+    } else if (u.slot && !shoot) { move = false; turnTo(u, Math.atan2(u.slot.dx, u.slot.dz), 4, dt); }   // at his window, watching out of it
+    else if (shoot) {
       move = false; turnTo(u, bear, 9, dt);
       if (u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) { if (u.type === 'rifle') rifleShot(u, e, d, 1); else rocketShot(u, e); }
     }
@@ -473,8 +476,9 @@ function moveUnit(u, dt, e) {
     } else u.stuck = Math.max(0, u.stuck - dt);
     if (u.kind === 'tank' && Math.random() < dt * 6) puff(u.x - hx * 1.8, u.y + .15, u.z - hz * 1.8, 1, .8, 1.2);
   } else {
-    if (!canWalk(nx, nz) && canWalk(u.x, u.z)) {   // slide along walls
-      if (canWalk(nx, u.z)) nz = u.z; else if (canWalk(u.x, nz)) nx = u.x; else { nx = u.x; nz = u.z; }
+    const ok = (x, z) => walkable(u, x, z);
+    if (!ok(nx, nz) && ok(u.x, u.z)) {   // slide along walls
+      if (ok(nx, u.z)) nz = u.z; else if (ok(u.x, nz)) nx = u.x; else { nx = u.x; nz = u.z; }
     }
   }
   u.x = Math.max(.6, Math.min(GRID * VS - .6, nx)); u.z = Math.max(.6, Math.min(GRID * VS - .6, nz));
@@ -491,8 +495,8 @@ function separate(dt) {   // keep men from standing in each other, and out of th
       if (d2 >= R * R || d2 < 1e-6) continue;
       const d = Math.sqrt(d2), push = (R - d) * Math.min(1, dt * 8), wa = a.kind === 'inf' ? (b.kind === 'inf' ? .5 : .95) : (b.kind === 'inf' ? .05 : .5), wb = 1 - wa;
       const nx = dx / d * push, nz = dz / d * push;
-      if (a.kind === 'inf' && !canWalk(a.x - nx * wa, a.z - nz * wa)) {} else { a.x -= nx * wa; a.z -= nz * wa; }
-      if (b.kind === 'inf' && !canWalk(b.x + nx * wb, b.z + nz * wb)) {} else { b.x += nx * wb; b.z += nz * wb; }
+      if (a.slot || a.kind === 'inf' && !walkable(a, a.x - nx * wa, a.z - nz * wa)) {} else { a.x -= nx * wa; a.z -= nz * wa; }   // a man at his window stays put
+      if (b.slot || b.kind === 'inf' && !walkable(b, b.x + nx * wb, b.z + nz * wb)) {} else { b.x += nx * wb; b.z += nz * wb; }
     }
   }
 }

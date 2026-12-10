@@ -59,7 +59,8 @@ export function scanSites() {
         }
         if (n < 2 || best && best.n >= n) continue;
         const lat = sum / n * VS, face = (dx + dz < 0 ? w + 1 : w) * VS, dep = face - (dx + dz) * .45;   // half a metre in from the inner face
-        best = { n, k, x: alongX ? lat : dep, z: alongX ? dep : lat, dx, dz, by: null };
+        const cl = (v, c) => Math.min(c + .9, Math.max(c + .1, v));   // he stands in the slot's own cell
+        best = { n, k, x: cl(alongX ? lat : dep, cx), z: cl(alongX ? dep : lat, cz), dx, dz, by: null };
       }
       if (best) { delete best.n; s.slots.push(best); }
     }
