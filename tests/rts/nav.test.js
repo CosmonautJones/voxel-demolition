@@ -11,13 +11,13 @@ module.exports = async (page, t) => {
     N.buildField(0, src); N.fillField(F, src, false);
     let diff = 0; for (let k = 0; k < F.length; k++) if (F[k] !== N.field[0][k]) diff++;
     out.diff = diff;
-    // a closed box of blocked cells with one door cell into it
+    // a closed box of blocked cells with one open doorway into it (fields with doors use doorOpen, re-read with the cell)
     let blocked = -1; for (let k = 0; k < N.walk.length; k++) if (!N.walk[k] && k % N.NC > 2 && k % N.NC < N.NC - 3 && N.walk[k - 1] && N.walk[k + 1]) { blocked = k; break; }
-    N.door[blocked] = 1;
+    N.door[blocked] = 1; N.doorOpen[blocked] = 1;
     const x = blocked % N.NC, z = (blocked / N.NC) | 0;
     N.fillField(F, [x + 1.5, z + .5], true); out.withDoor = F[blocked];
     N.fillField(F, [x + 1.5, z + .5], false); out.without = F[blocked];
-    N.door[blocked] = 0;
+    N.door[blocked] = 0; N.doorOpen[blocked] = 0;
     // a 1-voxel brick wall: the west wall of the Village house at voxel x 156 (cell 31), and the hedge at x 26.4 m
     out.houseWall = N.walk[42 * N.NC + 31]; out.hedgeCell = N.walk[30 * N.NC + 26];
     return out;
