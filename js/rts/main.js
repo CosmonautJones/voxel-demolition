@@ -111,7 +111,7 @@ function setSpeed(s) { G.speed = s; }
 // an army that spends the budget: a backbone of riflemen, rockets to answer armour, some tanks and a gun or two
 function autofill(t) {
   const B = Math.min(BUDGETS[ui.budget].v, 5200), [a, b] = ZONES[t], f = t ? -1 : 1;
-  let left = B - armyCost(t), tries = 0;
+  let left = B - armyCost(t), tries = 0; const from = G.placements.length;
   const want = left > 3000 ? ['tank', 'rifle', 'rocket', 'rifle', 'arty', 'tank', 'rocket', 'rifle', 'rifle', 'rocket', 'tank', 'rifle'] : ['rifle', 'rocket', 'tank', 'rifle', 'rocket', 'arty', 'rifle'];
   for (let i = 0; tries < 400 && left >= 240; tries++) {
     const type = want[i % want.length], T = TYPES[type];
@@ -121,7 +121,31 @@ function autofill(t) {
     if (!canPlace(type, t, x, z)) continue;
     actions.place(type, t, x, z); left -= T.cost; i++;
   }
+  autoPlans(t, from);
   refresh();
+}
+
+// plans for the squads auto-fill placed (guns stay put): about a third hold where they stand, 40 % swing round a flank,
+// and up to two infantry squads a side take the buildings on their own half nearest the middle
+function autoPlans(t, from) {
+  const mid = MAP_M / 2, front = ZONES[t][t ? 0 : 1], efront = ZONES[1 - t][t ? 1 : 0];
+  let held = G.placements.filter(p => p.team === t && (p.occ ?? -1) >= 0).length;
+  const offSite = (x, z) => { for (let k = 0; k < 9 && siteAt(x, z) >= 0; k++) z += z < mid ? -1 : 1; return z; };   // a flank point never lands on a building
+  for (const p of G.placements.slice(from)) {
+    if (p.type === 'arty') continue;
+    const r = Math.random();
+    if (r < .35) continue;
+    if (r >= .75 && TYPES[p.type].kind === 'inf' && held < 2) {
+      let best = -1, bd = 1e9;
+      sites.forEach((s, i) => {
+        const cx = (s.x0 + s.x1) / 2, d = Math.abs(cx - mid);
+        if ((cx < mid) === (t === 0) && s.slots.length && d < bd && !G.placements.some(q => q.team === t && q.occ === i)) { bd = d; best = i; }
+      });
+      if (best >= 0 && actions.addPoint(p.grp, (sites[best].x0 + sites[best].x1) / 2, (sites[best].z0 + sites[best].z1) / 2) === 'occupy') { held++; continue; }
+    }
+    const fz = (Math.random() < .5 ? 18 : 78) + Math.random() * 8 - 4;
+    for (const [x, z] of [[front, fz], [mid, fz], [efront, p.z]]) actions.addPoint(p.grp, x, offSite(x, z));
+  }
 }
 
 function fogFit() { scene.fog.near = 170; scene.fog.far = 900; }
