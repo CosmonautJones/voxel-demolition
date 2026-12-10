@@ -8,6 +8,7 @@ import { VOXM } from '../fx.js';
 import { GRID, MAP_M, ZONES, ZZ } from './config.js';
 import { treeGeo } from './models.js';
 import { addSite, clearSites } from './sites.js';
+import { terrainMesh, clearTerrain } from './terrain.js';
 
 // every building a squad could hold is recorded as a site with its footprint (voxels)
 const house = (ox, oz) => { house0(ox, oz); addSite(ox, oz, ox + 32, oz + 32, 'house'); };
@@ -44,10 +45,18 @@ export function groundSetup() {
   // the painted board lies a hair above the endless grass: push the grass down and the board forward in depth, or they
   // fight over the same pixels at the distances a table-top camera works from
   if (ground) { ground.material.map = outerTex; ground.material.color.setRGB(.93, .96, .9); ground.material.needsUpdate = true; ground.position.y -= .06; }
+  if (ground) {   // with a hole where the board is, so the grass never covers a crater dug into the board
+    const s = new THREE.Shape([[-2000, -2000], [2000, -2000], [2000, 2000], [-2000, 2000]].map(p => new THREE.Vector2(...p)));
+    s.holes.push(new THREE.Path([[0, 0], [0, -MAP_M], [MAP_M, -MAP_M], [MAP_M, 0]].map(p => new THREE.Vector2(...p))));   // local y is world -z
+    const g = new THREE.ShapeGeometry(s), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + 2000) / 4000, (p.getY(i) + 2000) / 4000);
+    ground.geometry.dispose(); ground.geometry = g;
+  }
   R.skyMesh.visible = false;
   Object.assign(roads.material, { map: paint.tex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); roads.material.needsUpdate = true;
   roads.scale.set(MAP_M / roads.geometry.parameters.width, MAP_M / roads.geometry.parameters.height, 1);
-  roads.position.set(MAP_M / 2, .012, MAP_M / 2); roads.visible = true;
+  roads.position.set(MAP_M / 2, .012, MAP_M / 2); roads.visible = false;
+  scene.add(terrainMesh(roads.material));   // the board itself, which shells dig into
 }
 
 // painters, in metres
@@ -313,7 +322,7 @@ export const MAPS = [
 export function buildMap(i) {
   const M = MAPS[i];
   paint.g.setTransform(1, 0, 0, 1, 0, 0); M.paint(); paint.tex.needsUpdate = true;
-  clearScorch(); clearSites(); M.build();
+  clearScorch(); clearTerrain(); clearSites(); M.build();
 }
 
 // ───────────────────────── beyond the board: a ring of woodland and low hills, which are scenery and never change

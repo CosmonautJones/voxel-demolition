@@ -8,7 +8,8 @@ import { fx, burst, puff, emit, fires, VOXM } from '../fx.js';
 import { boom, tone, sample } from '../audio.js';
 import { TEAMS, TYPES, WPN, ZONES, ZZ, GRID } from './config.js';
 import { soldierGeo, legGeo, headlessGeo, gibParts, makeTank, makeGun, SS } from './models.js';
-import { flowDir, groundAt, canWalk, navAround, buildField, coverToward } from './nav.js';
+import { flowDir, groundAt, canWalk, navAround, buildField, coverToward, rough, cellOf } from './nav.js';
+import { dig } from './terrain.js';
 import { scorch, blood } from './map.js';
 import { findCover, claimCell, releaseCell, clearClaims, poseFor } from './cover.js';
 import { stepPlans, routeDir, clearPlans, planOf, walkable } from './routes.js';
@@ -115,7 +116,8 @@ export function armyCost(t) { const g = new Set(); let c = 0; for (const u of un
 
 // ───────────────────────── sight
 const eyeH = u => u.kind === 'inf' ? (u.inCover ? u.cv.eye : 1.45) : u.kind === 'tank' ? 1.6 : 1.1;
-const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : u.slot ? (u.duck ? .5 : 1) : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
+const pit = u => u.inCover && u.y < -.3;   // down in a crater
+const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? (u.duck && pit(u) ? .3 : u.cv.aim) : u.slot ? (u.duck ? .5 : 1) : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
 function los(a, b) {
   const ox = a.x, oy = a.y + eyeH(a), oz = a.z, dx = b.x - ox, dy = b.y + midH(b) - oy, dz = b.z - oz, d = Math.hypot(dx, dy, dz);
   if (d < .5) return true;
@@ -174,7 +176,7 @@ function unitHit(s, x0, y0, z0, x1, y1, z1) {   // the first unit the segment pa
   let bt = 2, bu = null;
   for (const u of units) {
     if (!u.alive || u.team === s.team) continue;   // nothing hits its own side directly: the blast still can
-    const ih = u.kind !== 'inf' ? .9 : u.inCover && u.cv.crouch ? (u.cv.eye + .2) / 2 : u.slot && u.duck ? .5 : .9;   // a kneeling man is a smaller mark
+    const ih = u.kind !== 'inf' ? .9 : u.duck && pit(u) ? .3 : u.inCover && u.cv.crouch ? (u.cv.eye + .2) / 2 : u.slot && u.duck ? .5 : .9;   // a kneeling man is a smaller mark
     const r = u.kind === 'inf' ? .36 : u.T.r * .85, cy = u.y + ih, hy = u.kind === 'inf' ? ih : 1;
     const ex = u.x - x0, ez = u.z - z0; if (ex * ex + ez * ez > L2 + 16) continue;
     let t = (ex * sx + (cy - y0) * sy + ez * sz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -238,7 +240,7 @@ export function blast(x, y, z, w, team, src, direct) {
   const broken = damageSphere(x, y + .1, z, w.r, w.pw, 0, 0, 0, 1, true);
   burst(x, y + .3, z, Math.min(2.2, w.r * .6)); puff(x, y + .3, z, 4 + (w.r * 4 | 0), w.r * 1.2, 2 + w.r);
   for (let k = 0; k < 6 + w.r * 6; k++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 6 * w.r; emit(x, y + .2, z, Math.cos(a) * v * .4, 4 + Math.random() * 6 * w.r, Math.sin(a) * v * .4, .32, .27, .18, .1 + Math.random() * .12, false); }   // thrown earth
-  if (y < .7) scorch(x, z, w.r * 1.7 + .4);
+  if (y < .7 && !(w.crater && dig(x, z, w.crater[0], w.crater[1]))) scorch(x, z, w.r * 1.7 + .4);   // a crater, or where the ground can't be dug a scorch mark
   if (w.r > 1.4 && Math.random() < .5 || broken > 60) fires.push([x, Math.max(.2, y), z, 5 + Math.random() * 7, .6 + w.r * .3]);
   const pos = { x, y, z }, big = w.r > 2;
   if (!sample(big ? 'blast' : Math.random() < .5 ? 'boom1' : 'boom2', big ? .9 : .65, pos, .012, big ? .85 : 1)) boom(big ? .8 : .55, big ? 900 : 1400, big ? 1.6 : .9, pos, .012);
@@ -367,7 +369,7 @@ function thinkCover(u) {
   const c = findCover(u, e.x, e.z); if (!c) return;
   claimCell(u, c.x, c.z); u.cv = { ...c, ...poseFor(c.top) }; u.cvFoe = e;
 }
-export const __test = { fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u), kill: u => kill(u, 0, 1, 0) };
+export const __test = { los: (a, b) => los(a, b), fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u), kill: u => kill(u, 0, 1, 0) };
 
 function rifleShot(u, e, d, spread) {
   const T = u.T;
@@ -405,7 +407,7 @@ function stepUnit(u, dt) {
       else if (shoot && u.los && u.cd <= 0) { u.halt = .4; move = false; }
     }
     // at a window he is up while he has a mark and is about to fire, and for half of every 1.2 s to look; the rest of the time below the sill
-    if (u.slot) u.duck = !(shoot && u.cd < .6) && (clock + u.id * .37) % 1.2 >= .5;
+    if (u.slot || pit(u)) u.duck = !(shoot && u.cd < .6) && (clock + u.id * .37) % 1.2 >= .5;   // the same, lying in a crater
     if (push) {} else if (u.slot && !shoot) { move = false; turnTo(u, Math.atan2(u.slot.dx, u.slot.dz), 4, dt); }   // at his window, watching out of it
     else if (shoot) {
       move = false; turnTo(u, bear, 9, dt);
@@ -467,7 +469,7 @@ function moveUnit(u, dt, e) {
   }
   const want = Math.atan2(dx, dz), rate = u.kind === 'inf' ? 8 : u.kind === 'tank' ? 1.5 : .9;
   const off = turnTo(u, want, rate, dt);
-  let sp = T.speed * (u.kind === 'inf' ? 1 : Math.max(0, 1 - Math.abs(off) * 1.3));
+  let sp = T.speed * (u.kind === 'inf' ? 1 : Math.max(0, 1 - Math.abs(off) * 1.3)) * (1 - (u.kind === 'inf' ? .3 : .5) * rough[cellOf(u.x, u.z)]);   // churned ground is slow going
   u.moving += (Math.min(1, sp / T.speed) - u.moving) * Math.min(1, dt * 6);
   if (sp <= 0) return;
   const hx = Math.sin(u.h), hz = Math.cos(u.h);

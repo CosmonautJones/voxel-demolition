@@ -6,12 +6,13 @@ import { VS, AIR, GLASS } from '../constants.js';
 import { W, idx } from '../world.js';
 import { walk, hgt, door, doorOpen, navAround } from './nav.js';
 import { NC } from './config.js';
+import { keepOut, clearKeep } from './terrain.js';
 
 export const sites = [];
 const boxes = [];   // [vx0, vz0, vx1, vz1, kind] in voxels, upper bounds exclusive
 
-export function addSite(vx0, vz0, vx1, vz1, kind = 'house') { boxes.push([vx0, vz0, vx1, vz1, kind]); }
-export function clearSites() { boxes.length = 0; sites.length = 0; door.fill(0); doorOpen.fill(0); }
+export function addSite(vx0, vz0, vx1, vz1, kind = 'house') { boxes.push([vx0, vz0, vx1, vz1, kind]); keepOut(vx0 * VS, vz0 * VS, vx1 * VS, vz1 * VS); }   // and shells never dig under it
+export function clearSites() { boxes.length = 0; sites.length = 0; door.fill(0); doorOpen.fill(0); clearKeep(); }
 
 const C = 5;   // voxels to a nav cell
 const open = (x, y, z) => { const m = W.mat[idx(x, y, z)]; return m === AIR || m === GLASS; };

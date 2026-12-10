@@ -4,12 +4,14 @@
 import { VS } from '../constants.js';
 import { W } from '../world.js';
 import { CELL, NC } from './config.js';
+import { heightAt, roughAt, fillAt, dug } from './terrain.js';
 
 export const walk = new Uint8Array(NC * NC);        // 1: a man can stand here
 export const hgt = new Float32Array(NC * NC);       // the height he stands at (metres)
 export const field = [new Float32Array(NC * NC), new Float32Array(NC * NC)];   // field[t]: distance to the nearest enemy of side t
 export const door = new Uint8Array(NC * NC);        // 1: a doorway, walkable only for squads sent into the building (written by sites.js)
 export const doorOpen = new Uint8Array(NC * NC);    // 1: a doorway that is open now (re-read with the cell: rubble or a wreck closes it)
+export const rough = new Float32Array(NC * NC);      // how churned by shells a cell is, 0 to 1 (slower going, dearer in fields)
 export const nav = { ver: 0 };                      // ver: bumped whenever a cell turns walkable or not
 const STEP = 5, HEAD = 9;                           // climbable step and headroom, in voxels
 
@@ -20,6 +22,7 @@ function readCell(cx, cz) {
   for (let b = 0; b < CELL; b++) for (let a = 0; a < CELL; a++) {   // every column of the cell: floor within a step, headroom above
     const c = (cz * CELL + b) * NX + cx * CELL + a;
     let f = 0; while (f <= STEP && f < yUse && mat[f * NXZ + c]) f++;
+    if (f && dug.n) fillAt(cx * CELL + a, cz * CELL + b);   // blocks come to rest in a crater fill it
     let clear = f <= STEP;
     if (clear) for (let y = f, e = Math.min(yUse, f + HEAD); y < e; y++) if (mat[y * NXZ + c]) { clear = false; break; }
     colBlk[b * CELL + a] = clear && f < STEP ? 0 : 1;   // for the wall test, a metre of blocks is a wall even where it could be climbed
@@ -36,6 +39,7 @@ function readCell(cx, cz) {
   if (w !== walk[k]) { walk[k] = w; nav.ver++; }
   if (o !== doorOpen[k]) { doorOpen[k] = o; nav.ver++; }
   hgt[k] = pass ? hs / pass * VS : 0;
+  if (dug.n) { const r = roughAt(cx, cz); if (Math.abs(r - rough[k]) > .05) { rough[k] = r; nav.ver++; } }
 }
 
 let row = 0;
@@ -50,11 +54,11 @@ export function navAround(x, z, r) {   // re-read every cell within r metres of 
 
 export const cellOf = (x, z) => { const cx = Math.min(NC - 1, Math.max(0, x | 0)), cz = Math.min(NC - 1, Math.max(0, z | 0)); return cz * NC + cx; };
 export const canWalk = (x, z) => x >= 0 && z >= 0 && x < NC && z < NC && walk[cellOf(x, z)] === 1;
-export function groundAt(x, z) {   // standing height, blended between cells so units climb rubble smoothly
+export function groundAt(x, z) {   // standing height, blended between cells so units climb rubble smoothly, and down into craters
   const fx = x - .5, fz = z - .5, x0 = Math.max(0, Math.min(NC - 2, Math.floor(fx))), z0 = Math.max(0, Math.min(NC - 2, Math.floor(fz)));
   const tx = Math.min(1, Math.max(0, fx - x0)), tz = Math.min(1, Math.max(0, fz - z0)), k = z0 * NC + x0;
   const a = hgt[k], b = hgt[k + 1], c = hgt[k + NC], d = hgt[k + NC + 1];
-  return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+  return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz + heightAt(x, z);
 }
 
 // Dijkstra from every enemy at once, on a binary heap
@@ -85,7 +89,7 @@ export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, .
       const dx = DX[e], dz = DZ[e], ax = x + dx, az = z + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;
       const j = az * NC + ax; if (!(walk[j] | D[j])) continue;
       if (e > 3) { const a = z * NC + ax, b = az * NC + x; if (!(walk[a] | D[a]) || !(walk[b] | D[b])) continue; }   // no cutting corners of buildings
-      const nd = d + DC[e] + Math.abs(hgt[j] - hk) * 2; if (nd < F[j]) { F[j] = nd; push(j, nd); }
+      const nd = d + DC[e] + Math.abs(hgt[j] - hk) * 2 + rough[j] * 2; if (nd < F[j]) { F[j] = nd; push(j, nd); }
     }
   }
 }
@@ -112,6 +116,9 @@ export function coverToward(x, z, tx, tz) {
   const ux = dx / l, uz = dz / l, mat = W.mat, NX = W.NX, NXZ = W.NXZ, yUse = W.yUse;
   const fc = Math.floor(z / VS) * NX + Math.floor(x / VS); let g = 0; while (g <= STEP && g < yUse && mat[g * NXZ + fc]) g++;   // the floor under his own feet
   let best = 0;
+  const own = heightAt(x, z);   // in a crater: its side toward the enemy is cover too
+  if (own < -.3) for (let s = .3; s <= 2.41; s += .3) best = Math.max(best, heightAt(x + ux * s, z + uz * s) - own);
+  if (best > 1.1) best = 1.1;
   for (let s = .3; s <= 1.21; s += .15) {
     const vx = Math.floor((x + ux * s) / VS), vz = Math.floor((z + uz * s) / VS);
     if (vx < 0 || vz < 0 || vx >= NX || vz >= W.NZ) continue;

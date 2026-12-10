@@ -28,9 +28,9 @@ export const ORDER = ['rifle', 'rocket', 'tank', 'arty'];
 export const WPN = {
   bullet: { speed: 150, grav: 0, r: .26, pw: 16, dmg: 24, splash: 0, vs: { inf: 1, tank: .02, gun: .25 } },
   mg:     { speed: 150, grav: 0, r: .26, pw: 14, dmg: 16, splash: 0, vs: { inf: 1, tank: .02, gun: .25 } },
-  rocket: { speed: 36, grav: 1.2, r: 1.25, pw: 190, dmg: 120, splash: 3.2, vs: { inf: 1, tank: 3.2, gun: 2 } },
-  shell:  { speed: 120, grav: 2.5, r: 1.6, pw: 280, dmg: 170, splash: 3.8, vs: { inf: 1, tank: 1.9, gun: 1.6 } },
-  arty:   { speed: 0, grav: 9.81, r: 2.3, pw: 340, dmg: 190, splash: 5.2, vs: { inf: 1, tank: 1.3, gun: 1.4 } },
+  rocket: { speed: 36, grav: 1.2, r: 1.25, pw: 190, dmg: 120, splash: 3.2, vs: { inf: 1, tank: 3.2, gun: 2 }, crater: [.9, .35] },
+  shell:  { speed: 120, grav: 2.5, r: 1.6, pw: 280, dmg: 170, splash: 3.8, vs: { inf: 1, tank: 1.9, gun: 1.6 }, crater: [1.1, .45] },
+  arty:   { speed: 0, grav: 9.81, r: 2.3, pw: 340, dmg: 190, splash: 5.2, vs: { inf: 1, tank: 1.3, gun: 1.4 }, crater: [1.75, .75] },   // crater: [radius, depth] dug when it bursts on the ground
 };
 
 export const BUDGETS = [{ v: 2000, n: '2k' }, { v: 4000, n: '4k' }, { v: 8000, n: '8k' }, { v: 1e9, n: '∞' }];
