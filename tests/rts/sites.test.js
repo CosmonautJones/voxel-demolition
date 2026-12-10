@@ -22,15 +22,16 @@ module.exports = async (page, t) => {
         out.none = S.siteAt(10, 10);
       }
     }
-    // flatten a Village house: a barrage of 36 howitzer shells over its footprint at four heights (six barely dent one)
+    // flatten a Village house: a seeded barrage of 54 howitzer shells over its footprint, floor to roof (six barely dent one)
     RTS.actions.setMap(0); await settle();
     const U = await import('./js/rts/units.js'), { WPN } = await import('./js/rts/config.js');
     const i = S.sites.findIndex(s => s.kind === 'house'), s = S.sites[i], cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2;
     out.aliveBefore = S.siteAlive(i);
-    for (let k = 0; k < 36; k++) { U.blast(cx + (k % 3 - 1) * 2.2, [.5, 2.5, 4, 6][k / 9 | 0], cz + ((k / 3 | 0) % 3 - 1) * 2.2, WPN.arty, 1, null, null); RTS.tick(1 / 30, 4); }
+    const rnd = Math.random; let q = 777; Math.random = () => { q |= 0; q = q + 0x6D2B79F5 | 0; let x = Math.imul(q ^ q >>> 15, 1 | q); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+    for (let k = 0; k < 54; k++) { U.blast(cx + (k % 3 - 1) * 2.2, [.5, 2.5, 4, 5.5, 7, 8.5][k / 9 | 0], cz + ((k / 3 | 0) % 3 - 1) * 2.2, WPN.arty, 1, null, null); RTS.tick(1 / 30, 4); }
     for (let k = 0; k < 120; k++) RTS.tick(1 / 30, 3);
-    N.navAll();
-    out.aliveAfter = S.siteAlive(i);
+    Math.random = rnd; N.navAll();
+    out.aliveAfter = S.siteAlive(i); out.left = S.siteLeft(i);
     return out;
   });
   for (const m of r.maps) t.eq(m.bodies, 0, `mapsStillSettle: map ${m.i} has no falling bodies`);
@@ -45,5 +46,5 @@ module.exports = async (page, t) => {
   t.ok(barns.every(s => s.doors >= 1), `barns have doors: ${barns.map(s => s.doors)}`);
   t.ok(r.barnIs >= 0 && r.barnAt === r.barnIs, `siteAtFindsBarn: ${r.barnAt} = ${r.barnIs}`);
   t.eq(r.none, -1, 'siteAt in the open is -1');
-  t.ok(r.aliveBefore && !r.aliveAfter, `siteDiesWhenFlattened: before ${r.aliveBefore}, after ${r.aliveAfter}`);
+  t.ok(r.aliveBefore && !r.aliveAfter, `siteDiesWhenFlattened: before ${r.aliveBefore}, after ${r.aliveAfter} (${(r.left * 100).toFixed(0)}% left)`);
 };

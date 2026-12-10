@@ -74,11 +74,12 @@ const roofed = k => {
   for (let y = f + 9; y < e; y++) if (W.mat[idx(x, y, z)]) return true;
   return false;
 };
-export function siteAlive(i) {
-  const s = sites[i]; if (!s || !s.n0) return false;
+export function siteLeft(i) {   // the share of its ground floor that can still be stood in under cover
+  const s = sites[i]; if (!s || !s.n0) return 0;
   let n = 0; for (const k of s.cells) if (walk[k] && roofed(k)) n++;
-  return n >= s.n0 * .4;
+  return n / s.n0;
 }
+export const siteAlive = i => siteLeft(i) >= .4;
 export function claimSlot(i, u) {   // the nearest free slot to him
   const s = sites[i]; if (!s) return null; let best = null, bd = 1e9;
   for (const q of s.slots) { if (q.by !== null && q.by !== u.id) continue; const d = Math.hypot(q.x - u.x, q.z - u.z); if (d < bd) { bd = d; best = q; } }
