@@ -7,9 +7,9 @@ import { W, idx, addVox, delVox, raycast, damageSphere, solidW } from '../world.
 import { fx, burst, puff, emit, fires, VOXM } from '../fx.js';
 import { boom, tone, sample } from '../audio.js';
 import { TEAMS, TYPES, WPN, ZONES, ZZ, GRID } from './config.js';
-import { soldierGeo, legGeo, makeTank, makeGun, SS } from './models.js';
+import { soldierGeo, legGeo, headlessGeo, gibParts, makeTank, makeGun, SS } from './models.js';
 import { flowDir, groundAt, canWalk, navAround, buildField } from './nav.js';
-import { scorch } from './map.js';
+import { scorch, blood } from './map.js';
 import { shake, hotspot, cam } from './camera.js';
 
 export const units = [];
@@ -21,7 +21,7 @@ const tmp = { x: 0, z: 0, d: 0 };
 const MAXI = 700;
 const bodyIM = {}, legIM = [];
 for (let t = 0; t < 2; t++) {
-  for (const k of ['rifle', 'rocket']) { const m = new THREE.InstancedMesh(soldierGeo(t, k), VOXM, MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); bodyIM[t + k] = m; }
+  for (const k of ['rifle', 'rocket']) for (const h of ['', 'h']) { const m = new THREE.InstancedMesh(h ? headlessGeo(t, k) : soldierGeo(t, k), VOXM, h ? MAXI / 2 : MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); bodyIM[t + k + h] = m; }
   const l = new THREE.InstancedMesh(legGeo(t), VOXM, MAXI * 2); l.count = 0; l.castShadow = true; l.frustumCulled = false; scene.add(l); legIM.push(l);
 }
 // rings under every unit, so the sides read at a glance from high up; health bars over the hurt
@@ -100,7 +100,7 @@ function dropUnit(i) {
   if (u.V) { const k = vehicles.indexOf(u.V); if (k >= 0) vehicles.splice(k, 1); }
   units.splice(i, 1);
 }
-export function clearUnits(team) { for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) dropUnit(i); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
+export function clearUnits(team) { for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) dropUnit(i); for (let i = gibs.length - 1; i >= 0; i--) if (team == null || gibs[i].team === team) gibs.splice(i, 1); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
 export function resetStats() { stats.lost = [0, 0]; stats.value = [0, 0]; stats.shots = 0; stats.kills = [0, 0]; stats.feed.length = 0; clock = 0; }
 export const alive = t => units.reduce((n, u) => n + (u.alive && u.team === t ? 1 : 0), 0);
 export const strength = t => units.reduce((n, u) => n + (u.alive && u.team === t ? u.T.cost / u.T.squad * (u.hp / u.T.hp) : 0), 0);
@@ -213,7 +213,7 @@ function stepShots(dt) {
 function impact(s, x, y, z, u) {
   const w = s.w;
   if (s.kind === 'bullet' || s.kind === 'mg') {
-    if (u) { hurt(u, w.dmg * (w.vs[u.kind] ?? 1) * (.75 + Math.random() * .5), s.vx * .05, 1.2, s.vz * .05, s.src); if (u.kind !== 'inf') fx(x, y, z, 0, 1, 0, .25, .12, .9, 0); }
+    if (u) { hurt(u, w.dmg * (w.vs[u.kind] ?? 1) * (.75 + Math.random() * .5), s.vx * .05, 1.2, s.vz * .05, s.src, 'shot'); if (u.kind !== 'inf') fx(x, y, z, 0, 1, 0, .25, .12, .9, 0); }
     else {
       damageSphere(x, y, z, w.r, w.pw, 0, 0, 0, .5, true);
       if (Math.random() < .35) puff(x, y, z, 1, .15, .35);
@@ -242,27 +242,50 @@ export function blast(x, y, z, w, team, src, direct) {
     if (d >= R && u !== direct) continue;
     const f = u === direct ? 1 : Math.pow(1 - d / R, 1.2), ff = u.team === team ? .6 : 1;
     const l = d || 1, kick = 4 + 9 * f;
-    hurt(u, w.dmg * f * (w.vs[u.kind] ?? 1) * ff, dx / l * kick, 3 + 7 * f, dz / l * kick, src);
+    hurt(u, w.dmg * f * (w.vs[u.kind] ?? 1) * ff, dx / l * kick, 3 + 7 * f, dz / l * kick, src, 'blast', f * w.dmg / 100);
   }
 }
 
-function hurt(u, dmg, kx, ky, kz, src) {
+function hurt(u, dmg, kx, ky, kz, src, why = 'fire', sev = 0) {
   if (!u.alive || dmg <= 0) return;
   u.hp -= dmg; u.dmgT = 3;
   if (src && src.alive && !u.tgt) { u.tgt = src; u.think = .4; }
-  if (u.hp <= 0) { if (src) stats.kills[src.team]++; kill(u, kx, ky, kz, 'fire'); }
+  if (u.hp <= 0) { if (src) stats.kills[src.team]++; kill(u, kx, ky, kz, why, sev); }
 }
 
 const FNAME = { rifle: 'rifleman', rocket: 'rocket trooper', tank: 'tank', arty: 'howitzer' };
-function kill(u, kx, ky, kz, why) {
+function kill(u, kx, ky, kz, why, sev = 0) {
   if (!u.alive) return;
   u.alive = false; u.hp = 0; u.deadT = 0; u.tgt = null;
   stats.lost[u.team]++; stats.value[u.team] += u.T.cost / u.T.squad;
-  if (u.kind === 'inf') {
+  if (u.kind === 'inf') {   // how a toy soldier dies depends on what hit him: blown to his blocks, legs taken off, a head shot away, or just knocked flat
     u.fx = kx; u.fy = ky; u.fz = kz; u.spin = (Math.random() - .5) * 10; u.fall = 0; u.fdir = Math.random() < .5 ? -1 : 1;
-    const P = TEAMS[u.team].pal;
-    for (let k = 0; k < 3; k++) { C1.setHex(k ? P.uni : P.top); emit(u.x, u.y + 1, u.z, kx * .3 + (Math.random() - .5) * 2, 2 + Math.random() * 2, kz * .3 + (Math.random() - .5) * 2, C1.r, C1.g, C1.b, .09, false); }
-    if (why === 'debris') sample('flesh', .25, { x: u.x, y: u.y, z: u.z }, .03, 1, 80);
+    u.rx = 0; u.wx = 0; u.rxT = null; u.legs = 3; u.head = true; u.piv = 0; u.landed = false;
+    const P = TEAMS[u.team].pal, pos = { x: u.x, y: u.y + 1, z: u.z }, r = Math.random();
+    if (why === 'crush' || sev > .75 + r * .5) {   // in pieces
+      const soft = why === 'crush' ? .35 : 1;
+      u.gibbed = true; spawnGibs(u, kx, ky, kz, soft, ['head', 'torso', 'armL', 'armR', 'legL', 'legR', 'gun']);
+      bleed(u.x, u.y + 1, u.z, why === 'crush' ? 12 : 26, kx, ky, kz, soft);
+      blood(u.x + (Math.random() - .5) * .6, groundAt(u.x, u.z), u.z + (Math.random() - .5) * .6, .5 + Math.random() * .3 + (why === 'crush' ? .25 : 0));
+      sample('gore', .55, pos, .03, .85 + Math.random() * .3, 30);
+    } else if (sev > .35 + r * .4 || why === 'debris' && Math.random() < .5) {   // the legs go one way, the rest cartwheels the other
+      const lose = Math.random() < .55 ? 3 : Math.random() < .5 ? 1 : 2;
+      spawnGibs(u, kx * .7, ky * .6, kz * .7, .8, [lose & 1 ? 'legL' : '', lose & 2 ? 'legR' : '']);
+      u.legs = 3 & ~lose;
+      if (!u.legs) { u.piv = 1.05; u.y += 1.05; }   // without legs he turns about his middle
+      u.fy = ky * 1.1 + 2.5; u.fx *= .8; u.fz *= .8; u.wx = u.fdir * (8 + Math.random() * 9);
+      bleed(u.x, u.y + (u.piv ? 0 : .7), u.z, 14, kx, ky, kz, .8);
+      sample('gore', .5, pos, .03, 1 + Math.random() * .2, 30);
+    } else if (why === 'shot' && Math.random() < .35) {   // a head shot: off comes the helmet, and what is in it
+      u.head = false; spawnGibs(u, kx * .35, 2.5, kz * .35, 1, ['head']);
+      bleed(u.x, u.y + 1.35, u.z, 8, kx, 2, kz, .5);
+      sample('flesh', .45, pos, .04, 1.1, 40);
+    } else {
+      if (why === 'blast') u.wx = u.fdir * (2.5 + sev * 9);   // a near miss still sends him head over heels
+      bleed(u.x, u.y + 1.1, u.z, why === 'shot' ? 3 : 6, kx, ky, kz, .4);
+      if (why === 'debris') sample('flesh', .25, pos, .03, 1, 80);
+    }
+    for (let k = 0; k < 3; k++) { C1.setHex(k ? P.uni : P.top); emit(u.x, u.y + 1, u.z, kx * .3 + (Math.random() - .5) * 2, 2 + Math.random() * 2, kz * .3 + (Math.random() - .5) * 2, C1.r, C1.g, C1.b, .25, false); }
     return;
   }
   // a vehicle or gun goes up
@@ -384,7 +407,7 @@ function stepUnit(u, dt) {
   if (move) moveUnit(u, dt, e); else u.moving = Math.max(0, u.moving - dt * 4);
   if (u.kind === 'inf') u.walkT += dt * u.moving * T.speed * 2.2;
   // tanks run down enemy infantry in their way
-  if (u.kind === 'tank' && u.moving > .3) for (const o of units) if (o.alive && o.kind === 'inf' && o.team !== u.team && Math.hypot(o.x - u.x, o.z - u.z) < 1.5) kill(o, Math.sin(u.h) * 4, 2, Math.cos(u.h) * 4, 'debris');
+  if (u.kind === 'tank' && u.moving > .3) for (const o of units) if (o.alive && o.kind === 'inf' && o.team !== u.team && Math.hypot(o.x - u.x, o.z - u.z) < 1.5) kill(o, Math.sin(u.h) * 4, 2, Math.cos(u.h) * 4, 'crush');
 }
 
 function moveUnit(u, dt, e) {
@@ -442,20 +465,91 @@ const wrap = a => a - Math.round(a / 6.2832) * 6.2832;
 const clampA = (a, m) => a > m ? m : a < -m ? -m : a;
 function turnTo(u, want, rate, dt) { const d = wrap(want - u.h); u.h += clampA(d, rate * dt); if (u.kind !== 'tank') u.aim = u.h; return wrap(want - u.h); }
 
+// ───────────────────────── gore: a soldier's own blocks, thrown loose, tumbling, bleeding and settling where they land
+const gibs = [], gibIM = new Map(), MAXG = 1400, GIBCAP = 320, BLOOD = [0x8a0f0c, 0x6a0808, 0xa3170f];
+const LX = new THREE.Vector3(), UP = new THREE.Vector3();
+function gibMesh(key, geo) {
+  let m = gibIM.get(key);
+  if (!m) { m = new THREE.InstancedMesh(geo, VOXM, GIBCAP); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; scene.add(m); gibIM.set(key, m); if (!geo.boundingBox) geo.computeBoundingBox(); }
+  return m;
+}
+function spawnGibs(u, kx, ky, kz, spd, names) {
+  const parts = gibParts(u.team, u.type), c = Math.cos(u.h), s = Math.sin(u.h);
+  for (const n of names) {
+    if (!n) continue;
+    const leg = n[0] === 'l' && n[1] === 'e', p = parts[leg ? 'leg' : n], px = leg ? (n === 'legL' ? -.105 : .105) : p[1], py = p[2], pz = p[3];
+    const ox = px * c + pz * s, oz = -px * s + pz * c, oy = py - 1, R = () => Math.random() - .5;   // offset from his middle, which way the part flies out
+    if (gibs.length >= MAXG) gibs.shift();
+    gibs.push({
+      key: u.team + u.type + (leg ? 'leg' : n), geo: p[0], team: u.team, r: p[4], t: 0, rest: false, splat: false, drip: 1.2 + Math.random(),
+      x: u.x + ox, y: u.y + py, z: u.z + oz,
+      vx: (kx * (.25 + Math.random() * .35) + ox * 7 + R() * 2.5) * spd, vy: (ky * (.45 + Math.random() * .45) + oy * 4 + 2 + Math.random() * 3) * spd, vz: (kz * (.25 + Math.random() * .35) + oz * 7 + R() * 2.5) * spd,
+      q: new THREE.Quaternion().setFromAxisAngle(YAX, u.h), ax: (R() * 22 + (Math.random() < .5 ? -6 : 6)) * Math.max(.6, spd), ay: R() * 14 * spd, az: (R() * 22 + (Math.random() < .5 ? -6 : 6)) * Math.max(.6, spd),
+    });
+    gibMesh(u.team + u.type + (leg ? 'leg' : n), p[0]);
+  }
+}
+function bleed(x, y, z, n, kx, ky, kz, spd) {
+  for (let k = 0; k < n; k++) {
+    C1.setHex(BLOOD[k % 3]);
+    emit(x + (Math.random() - .5) * .3, y + (Math.random() - .5) * .4, z + (Math.random() - .5) * .3, (kx * .35 + (Math.random() - .5) * 5) * spd, (1.5 + Math.random() * 4 + ky * .25) * spd, (kz * .35 + (Math.random() - .5) * 5) * spd, C1.r, C1.g, C1.b, .18 + Math.random() * .2, false);
+  }
+}
+function settle(b) {   // come to rest on whichever face is most nearly down, and never on end
+  const bb = b.geo.boundingBox, E = [0, 1, 2].map(a => bb.max.getComponent(a) - bb.min.getComponent(a)), long = E.indexOf(Math.max(...E)); let best = -1, ax = 0, sg = 1;
+  for (let a = 0; a < 3; a++) {
+    if (a === long) continue;
+    LX.set(a === 0 ? 1 : 0, a === 1 ? 1 : 0, a === 2 ? 1 : 0).applyQuaternion(b.q);
+    const sc = Math.abs(LX.y) / (E[a] || 1);
+    if (sc > best) { best = sc; ax = a; sg = LX.y >= 0 ? 1 : -1; UP.copy(LX); }
+  }
+  Q.setFromUnitVectors(UP, V2.set(0, sg, 0)); b.q.premultiply(Q);
+  b.h = sg > 0 ? -bb.min.getComponent(ax) : bb.max.getComponent(ax);
+  b.y = groundAt(b.x, b.z) + b.h; b.rest = true;
+}
+function stepGibs(dt) {
+  for (let i = gibs.length - 1; i >= 0; i--) {
+    const b = gibs[i]; b.t += dt;
+    if (b.t > 42) { b.y -= dt * .25; if (b.t > 45) { gibs.splice(i, 1); continue; } }
+    if (b.rest) continue;
+    b.vy -= 9.81 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    const w = Math.hypot(b.ax, b.ay, b.az); if (w > .01) { Q.setFromAxisAngle(V1.set(b.ax / w, b.ay / w, b.az / w), w * dt); b.q.premultiply(Q); }
+    if (b.drip > 0) { b.drip -= dt; if (Math.random() < dt * 22) { C1.setHex(BLOOD[i % 3]); emit(b.x, b.y, b.z, b.vx * .2, b.vy * .2, b.vz * .2, C1.r, C1.g, C1.b, .14 + Math.random() * .1, false); } }
+    const g = groundAt(b.x, b.z);
+    if (b.y < g + b.r) {
+      b.y = g + b.r;
+      if (b.vy < -3 && !b.splat && b.drip > -1) { b.splat = true; blood(b.x, g, b.z, .25 + Math.random() * .25); }
+      b.vy = -b.vy * .28; b.vx *= .5; b.vz *= .5; b.ax *= .45; b.ay *= .45; b.az *= .45;
+      if (b.vy < 1.2 && b.vx * b.vx + b.vz * b.vz < .5) settle(b);
+    }
+    if (b.x < .3 || b.z < .3 || b.x > GRID * VS - .3 || b.z > GRID * VS - .3) gibs.splice(i, 1);
+  }
+}
+
 // ───────────────────────── after physics: debris that hit a vehicle, the dead falling, everything drawn
 export function afterPhysics(dt) {
   for (const V of vehicles) { if (V.hitT > 0) V.hitT -= dt; if (V.hp < 20) { const u = V.u; if (u.alive) hurt(u, (20 - V.hp) * 70, 0, 0, 0, null); V.hp = 20; } }
 }
 
 export function stepDead(dt) {
+  stepGibs(dt);
   for (let i = units.length - 1; i >= 0; i--) {
     const u = units[i]; if (u.alive) continue;
     u.deadT += dt;
     if (u.kind === 'inf') {
-      const g = groundAt(u.x, u.z);
+      if (u.gibbed) { if (u.deadT > 44) units.splice(i, 1); continue; }
+      const g = groundAt(u.x, u.z) + (u.piv ? .17 : 0);
       if (u.fy !== 0 || u.y > g + .01) {   // thrown by a blast, then lying where he lands
-        u.fy -= 9.81 * dt; u.x += u.fx * dt; u.z += u.fz * dt; u.y += u.fy * dt; u.h += u.spin * dt;
-        if (u.y <= g) { u.y = g; u.fy = 0; u.fx *= .3; u.fz *= .3; u.spin = 0; if (Math.abs(u.fx) + Math.abs(u.fz) < .2) { u.fx = u.fz = 0; } }
+        u.fy -= 9.81 * dt; u.x += u.fx * dt; u.z += u.fz * dt; u.y += u.fy * dt; u.h += u.spin * dt; u.rx += u.wx * dt;
+        if (u.legs < 3 && Math.random() < dt * 24) { C1.setHex(BLOOD[i % 3]); emit(u.x, u.y + (u.piv ? 0 : .7), u.z, u.fx * .2, u.fy * .2, u.fz * .2, C1.r, C1.g, C1.b, .15 + Math.random() * .1, false); }
+        if (u.y <= g) {
+          if (!u.landed) { u.landed = true; blood(u.x, g - (u.piv ? .17 : 0), u.z, u.legs < 3 || !u.head ? .55 + Math.random() * .3 : .3 + Math.random() * .2); if (u.fy < -5) puff(u.x, g + .1, u.z, 2, .4, .6); }
+          u.y = g; u.fy = 0; u.fx *= .3; u.fz *= .3; u.spin = 0; u.wx = 0; if (Math.abs(u.fx) + Math.abs(u.fz) < .2) { u.fx = u.fz = 0; }
+        }
+      }
+      if (!u.wx) {   // tip over, or finish the somersault, flat on his front or back
+        if (u.rxT == null) u.rxT = u.rx === 0 ? u.fdir * Math.PI / 2 * .98 : Math.round((u.rx - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+        const d = u.rxT - u.rx; u.rx += Math.abs(d) < dt * 5 ? d : Math.sign(d) * dt * 5;
       }
       u.fall = Math.min(1, u.fall + dt * 3.2);
       if (u.deadT > 40) { u.y -= dt * .3; if (u.deadT > 44) units.splice(i, 1); }
@@ -468,20 +562,22 @@ export function stepDead(dt) {
 }
 
 export function draw() {
-  const cnt = { '0rifle': 0, '0rocket': 0, '1rifle': 0, '1rocket': 0 }, lc = [0, 0];
+  const cnt = {}, lc = [0, 0]; for (const k in bodyIM) cnt[k] = 0;
   let nr = 0, nb = 0; infList.length = 0;
   const camQ = camera.quaternion;
   for (const u of units) {
     if (u.kind === 'inf') {
-      const key = u.team + u.type, im = bodyIM[key], k = cnt[key]++;
-      if (k >= MAXI) continue;
+      if (u.gibbed) continue;
+      const key = u.team + u.type + (u.head === false ? 'h' : ''), im = bodyIM[key], k = cnt[key]++;
+      if (k >= im.instanceMatrix.count) continue;
       const bob = u.alive ? Math.abs(Math.sin(u.walkT * 2.6)) * .045 * u.moving : 0;
       M1.makeRotationY(u.h).setPosition(u.x, u.y + bob, u.z);
-      if (!u.alive) { M2.makeRotationX(u.fdir * u.fall * Math.PI / 2 * .98); M1.multiply(M2); }
+      if (!u.alive) { M2.makeRotationX(u.rx); M1.multiply(M2); if (u.piv) { M2.makeTranslation(0, -u.piv, 0); M1.multiply(M2); } }
       else if (u.type === 'rocket' && u.recoil > 0) { M2.makeRotationX(-u.recoil * .12); M1.multiply(M2); }
       im.setMatrixAt(k, M1);
       const sw = u.alive ? Math.sin(u.walkT * 2.6) * .7 * u.moving : (u.fall * .3);
       for (let s = 0; s < 2; s++) {
+        if (!u.alive && !(u.legs & (1 << s))) continue;
         M2.makeRotationX(s ? sw : -sw).setPosition(s ? .105 : -.105, 10 * SS, 0); M3.multiplyMatrices(M1, M2);
         legIM[u.team].setMatrixAt(lc[u.team]++, M3);
       }
@@ -506,6 +602,9 @@ export function draw() {
   }
   for (const k in bodyIM) { bodyIM[k].count = cnt[k]; bodyIM[k].instanceMatrix.needsUpdate = true; }
   for (let t = 0; t < 2; t++) { legIM[t].count = lc[t]; legIM[t].instanceMatrix.needsUpdate = true; }
+  for (const m of gibIM.values()) m.count = 0;
+  for (const b of gibs) { const m = gibIM.get(b.key); if (m.count < GIBCAP) m.setMatrixAt(m.count++, M1.compose(V1.set(b.x, b.y, b.z), b.q, S1.set(1, 1, 1))); }
+  for (const m of gibIM.values()) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
   ringIM.count = nr; ringIM.instanceMatrix.needsUpdate = true; if (nr) ringIM.instanceColor.needsUpdate = true;
   barBack.count = barFill.count = nb; barBack.instanceMatrix.needsUpdate = barFill.instanceMatrix.needsUpdate = true; if (nb) barFill.instanceColor.needsUpdate = true;
 }

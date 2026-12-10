@@ -90,7 +90,24 @@ export function scorch(x, z, r) {
   scDec.m.setMatrixAt(i, sc4.compose(scP.set(x, .02 + (i % 7) * .002, z), scQ, scS.set(r, 1, r)));
   scDec.m.count = Math.min(SCN, scDec.n); scDec.m.instanceMatrix.needsUpdate = true;
 }
-export function clearScorch() { scDec.n = 0; scDec.m.count = 0; }
+// and the fallen leave theirs: blocky splats of blood, drawn pixel by pixel so they match the blocks
+const BLN = 500, blDec = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 24; const g = c.getContext('2d');
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+    const d = Math.hypot(x - 11.5, y - 11.5) / 11.5, n = hash3(x, y, 5), m = hash3(x >> 2, y >> 2, 9);
+    if (d + (n - .5) * .35 + (m - .5) * .5 > .78) continue;
+    const v = .75 + n * .3; g.fillStyle = `rgba(${105 * v | 0},${10 * v | 0},${9 * v | 0},${d < .5 ? .9 : .75})`; g.fillRect(x, y, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), BLN);
+  m.count = 0; m.renderOrder = 1; m.frustumCulled = false; scene.add(m); return { m, n: 0 };
+})();
+export function blood(x, y, z, r) {
+  const i = blDec.n++ % BLN; scQ.setFromAxisAngle(scY, (Math.random() * 4 | 0) * Math.PI / 2);
+  blDec.m.setMatrixAt(i, sc4.compose(scP.set(x, y + .03 + (i % 5) * .002, z), scQ, scS.set(r, 1, r)));
+  blDec.m.count = Math.min(BLN, blDec.n); blDec.m.instanceMatrix.needsUpdate = true;
+}
+export function clearScorch() { scDec.n = 0; scDec.m.count = 0; blDec.n = 0; blDec.m.count = 0; }
 
 // the deployment zones, washed in each side's colour while the armies are set out
 export const zoneMeshes = ZONES.map(([a, b], t) => {

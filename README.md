@@ -51,6 +51,10 @@ first version is the battle simulator. Orders, economy and base building come la
 - **Units:** riflemen (six to a squad) fire only on what they can see. A rocket team fires into the wall an enemy
   was just seen behind and is the answer to tanks. Tanks fire on armour and walls, rake infantry with the coax gun and
   run them over. The howitzer stays behind its own troops and lobs shells at anything its side has spotted.
+- **Casualties:** soldiers come apart into the blocks they are built from. A close shell or rocket throws helmet, head,
+  torso, arms, legs and rifle separately. A nearer miss takes the legs and sends the rest cartwheeling. A rifle bullet
+  can take the head. A tank simply flattens them. The pieces bleed as they tumble and leave blocky splats where they
+  land, and they clear away after about 40 seconds.
 - **Budget:** each side gets 2,000, 4,000, 8,000 or unlimited points, and Auto-fill spends them on a mixed army.
 - **The end:** a side wins when the other has no one left. Five minutes in, the stronger side wins, or it is a
   stalemate.

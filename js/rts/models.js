@@ -40,6 +40,40 @@ export function legGeo(team) {
 }
 export function deadGeo(team, kind) { return soldierGeo(team, kind); }
 
+// ───────────────────────── a man in pieces: each part centred on its own origin so it tumbles about itself
+const RED = 0x6e0b0b, RED2 = 0x9a1812;
+const gibPal = P => [P.uni, P.dark, 0xe0b48e, P.helm, 0x2b2d30, 0x5d6b3e, P.top, 0x6b5a3e, RED, RED2];
+// a body that has lost its head: the standing model with a bloody stump at the collar
+export function headlessGeo(team, kind) {
+  return memo(`hl${team}${kind}`, () => {
+    const L = [[-3, 10, -2, 6, 2, 4, 2], [-3, 12, -2, 6, 7, 4, 1], [-5, 15, -1, 2, 4, 3, 1, 1], [-2, 12, -4, 4, 5, 2, 8], [-1, 19, -1, 2, 1, 2, 9], [-2, 18, -2, 4, 1, 4, 10]];
+    if (kind === 'rocket') L.push([-5, 12, -1, 2, 3, 3, 1, 1], [2, 21, -7, 2, 2, 14, 6], [2, 21, -8, 2, 2, 1, 5], [2, 21, 7, 2, 2, 1, 5], [3, 18, 0, 2, 3, 2, 3]);
+    else L.push([-4, 13, 0, 2, 2, 5, 1, 1], [-2, 13, 5, 1, 2, 2, 3], [1, 13, 5, 1, 2, 2, 3], [0, 14, -3, 1, 2, 13, 5], [0, 13, 1, 1, 1, 3, 5]);
+    return voxGeo(SS, gibPal(TEAMS[team].pal), L, 0, 0, 0);
+  });
+}
+// part: [geometry, centre in the standing man's frame (m), resting half-height (m)]
+export function gibParts(team, kind) {
+  return memo(`g${team}${kind}`, () => {
+    const pal = gibPal(TEAMS[team].pal), part = (L, cx, cy, cz, r) => [voxGeo(SS, pal, L, cx, cy, cz), cx * SS, cy * SS, cz * SS, r];
+    const out = {
+      head: part([[-2, 19, -2, 4, 3, 4, 3], [-3, 21, -3, 6, 2, 6, 4], [-2, 23, -2, 4, 1, 4, 7], [-1, 18, -1, 2, 1, 2, 9]], 0, 21, 0, .16),
+      torso: part([[-3, 10, -2, 6, 2, 4, 2], [-3, 12, -2, 6, 7, 4, 1], [-2, 12, -4, 4, 5, 2, 8], [-2, 19, -2, 4, 1, 4, 10], [-2, 9, -1, 4, 1, 2, 9], [-3, 15, -1, 1, 3, 3, 9], [2, 15, -1, 1, 3, 3, 9]], 0, 14.5, -1, .17),
+      leg: part([[-1, 0, -2, 2, 10, 3, 1], [-1, 0, -2, 2, 2, 4, 2], [-1, 10, -2, 2, 1, 3, 9]], 0, 5.5, -.5, .09),
+    };
+    if (kind === 'rocket') {
+      out.armL = part([[-5, 15, -1, 2, 4, 3, 1], [-5, 12, -1, 2, 3, 3, 1], [-5, 19, -1, 2, 1, 3, 9]], -4, 16, .5, .08);
+      out.armR = part([[3, 15, -1, 2, 4, 3, 1], [3, 12, -1, 2, 3, 3, 1], [3, 18, 0, 2, 3, 2, 3], [3, 19, -1, 2, 1, 1, 9]], 4, 16, .5, .08);
+      out.gun = part([[2, 21, -7, 2, 2, 14, 6], [2, 21, -8, 2, 2, 1, 5], [2, 21, 7, 2, 2, 1, 5]], 3, 22, 0, .08);
+    } else {
+      out.armL = part([[-5, 15, -1, 2, 4, 3, 1], [-4, 13, 0, 2, 2, 5, 1], [-2, 13, 5, 1, 2, 2, 3], [-5, 19, -1, 2, 1, 3, 9]], -3, 16, 2, .08);
+      out.armR = part([[3, 15, -1, 2, 4, 3, 1], [2, 13, 0, 2, 2, 5, 1], [1, 13, 5, 1, 2, 2, 3], [3, 19, -1, 2, 1, 3, 9]], 3, 16, 2, .08);
+      out.gun = part([[0, 14, -3, 1, 2, 13, 5], [0, 13, 1, 1, 1, 3, 5]], .5, 14.5, 3.5, .06);
+    }
+    return out;
+  });
+}
+
 // ───────────────────────── tank: hull, turret and barrel, each its own mesh so the turret can traverse and the gun recoil
 export function makeTank(team) {
   const P = TEAMS[team].pal;
