@@ -32,11 +32,16 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ![Voxel Front on the Farmland map](shots/voxel-front.jpg)
 
+| | |
+| --- | --- |
+| ![Both armies' plans on the Village: flanks, and squads sent into the houses nearest the middle](shots/vf-plans.jpg) | ![Blue riflemen holding a house, firing from its windows](shots/vf-house.jpg) |
+
 A second game on the same engine: a miniature war on a table top, seen through a tilt-shift lens. Two armies, blue
 in the west and red in the east, are set out in their deployment zones; press Fight and they find their way to
 each other through a destructible village, old town or farmland. Shells open walls, tanks ram through hedges and
-houses, and a building that loses enough of itself comes down under the same structural solver as the sandbox. This
-first version is the battle simulator. Orders, economy and base building come later.
+houses, and a building that loses enough of itself comes down under the same structural solver as the sandbox. Before
+the fight you can plan each squad's route and send infantry into buildings to hold them. Economy and base building
+come later.
 
 | Input | Action |
 | --- | --- |
@@ -57,7 +62,18 @@ first version is the battle simulator. Orders, economy and base building come la
   torso, arms, legs and rifle separately. A nearer miss takes the legs and sends the rest cartwheeling. A rifle bullet
   can take the head. A tank simply flattens them. The pieces bleed as they tumble and leave blocky splats where they
   land, and they clear away after about 40 seconds.
-- **Budget:** each side gets 2,000, 4,000, 8,000 or unlimited points, and Auto-fill spends them on a mixed army.
+- **Plans:** before the fight, the Route tool (5) gives a squad waypoints to march through. Squads on a route push
+  on, firing as they go, and stop to fight only when an enemy they can see is within 12 m or they have lost half
+  their men. At the last point they hold, and after 20 quiet seconds go hunting. Squads without a route hunt the
+  nearest enemy as before. Routes fade as the battle starts; P shows them again.
+- **Line of sight and cover:** everyone fires only on what they can see; walls, hedges and buildings block the view
+  (glass does not), and bullets are real projectiles that hit whatever is in the way. Riflemen in a fight look for a
+  wall, hedge or car between them and the enemy and crouch behind it, so they are harder to hit.
+- **Buildings:** a route that ends on a house, office, tower or barn sends infantry in through the door. They take
+  the windows and fire out of them, one squad of a side to a building. Bring the building down and they come out
+  hunting.
+- **Budget:** each side gets 2,000, 4,000, 8,000 or unlimited points, and Auto-fill spends them on a mixed army and
+  gives it plans: some squads hold, some swing round a flank, and up to two take the buildings nearest the middle.
 - **The end:** a side wins when the other has no one left. Five minutes in, the stronger side wins, or it is a
   stalemate.
 - **How it is drawn:** the board is 96 m across, a 480² voxel grid. The tilt-shift is a two-pass blur whose radius grows
