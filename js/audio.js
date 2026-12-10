@@ -127,6 +127,10 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
 const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
+// One gain per clip, measured, not guessed: the loudness an ear would report (K-weighted, as in ITU-R BS.1770) of a
+// single sound's loudest eighth of a second, or of a bed's or a track's whole length, brought to one figure for each of
+// the three kinds and held back where that would push the clip past full scale. A clip not listed is matched by its peak.
+const GAIN = { beam: 1.28, blast: 2.81, bomb_whistle: 1.08, boom1: 1.45, boom2: 1.96, brute_punch: 1.49, charge_plant: 1.19, collapse: .89, creak: 7.93, death: .51, dread: 1.39, fire: 4.9, flare: 7.61, flesh: .88, flyby: 1.42, fuel_boom: .84, glass: .96, gore: 1.89, hit_conc: 4.77, hit_steel: 1.29, hit_wood: .75, hole_open: 1.17, horn: 2.65, hose: 6.69, jet: 13.01, land: 1.48, lose: 1.35, meteor: .86, mg: 7.1, mg2: 10.91, missile: .61, music: .72, music_calm: .79, music_fight: .93, music_menu: .79, nuke: .89, nuke_siren: .44, orbital_charge: 1.83, place: .91, ric: 1.21, rifle: 13.57, rocket: .67, rubble: .89, shotgun: 3.06, step_c1: 3.72, step_c2: 2.82, step_d1: 3.23, step_d2: 4.94, tank_loop: .67, tank_shot: 2.02, titan_roar: .7, wave_clear: 1.49, win: .86, wind: 27.08, zom1: .61, zom2: .84, zom3: .64, zom_bite: .57 };
 const LATE = new Set(['flyby', 'bomb_whistle', 'meteor', 'orbital_charge', 'hole_open', 'charge_plant', 'tank_shot', 'fuel_boom', 'death', 'wave_clear', 'win', 'lose', 'brute_punch', 'titan_roar', 'missile', 'flare', 'nuke_siren']);   // these are fetched the first time each is asked for; until one arrives, whatever played before it does
 const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
 const smp = {}, smpAt = {}, lp = {}, asked = {};
@@ -137,7 +141,7 @@ function loadOne(n) {
   fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0, i0 = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     while (i0 < d.length && Math.abs(d[i0]) < pk * .03) i0++;   // the silence in front is skipped, and every clip is brought to the same peak
-    smp[n] = { b, t0: Math.max(0, i0 / b.sampleRate - .004), k: pk > .01 ? .9 / pk : 1 };
+    smp[n] = { b, t0: Math.max(0, i0 / b.sampleRate - .004), k: GAIN[n] || (pk > .01 ? .9 / pk : 1) };
   }).catch(() => {});
 }
 function loadLoop(n) {   // a bed that is not in LOOP is fetched the first time something raises it
@@ -145,7 +149,7 @@ function loadLoop(n) {   // a bed that is not in LOOP is fetched the first time 
   fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(OUT); s.start();
-    lp[n] = { g: g.gain, r: s.playbackRate, k: pk > .002 ? .9 / pk : 1, v: 0, q: 1 };
+    lp[n] = { g: g.gain, r: s.playbackRate, k: GAIN[n] || (pk > .002 ? .9 / pk : 1), v: 0, q: 1 };
   }).catch(() => {});
 }
 export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1) and speed; false until its recording has arrived
@@ -164,7 +168,7 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   if (!Number.isFinite(v) || v < .004) return true;
   if (pos && hidden(pos, sp.dist)) { v *= .5; cut = Math.min(cut || 20000, 1100); }   // and behind a wall it is dull and half as loud
   smpAt[n] = now;
-  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.4, v * m.k);
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
   s.connect(g); g.connect(to); g.connect(revIn);
   s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0); return true;   // a blast a long way off arrives after the sight of it
@@ -179,7 +183,7 @@ export function voice(n, vol, pos, rate = 1, most = 2) {
   const sp = spatialParams(pos, 0), d = sp.dist, wall = hidden(pos, d), v = vol / (1 + (d / 7) ** 2) * (wall ? .45 : 1);
   if (voices.length >= most || v < .012) return true;
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate;
-  f.type = 'lowpass'; f.frequency.value = Math.min(wall ? 900 : 20000, Math.max(600, 9000 / (1 + d / 9))); g.gain.value = Math.min(1.2, v * m.k);
+  f.type = 'lowpass'; f.frequency.value = Math.min(wall ? 900 : 20000, Math.max(600, 9000 / (1 + d / 9))); g.gain.value = Math.min(1.2, v) * m.k;
   s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); g.connect(revIn); s.start(0, m.t0); voices.push(now + (m.b.duration - m.t0) / rate * .8); return true;
 }
 
@@ -221,7 +225,7 @@ export function music(name, vol = .2) {   // '' for none
   fetch(new URL(`../snd/${name}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i += 5) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     const g = AC.createGain(); g.gain.value = 0; g.connect(masterG);
-    mus.b = b; mus.g = g; mus.k = pk > .01 ? .9 / pk : 1; mus.busy = false; musPass(b, g, 0, Math.min(b.duration, (PART[name] || [0, 1e9])[1]), true);
+    mus.b = b; mus.g = g; mus.k = GAIN[name] || (pk > .01 ? .9 / pk : 1); mus.busy = false; musPass(b, g, 0, Math.min(b.duration, (PART[name] || [0, 1e9])[1]), true);
   }).catch(() => { mus.busy = false; mus.bad[name] = 1; mus.name = ''; });
 }
 

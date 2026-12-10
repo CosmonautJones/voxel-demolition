@@ -69,6 +69,8 @@ export const S = {
   mode: 'foot',
   beamT: 0,
   recoil: 0,
+  kick: 0,       // how far the guns have thrown the view up and not yet given back
+  drawT: 0,      // seconds left of a weapon coming up into the hand
   view: 0,       // where the picture is taken from: 0 your own eyes, 1 overhead, 2 the director
   wheel: false,  // the weapon wheel is open: the game crawls and the pointer steers the wheel
   heat: 0,       // how hot the machine gun's barrel is, 0 to 1

@@ -64,7 +64,7 @@ document.addEventListener('mousemove', e => {
   if (S.wheel) { wheelAim(wh.x + e.movementX, wh.y + e.movementY); return; }
   const k = .0022 * settings.sens * (1 - .45 * S.adsT);
   pl.yaw -= e.movementX * k;
-  pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5);
+  const p0 = pl.pitch; pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5); if (pl.pitch < p0) S.kick = Math.max(0, S.kick - (p0 - pl.pitch));   // pulling down against the climb is not given back twice
 });
 
 export function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
@@ -77,7 +77,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
     if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
     else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
   } else if (btn === 0) { S.firing = true; fire(); }
-  else if (btn === 2 && S.weapon === 10) S.ads = true;   // the machine gun comes up to the eye while the button is held
+  else if (btn === 2 && S.weapon === 10) S.ads = touchUI ? !S.ads : true;   // the machine gun comes up to the eye while the button is held; on a phone the Aim button switches it
   else if (btn === 2 && S.weapon === 9) { S.hoseKind = (S.hoseKind + 1) % 4; say('HOSE: ' + matter.kinds[S.hoseKind].toUpperCase(), 1.1); tone('square', 700 + S.hoseKind * 120, 520, .05, .03); drawBar(); }
 }
 
@@ -185,7 +185,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BUILDS.length) { build.item = d; tone('square', 950, 700, .04, .025); } }
     else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
-    else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d) tone('square', 950, 700, .04, .025); S.weapon = d; S.firing = false; }
+    else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d) { tone('square', 950, 700, .04, .025); S.drawT = .2; } S.weapon = d; S.firing = false; }
   } else if (on) {
     if (c === 'KeyE') { if (S.mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
     else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
@@ -242,7 +242,7 @@ const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 export function drawBar() {
   const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;
   cl.toggle('jet', jetOn || drv); cl.toggle('brute', big); cl.toggle('mis', mission.on && jetOn);
-  altEl.textContent = build.on ? 'Done' : jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : 'Smash'; altEl.style.display = !drv && (build.on || jetOn || big || S.weapon === 0 || S.weapon === 9) ? '' : 'none'; fireEl.textContent = build.on ? 'Place' : big ? 'Punch' : 'Fire';
+  altEl.textContent = build.on ? 'Done' : jetOn ? (mission.on ? 'Bomb' : 'Nuke') : big ? 'Slam' : S.weapon === 9 ? 'Next' : S.weapon === 10 ? 'Aim' : 'Smash'; altEl.style.display = !drv && (build.on || jetOn || big || S.weapon === 0 || S.weapon === 9 || S.weapon === 10) ? '' : 'none'; fireEl.textContent = build.on ? 'Place' : big ? 'Punch' : 'Fire';
   { const ic = build.on ? BUILDS[build.item].icon : WICON[S.weapon]; if (swapEl.dataset.ic !== ic) { swapEl.dataset.ic = ic; swapEl.innerHTML = ICON[ic]; } }
   const nm = jetOn || big || drv ? '' : build.on ? BUILDS[build.item].name : S.weapon === 9 ? 'Hose: ' + matter.kinds[S.hoseKind] : WNAME[S.weapon];
   if (nm !== wnameEl.textContent) { wnameEl.textContent = nm; wnameEl.style.animation = 'none'; wnameEl.offsetWidth; wnameEl.style.animation = ''; }
@@ -472,7 +472,7 @@ if (touchUI) {
         S.tS = dx / SR; S.tF = -dy / SR; knobEl.style.transform = `translate(${dx}px,${dy}px)`;
       } else if (t.identifier === lookId) {
         const k = .0052 * settings.sens;
-        pl.yaw -= (t.clientX - lx) * k; pl.pitch = clampv(pl.pitch - (t.clientY - ly) * k * (settings.invY ? -1 : 1), -1.5, 1.5); lx = t.clientX; ly = t.clientY;
+        const p0 = pl.pitch; pl.yaw -= (t.clientX - lx) * k; pl.pitch = clampv(pl.pitch - (t.clientY - ly) * k * (settings.invY ? -1 : 1), -1.5, 1.5); lx = t.clientX; ly = t.clientY; if (pl.pitch < p0) S.kick = Math.max(0, S.kick - (p0 - pl.pitch));
       }
     }
   };

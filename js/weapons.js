@@ -234,14 +234,17 @@ export function updateSwing(dt) {
     if (!S.swing.hit && t >= .48) { S.swing.hit = true; strike(S.swing.heavy); }
     if (t >= 1) S.swing = null;
   }
-  const bob = Math.sin(S.walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4);
+  if (S.drawT > 0) S.drawT = Math.max(0, S.drawT - dt);
+  const dip = (S.drawT / .2) ** 2 * .32, q = Math.max(dt, .001);   // a weapon comes up from below as it is drawn, and trails a little behind a turning view
+  swX += (clampv((pl.yaw - swY0) / q * .012, -.05, .05) - swX) * Math.min(1, dt * 9); swV += (clampv((swP0 - pl.pitch) / q * .012, -.04, .04) - swV) * Math.min(1, dt * 9); swY0 = pl.yaw; swP0 = pl.pitch;
+  const bob = Math.sin(S.walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4) - dip;
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
-  hammer.visible = S.weapon === 0; gun.visible = S.weapon > 0 && S.weapon < 6 || S.weapon === 9; gun.position.set(.3, -.26 + bob, -.62 + S.recoil * .12); gun.rotation.x = S.recoil * .14;
+  hammer.visible = S.weapon === 0; gun.visible = S.weapon > 0 && S.weapon < 6 || S.weapon === 9; gun.position.set(.3 + swX, -.26 + bob + swV, -.62 + S.recoil * .12); gun.rotation.x = S.recoil * .14;
   hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob, S.recoil * .1);
   const az = S.adsT, cyc = clampv(cool[10] / CD[10], 0, 1);   // az: how far up to the eye the gun is; cyc: 1 as a round goes, 0 when the next is due
-  mgun.visible = S.weapon === 10; mgun.position.set(.22 * (1 - az), lerp(-.2, -.088, az) + bob * (1 - az), lerp(-.4, -.52, az) + S.recoil * .05); mgun.rotation.set(S.recoil * .04, 0, Math.sin(performance.now() * .09) * .012 * S.recoil);
+  mgun.visible = S.weapon === 10; mgun.position.set((.22 + swX) * (1 - az), lerp(-.2, -.088, az) + (bob + swV) * (1 - az), lerp(-.4, -.52, az) + S.recoil * .05); mgun.rotation.set(S.recoil * .04, 0, Math.sin(performance.now() * .09) * .012 * S.recoil);
   mgBolt.position.z = Math.sin(cyc * Math.PI) * .05; mgBelt.position.x = cyc * .016; mgHot.material.opacity = Math.max(0, S.heat - .35) * 1.3;
-  const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set(.25, -.23 + bob, -.42 + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
+  const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set(.25 + swX, -.23 + bob + swV, -.42 + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
 }
 
 // ───────────────────────── long-range aim & soldier/vehicle ray intersection
@@ -374,6 +377,7 @@ export function shotgun() {
     const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .04, su = Math.cos(a) * r, sv = Math.sin(a) * r;
     let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1, hx = 0, hy = 0, hz = 0; if (t < 0) t = 45;
+    const tg = dy < -.001 ? (.02 - o.y) / dy : 1e9; let ground = tg < t; if (ground) { t = tg; wall = false; }
     const h2 = dx * dx + dz * dz;
     if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
       const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
@@ -381,10 +385,11 @@ export function shotgun() {
       if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (mission.zom && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
     }
     if (who >= 0) { const h = hits.get(who) || [0, 0, 0, 0, 0]; h[0] += t < 20 ? 2 : 1; h[1]++; h[2] += hx; h[3] += hy; h[4] += hz; hits.set(who, h); }   // weight, pellets, and where they landed on him
-    else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) { damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); puff(x, y, z, 2, .2, .7); } fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
+    else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) { const m = matAt(x + dx * HALF, y + dy * HALF, z + dz * HALF); damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); puff(x, y, z, 2, .2, .7); landed(m, x, y, z, t); } fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
+    else if (ground && who < 0 && k % 2 === 0) dirt(o.x + dx * t, o.z + dz * t, t);
     tracer(mx, my, mz, dx, dy, dz, t, .022, 230, 5);
   }
-  for (const i of [...hits.keys()].filter(i => hits.get(i)[0] > 1).sort((a, b) => b - a)) { const h = hits.get(i); hooks.npcKill(i, aimD.x, aimD.z, 1.4, 3, h[2] / h[1], h[3] / h[1], h[4] / h[1]); }
+  for (const i of [...hits.keys()].filter(i => hits.get(i)[0] > 1).sort((a, b) => b - a)) { const h = hits.get(i); hooks.npcKill(i, aimD.x, aimD.z, 1.4, 3, h[2] / h[1], h[3] / h[1], h[4] / h[1]); hitTick(); }
   for (const V of vehicles) if (V.hp > 0 && !V.tank && V.hitT <= 0) {
     const q = V.g.position, u = (q.x - o.x) * aimD.x + (q.y + 1 - o.y) * aimD.y + (q.z - o.z) * aimD.z;
     if (u > 0 && u < 30 && Math.hypot(o.x + aimD.x * u - q.x, o.y + aimD.y * u - q.y - 1, o.z + aimD.z * u - q.z) < 1.4) { V.hitT = .25; if (--V.hp <= 0) hooks.vehDie(V); }
@@ -392,7 +397,7 @@ export function shotgun() {
   for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
   muzzle(.25, -.2, -.98, 1.5); emit(mx - aimD.x * .4, my, mz - aimD.z * .4, tv.x * 2.4 + Math.random() - .5, 2.2 + Math.random(), tv.z * 2.4 + Math.random() - .5, .7, .1, .08, .22, false);
   if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
-  S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); pl.pitch = Math.min(1.5, pl.pitch + .018); hooks.npcHear(pl.x, pl.z, 45);
+  S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); climb(.03, .012); hooks.npcHear(pl.x, pl.z, 45);
 }
 
 // The machine gun: held down it fires twelve rounds a second, each its own ray with a little scatter that grows as the
@@ -402,24 +407,26 @@ export function machineGun() {
   tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
   const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .011 * (1 + S.recoil) * (1 - .6 * S.adsT), su = Math.cos(a) * r, sv = Math.sin(a) * r;
   let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
-  let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 120); const wall = t >= 0; if (t < 0) t = 120;
+  let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 120), wall = t >= 0; if (t < 0) t = 120;
+  const tg = dy < -.001 ? (.02 - o.y) / dy : 1e9, ground = tg < t; if (ground) { t = tg; wall = false; }   // the ground stops a round too
   const f = foeRayT(o.x, o.y, o.z, dx, dy, dz, t), who = foeI, hx = o.x + dx * (f < 0 ? t : f), hy = o.y + dy * (f < 0 ? t : f), hz = o.z + dz * (f < 0 ? t : f);
   if (f >= 0) {
     t = f;
-    if (who >= 0) { const q = who * NS; hooks.npcKill(who, dx, dz, .7, 3, hx - nP[q], hy - nP[q + 1], hz - nP[q + 2]); }
+    if (who >= 0) { const q = who * NS; hooks.npcKill(who, dx, dz, .7, 3, hx - nP[q], hy - nP[q + 1], hz - nP[q + 2]); hitTick(); }
     else for (const V of vehicles) if (V.hp > 0 && !V.tank && (V.g.position.x - hx) ** 2 + (V.g.position.y + 1 - hy) ** 2 + (V.g.position.z - hz) ** 2 < 9) { fx(hx, hy, hz, (Math.random() - .5) * 5, 2 + Math.random() * 3, (Math.random() - .5) * 5, .25, .25, 1, -9); if ((V.hp -= .12) <= 0) hooks.vehDie(V); break; }
   } else if (wall) {
+    const m = matAt(hx + dx * HALF, hy + dy * HALF, hz + dz * HALF);
     damageSphere(hx, hy, hz, .3, 170, dx, dy, dz, 1.2, true); puff(hx, hy, hz, 2, .2, .6);
     fx(hx, hy, hz, (Math.random() - .5) * 5, 1 + Math.random() * 3, (Math.random() - .5) * 5, .22, .25, 1, -9);
-    sample('ric', Math.min(.5, 4 / (4 + t)), { x: hx, y: hy, z: hz }, 0, 1, 130);
-  }
+    landed(m, hx, hy, hz, t);
+  } else if (ground) dirt(hx, hz, t);
   const sx = .2 * (1 - S.adsT), sy = .15 - .07 * S.adsT, mx = o.x + aimD.x * .9 + tv.x * sx - tv2.x * sy, my = o.y + aimD.y * .9 + tv.y * sx - tv2.y * sy, mz = o.z + aimD.z * .9 + tv.z * sx - tv2.z * sy, e = Math.hypot(hx - mx, hy - my, hz - mz) || 1;
   tracer(mx, my, mz, (hx - mx) / e, (hy - my) / e, (hz - mz) / e, e, .04);
   emit(mx - aimD.x * .45, my, mz - aimD.z * .45, tv.x * 2.6 + Math.random() - .5, 2 + Math.random() * 1.5, tv.z * 2.6 + Math.random() - .5, .85, .62, .2, .16, false);   // the spent case
   muzzle(.22 * (1 - S.adsT), -.19 + .1 * S.adsT, -1.12, 1 - .35 * S.adsT);
   if (!auto('mg2', .3, CD[10]) && !auto('mg', .3, CD[10])) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
   S.heat = Math.min(1, S.heat + .04);
-  S.recoil = Math.min(1.2, S.recoil + .32 * (1 - .35 * S.adsT)); S.shake = Math.min(.03, S.shake + .006); pl.pitch = Math.min(1.5, pl.pitch + .0035); hooks.npcHear(pl.x, pl.z, 45);
+  S.recoil = Math.min(1.2, S.recoil + .32 * (1 - .35 * S.adsT)); S.shake = Math.min(.03, S.shake + .006); climb(.0042 * (1 - .4 * S.adsT), .0026); hooks.npcHear(pl.x, pl.z, 45);
 }
 
 export function airstrike(x, z, dx, dz) {
@@ -488,13 +495,32 @@ function hose() {   // the matter hose: sand, water or lava appears above whatev
   if (Math.random() < .12) boom(.05, 2600, .1);
 }
 
-const crossEl = document.getElementById('cross'); let crossS = 1, smokeT = 0, beamWas = false;
+const crossEl = document.getElementById('cross'); let crossS = 1, smokeT = 0, beamWas = false, tickT = 0, swX = 0, swV = 0, swY0 = 0, swP0 = 0;
+function climb(up, side) {   // a gun throws the view up and a little aside. What it threw up is remembered and given back once the firing stops
+  if (S.view) return;
+  const a = Math.min(up, 1.5 - pl.pitch); pl.pitch += a; S.kick += a; pl.yaw += (Math.random() - .5) * side;
+}
+function hitTick() { crossEl.classList.add('tick'); tickT = .09; }   // a small white cross for a round that found someone; a kill turns it red
+function matAt(x, y, z) {   // what the block at this place is made of, or 0
+  const vx = Math.floor(x * INV), vy = Math.floor(y * INV), vz = Math.floor(z * INV);
+  return vx >= 0 && vx < W.NX && vy >= 0 && vy < W.yUse && vz >= 0 && vz < W.NZ ? W.mat[idx(vx, vy, vz)] : 0;
+}
+function landed(m, x, y, z, t) {   // the sound of a round arriving: steel rings, anything else gives its own sound, quieter with distance
+  const pos = { x, y, z };
+  if (m === STEEL || !m) sample('ric', Math.min(m ? .5 : .25, 4 / (4 + t)), pos, 0, 1, m ? 130 : 260); else playMatImpact(m, 1, pos, Math.min(.6, 3 / (4 + t)));
+}
+function dirt(x, z, t) {   // a round into the ground: a spurt of dust and a dull thud
+  puff(x, .08, z, 2, .25, .7); fx(x, .08, z, (Math.random() - .5) * 3, 2 + Math.random() * 3, (Math.random() - .5) * 3, .2, .35, .15, -9);
+  boom(Math.min(.1, 1 / (4 + t)), 700, .06, { x, y: 0, z }, 0);
+}
 export function updateWeapons(dt) {
   torch.intensity = S.torch && S.mode === 'foot' ? 130 : 0;
   if (torch.intensity) { camera.getWorldDirection(tv); torch.position.copy(camera.position).addScaledVector(tv, .2); torch.target.position.copy(camera.position).addScaledVector(tv, 6); torch.target.updateMatrixWorld(); }
   for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
   S.recoil *= Math.exp(-9 * dt);
   const mg = S.weapon === 10 && S.mode === 'foot' && !build.on; if (!mg) S.ads = false;
+  if (S.kick > 0 && !(mg && S.firing)) { const r = Math.min(S.kick, (S.kick * 7 + .02) * dt); S.kick -= r; pl.pitch -= r; }   // the view comes back down to where it was
+  if (tickT > 0 && (tickT -= dt) <= 0) crossEl.classList.remove('tick');
   if (S.heat > 0) {   // the barrel cools, quicker once the firing stops, and smokes while it is hot and quiet
     S.heat = Math.max(0, S.heat - dt * (S.firing && mg ? .03 : .16));
     if (mg && !S.firing && S.heat > .3 && (smokeT -= dt) <= 0) { smokeT = .09; camera.getWorldDirection(tv); tv2.set(1, 0, 0).applyQuaternion(camera.quaternion); const sx = .2 * (1 - S.adsT); puff(camera.position.x + tv.x * .95 + tv2.x * sx, camera.position.y + tv.y * .95 - .12, camera.position.z + tv.z * .95 + tv2.z * sx, 1, .03, .1 + .14 * S.heat); }

@@ -44,6 +44,7 @@
   #note{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(92vw,720px);padding:5px 12px;border-radius:10px;background:var(--glass);border:1px solid var(--line);color:var(--steel);font-size:13.5px;text-align:center;pointer-events:none}
   #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 62%,rgba(10,14,22,.24) 100%)}
   #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-4px;border:1.5px solid #fff;border-radius:50%;mix-blend-mode:difference;pointer-events:none}
+  #cross.tick{width:14px;height:14px;margin:-8px;border-width:0;border-radius:0;transform:rotate(45deg);mix-blend-mode:normal;background:linear-gradient(#fff 0 0) center/100% 2px no-repeat,linear-gradient(#fff 0 0) center/2px 100% no-repeat}
   #cross.hit{width:18px;height:18px;margin:-10px;border-color:var(--alarm);border-radius:0;transform:rotate(45deg);mix-blend-mode:normal;border-width:0;background:linear-gradient(var(--alarm) 0 0) center/100% 2.5px no-repeat,linear-gradient(var(--alarm) 0 0) center/2.5px 100% no-repeat}
   /* weapon wheel: while it is held open the game crawls and the pointer steers the ring; letting go takes what is lit */
   #wheel{position:fixed;left:50%;top:50%;--w:min(540px,94vmin);width:var(--w);height:var(--w);margin:calc(var(--w)/-2) 0 0 calc(var(--w)/-2);pointer-events:none;z-index:5}
@@ -212,8 +213,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=20","./js/audio.js":"./js/audio.js?v=20","./js/buildings.js":"./js/buildings.js?v=20","./js/cinema.js":"./js/cinema.js?v=20","./js/constants.js":"./js/constants.js?v=20","./js/fx.js":"./js/fx.js?v=20","./js/matter.js":"./js/matter.js?v=20","./js/mission.js":"./js/mission.js?v=20","./js/physics.js":"./js/physics.js?v=20","./js/render.js":"./js/render.js?v=20","./js/state.js":"./js/state.js?v=20","./js/ui.js":"./js/ui.js?v=20","./js/vehicles.js":"./js/vehicles.js?v=20","./js/weapons.js":"./js/weapons.js?v=20","./js/world.js":"./js/world.js?v=20"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=21","./js/audio.js":"./js/audio.js?v=21","./js/buildings.js":"./js/buildings.js?v=21","./js/cinema.js":"./js/cinema.js?v=21","./js/constants.js":"./js/constants.js?v=21","./js/fx.js":"./js/fx.js?v=21","./js/matter.js":"./js/matter.js?v=21","./js/mission.js":"./js/mission.js?v=21","./js/physics.js":"./js/physics.js?v=21","./js/render.js":"./js/render.js?v=21","./js/state.js":"./js/state.js?v=21","./js/ui.js":"./js/ui.js?v=21","./js/vehicles.js":"./js/vehicles.js?v=21","./js/weapons.js":"./js/weapons.js?v=21","./js/world.js":"./js/world.js?v=21"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=20"></script>
+<script type="module" src="./js/main.js?v=21"></script>
 </body>
 </html>
