@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { renderer, camera } from '../render.js';
 import { raycast } from '../world.js';
 import { VOXM } from '../fx.js';
-import { TEAMS, TYPES, ORDER, BUDGETS } from './config.js';
+import { TEAMS, TYPES, ORDER, BUDGETS, MAP_M, ZONES, ZZ } from './config.js';
 import { soldierGeo, legGeo, makeTank, makeGun, SS } from './models.js';
 import { MAPS } from './map.js';
 import { cam, groundPick } from './camera.js';
@@ -11,7 +11,9 @@ import { TS } from './post.js';
 import { units, ghost, canPlace, removeGroupAt, armyCost, stats, alive, strength } from './units.js';
 
 const $ = id => document.getElementById(id);
-export const ui = { team: 0, tool: 'rifle', budget: 1, hover: null, msgT: 0, sel: null };   // sel: the squad whose route is being drawn
+export const ui = { team: 0, tool: 'rifle', budget: 1, hover: null, msgT: 0, sel: null };   // team: the side Auto-fill and Clear act on; sel: the squad whose route is being drawn
+export const sideAt = x => x < MAP_M / 2 ? 0 : 1;   // a unit dropped in the west is blue's, in the east red's
+const shown = () => ui.hover ? sideAt(ui.hover[0]) : ui.team;   // the side the cards show: the zone under the pointer
 let A = null;   // the actions main.js hands over
 
 // ───────────────────────── unit portraits, drawn once by the game's own renderer
@@ -45,8 +47,7 @@ export function initUI(actions) {
   A = actions;
   $('maps').innerHTML = MAPS.map((m, i) => `<button data-map="${i}" title="${m.blurb}">${m.name}</button>`).join('');
   $('budgets').innerHTML = BUDGETS.map((b, i) => `<button data-bud="${i}">${b.n}</button>`).join('');
-  $('cards').innerHTML = ORDER.map((k, i) => `<button class="card" data-tool="${k}"><img alt=""><span class="nm">${TYPES[k].name}</span><span class="ct">${TYPES[k].cost}</span><span class="bl">${TYPES[k].blurb}</span><kbd>${i + 1}</kbd></button>`).join('')
-    + `<button class="card wide" data-tool="route"><img alt="" src="${ROUTE_ICON}"><span class="nm">Route</span><span class="bl">Click a squad, then the map. Click a building to hold it.</span><kbd>5</kbd></button>`;
+  $('cards').innerHTML = ORDER.map((k, i) => `<button class="card" data-tool="${k}"><img alt=""><span class="nm">${TYPES[k].name}</span><span class="ct">${TYPES[k].cost}</span><span class="bl">${TYPES[k].blurb}</span><kbd>${i + 1}</kbd></button>`).join('');
   $('maps').onclick = e => { const b = e.target.closest('button'); if (b) A.setMap(+b.dataset.map); };
   $('budgets').onclick = e => { const b = e.target.closest('button'); if (b) { ui.budget = +b.dataset.bud; refresh(); } };
   $('cards').onclick = e => { const b = e.target.closest('button'); if (b) pickTool(b.dataset.tool); };
@@ -74,11 +75,7 @@ export function refresh() {
   document.body.dataset.phase = ph;
   document.querySelectorAll('#maps button').forEach(b => b.classList.toggle('on', +b.dataset.map === A.map()));
   document.querySelectorAll('#budgets button').forEach(b => b.classList.toggle('on', +b.dataset.bud === ui.budget));
-  document.querySelectorAll('#cards .card').forEach(b => {
-    const k = b.dataset.tool; b.classList.toggle('on', k === ui.tool); if (k === 'route') return;
-    b.querySelector('img').src = thumbs[ui.team + k] || '';
-    b.classList.toggle('poor', TYPES[k].cost > budgetLeft(ui.team));
-  });
+  cards();
   $('sides').innerHTML = TEAMS.map((T, t) => {
     const B = BUDGETS[ui.budget].v, c = armyCost(t), n = units.filter(u => u.team === t).length;
     return `<button data-team="${t}" class="side ${t ? 'red' : 'blue'} ${ui.team === t ? 'on' : ''}"><b>${T.name}</b><span>${n} unit${n === 1 ? '' : 's'}</span><i><s style="width:${B > 1e8 ? 0 : Math.min(100, c / B * 100)}%"></s></i><em>${c.toLocaleString()}${B > 1e8 ? '' : ' / ' + B.toLocaleString()}</em></button>`;
@@ -92,6 +89,15 @@ export function refresh() {
   $('fightHint').textContent = alive(0) && alive(1) ? 'Both armies are ready' : !alive(0) && !alive(1) ? 'Place both armies, or press Auto-fill for each side' : `${TEAMS[alive(0) ? 1 : 0].name} has no army yet`;
 }
 
+function cards() {   // the unit cards, in the colours of the side the next drop would go to
+  const sd = shown();
+  document.querySelectorAll('#cards .card').forEach(b => {
+    const k = b.dataset.tool, src = thumbs[sd + k] || ''; b.classList.toggle('on', k === ui.tool);
+    const im = b.querySelector('img'); if (im.getAttribute('src') !== src) im.src = src;
+    b.classList.toggle('poor', TYPES[k].cost > budgetLeft(sd));
+  });
+}
+
 export function say(s, t = 2.2) { const m = $('msg'); m.textContent = s; m.style.opacity = 1; ui.msgT = t; }
 
 // ───────────────────────── placing and removing on the board
@@ -99,33 +105,32 @@ export function bindBoard(el) {
   let down = null;
   el.addEventListener('pointermove', e => {
     if (A.phase() !== 'setup' || e.pointerType === 'touch') return;
-    const p = groundPick(e.clientX, e.clientY); ui.hover = p ? [p.x, p.z] : null;
+    const was = shown(), p = groundPick(e.clientX, e.clientY); ui.hover = p ? [p.x, p.z] : null;
+    if (shown() !== was) cards();
   });
-  el.addEventListener('pointerleave', () => { ui.hover = null; });
+  el.addEventListener('pointerleave', () => { const was = shown(); ui.hover = null; if (shown() !== was) cards(); });
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.button, performance.now(), e.shiftKey]; });
   el.addEventListener('pointerup', e => {
     if (!down || A.phase() !== 'setup') { down = null; return; }
     const [x0, y0, btn, t0, sh] = down; down = null;
-    if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 7 || performance.now() - t0 > 600 || sh) return;
-    if (ui.tool === 'route') { routeClick(e.clientX, e.clientY, btn); return; }
-    const p = groundPick(e.clientX, e.clientY); if (!p) return;
-    if (btn === 2) { const k = removeGroupAt(p.x, p.z, ui.team) ?? removeGroupAt(p.x, p.z, 1 - ui.team); if (k) { A.removed(); refresh(); } return; }
+    if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 7 || sh) return;
+    const p = groundPick(e.clientX, e.clientY), long = performance.now() - t0 > 600;
+    const remove = () => { if (!p) return; const k = removeGroupAt(p.x, p.z, 0) ?? removeGroupAt(p.x, p.z, 1); if (k) { A.removed(); refresh(); } };
+    if (long) { if (e.pointerType === 'touch') remove(); return; }   // on a touch screen, a long press takes a squad back
+    if (btn === 2) {   // undo the selected squad's last point (with none left, let go of it); with none selected, take back the squad
+      if (ui.sel != null) { if (!A.undoPoint(ui.sel)) ui.sel = null; refresh(); } else remove();
+      return;
+    }
     if (btn !== 0) return;
-    if (e.pointerType === 'touch') { const k = removeGroupAt(p.x, p.z, ui.team); if (k) { A.removed(); refresh(); return; } }
-    tryPlace(p.x, p.z);
+    const g = p && A.groupAt(p.x, p.z);   // a squad, of either side, under the pointer: select it to route it, or let go of it
+    if (g != null) { ui.sel = ui.sel === g ? null : g; if (ui.sel != null) ui.team = A.placementOf(g)?.team ?? ui.team; refresh(); return; }
+    if (ui.sel != null) { routeClick(e.clientX, e.clientY); return; }
+    if (p) tryPlace(p.x, p.z);
   });
 }
-// the Route tool: click one of your squads to pick it, then the map to add waypoints; a building sends infantry in
-function routeClick(cx, cy, btn) {
-  const g0 = groundPick(cx, cy), p = pickWorld(cx, cy) || g0; if (!p) return;
-  if (btn === 2) {   // undo the last point; with none left, let go of the squad; with no squad picked, remove as usual
-    if (ui.sel != null) { if (!A.undoPoint(ui.sel)) ui.sel = null; refresh(); return; }
-    const k = removeGroupAt(p.x, p.z, ui.team) ?? removeGroupAt(p.x, p.z, 1 - ui.team); if (k) { A.removed(); refresh(); } return;
-  }
-  if (btn !== 0) return;
-  const g = g0 && A.groupAt(g0.x, g0.z, ui.team);
-  if (g != null) { ui.sel = ui.sel === g ? null : g; refresh(); return; }
-  if (ui.sel == null) { say(`Pick one of ${TEAMS[ui.team].name}'s squads first`); return; }
+// with a squad selected, a click on the map adds a waypoint; a building sends infantry in
+function routeClick(cx, cy) {
+  const p = pickWorld(cx, cy) || groundPick(cx, cy); if (!p) return;
   const r = A.addPoint(ui.sel, p.x, p.z);
   if (r === 'occupy') { say('They will take that building and hold it', 1.8); ui.sel = null; }
   else if (r === 'refused') say("Can't send them there", 1.6);
@@ -138,18 +143,18 @@ function pickWorld(cx, cy) {
   const o = rc.ray.origin, d = rc.ray.direction, t = raycast(o.x, o.y, o.z, d.x, d.y, d.z, 600, 4000);
   return t >= 0 ? { x: o.x + d.x * (t + .05), z: o.z + d.z * (t + .05) } : null;
 }
-function pickTool(k) { ui.tool = k; if (k !== 'route') ui.sel = null; refresh(); }
-const ROUTE_ICON = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#1d242c"/><path d="M18 74 C34 70 30 44 48 44 S62 22 78 20" fill="none" stroke="#f4f1e8" stroke-width="5" stroke-dasharray="9 7" stroke-linecap="round"/><circle cx="18" cy="74" r="8" fill="#ffc04a"/><circle cx="48" cy="44" r="9" fill="none" stroke="#f4f1e8" stroke-width="4"/><path d="M66 10 h22 v18 h-22 z M66 10 v28" fill="#ffc04a" stroke="#ffc04a" stroke-width="3"/></svg>');
+function pickTool(k) { ui.tool = k; ui.sel = null; refresh(); }
 
-function tryPlace(x, z) {
-  const T = TYPES[ui.tool];
-  if (T.cost > budgetLeft(ui.team)) { say(`Not enough left in ${TEAMS[ui.team].name}'s budget`); return; }
-  if (!canPlace(ui.tool, ui.team, x, z)) { say(`${TEAMS[ui.team].name} deploys inside the ${ui.team ? 'red, east' : 'blue, west'} zone, on open ground`); return; }
-  A.place(ui.tool, ui.team, x, z); refresh();
+function tryPlace(x, z) {   // the zone the unit is dropped in decides its side
+  const T = TYPES[ui.tool], t = sideAt(x), [a, b] = ZONES[t];
+  if (x < a || x > b || z < ZZ[0] || z > ZZ[1]) { say(`Drop units in the blue zone (west) or the red zone (east)`); return; }
+  if (T.cost > budgetLeft(t)) { say(`Not enough left in ${TEAMS[t].name}'s budget`); return; }
+  if (!canPlace(ui.tool, t, x, z)) { say(`Not there: ${TEAMS[t].name}'s units go on open ground inside the zone`); return; }
+  A.place(ui.tool, t, x, z); ui.team = t; refresh();
 }
 export function stepGhost() {
-  if (A.phase() !== 'setup' || !ui.hover || !ui.tool || ui.tool === 'route') { ghost(null); return; }
-  const [x, z] = ui.hover; ghost(ui.tool, ui.team, x, z, canPlace(ui.tool, ui.team, x, z) && TYPES[ui.tool].cost <= budgetLeft(ui.team));
+  if (A.phase() !== 'setup' || !ui.hover || !ui.tool || ui.sel != null) { ghost(null); return; }
+  const [x, z] = ui.hover, t = sideAt(x); ghost(ui.tool, t, x, z, canPlace(ui.tool, t, x, z) && TYPES[ui.tool].cost <= budgetLeft(t));
 }
 
 // ───────────────────────── keys
@@ -157,8 +162,7 @@ export function bindKeys() {
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.repeat) return;
     const ph = A.phase();
-    if (ph === 'setup' && e.code >= 'Digit1' && e.code <= 'Digit4') pickTool(ORDER[+e.code.slice(5) - 1]);
-    else if (ph === 'setup' && e.code === 'Digit5') pickTool('route');
+    if (ph === 'setup' && e.code >= 'Digit1' && e.code <= 'Digit' + ORDER.length) pickTool(ORDER[+e.code.slice(5) - 1]);
     else if (ph === 'setup' && e.code === 'Tab') { e.preventDefault(); ui.team ^= 1; ui.sel = null; refresh(); }
     else if (e.code === 'Escape' && ui.sel != null) { ui.sel = null; refresh(); }
     else if (ph !== 'setup' && e.code === 'KeyP') A.togglePlans();

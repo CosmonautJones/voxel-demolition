@@ -76,7 +76,7 @@ const actions = {
   place(type, team, x, z) { const grp = placeSquad(type, team, x, z); G.placements.push({ type, team, x, z, grp }); },
   removed() { syncPlacements(); },
   // routes: a squad's waypoints, set in setup. A point on a building, for infantry, sends them in and ends the route.
-  groupAt: (x, z, t) => groupAt(x, z, t),
+  groupAt: (x, z, t) => t != null ? groupAt(x, z, t) : groupAt(x, z, 0) ?? groupAt(x, z, 1),   // without a side: either
   selectSquad(g) { ui.sel = g; refresh(); },
   placementOf: g => G.placements.find(p => p.grp === g) || null,
   addPoint(g, x, z) {

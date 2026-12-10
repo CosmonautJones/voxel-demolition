@@ -99,7 +99,7 @@ module.exports = async (page, t) => {
   // the whole board in view for the drop cases
   await page.evaluate(() => {
     const A = RTS.actions; if (RTS.G.phase !== 'setup') A.edit(); A.clearSide(0); A.clearSide(1); RTS.ui.sel = null; RTS.ui.team = 0;
-    Object.assign(RTS.cam, { tx: 52, gx: 52, tz: 44, gz: 44, dist: 92, gdist: 92, yaw: 0, gyaw: 0, pitch: 1.2, gpitch: 1.2 });
+    Object.assign(RTS.cam, { tx: 38, gx: 38, tz: 44, gz: 44, dist: 100, gdist: 100, yaw: 0, gyaw: 0, pitch: 1.2, gpitch: 1.2 });
   });
   await page.waitForTimeout(400);
   await page.keyboard.press('Digit1');
@@ -136,7 +136,7 @@ module.exports = async (page, t) => {
     for (let i = 0; i < d.length; i += 4) { const r = d[i], gr = d[i + 1], b = d[i + 2]; if (b > 110 && b > r + 50 && b > gr + 20) blue++; if (r > 130 && r > b + 60 && r > gr + 50) red++; }
     return { blue, red };
   });
-  let pp = await at(82, 60); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overRed = await tintOf();
-  pp = await at(14, 60); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overBlue = await tintOf();
+  let pp = await at(78, 56); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overRed = await tintOf();
+  pp = await at(18, 56); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overBlue = await tintOf();
   t.ok(overRed.red > 15 && overRed.blue <= 15 && overBlue.blue > 15 && overBlue.red <= 15, `portraitFollowsZone: over red ${JSON.stringify(overRed)}, over blue ${JSON.stringify(overBlue)}`);
 };
