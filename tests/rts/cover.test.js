@@ -8,6 +8,7 @@ module.exports = async (page, t) => {
   const hits = await page.evaluate(async () => {
     const U = await import('./js/rts/units.js'), C = await import('./js/rts/cover.js'), { WPN } = await import('./js/rts/config.js');
     const A = RTS.actions; A.clearSide(0); A.clearSide(1);
+    const rnd = Math.random; let s = 424242; Math.random = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let x = Math.imul(s ^ s >>> 15, 1 | s); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };   // the same 400 shots every run
     const shoot = (u, n) => {
       let hit = 0;
       for (let k = 0; k < n; k++) {
@@ -21,14 +22,14 @@ module.exports = async (page, t) => {
     A.place('rifle', 0, 34.8, 50); const man = RTS.units.find(u => u.team === 0);
     for (const u of RTS.units) if (u !== man) u.alive = false;
     man.x = 10.5; man.z = 40.5; man.y = 0; man.cv = null; man.inCover = false;   // open field first
-    const open = shoot(man, 60);
+    const open = shoot(man, 200);
     man.x = 34.8; man.z = 44.95;
     const top = (await import('./js/rts/nav.js')).coverToward(man.x, man.z, man.x, man.z + 20);
     man.cv = { x: man.x, z: man.z, top, ...C.poseFor(top) }; man.inCover = true;
-    const cover = shoot(man, 60);
-    A.clearSide(0); return { open, cover, top };
+    const cover = shoot(man, 200);
+    Math.random = rnd; A.clearSide(0); return { open, cover, top };
   });
-  t.ok(hits.cover <= hits.open * .6, `coverIsHonest: behind the wall ${hits.cover}/60 hits, in the open ${hits.open}/60`);
+  t.ok(hits.cover <= hits.open * .6, `coverIsHonest: behind the wall ${hits.cover}/200 hits, in the open ${hits.open}/200`);
   t.ok(hits.cover > 0, 'coverIsHonest: but he is not immune');
 
   // a blue squad by the west hedgerow, a red one 12 m beyond it: blue goes to ground behind the hedge
