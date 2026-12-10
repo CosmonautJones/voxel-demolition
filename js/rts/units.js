@@ -24,7 +24,7 @@ const tmp = { x: 0, z: 0, d: 0 };
 const MAXI = 700;
 const bodyIM = {}, legIM = [];
 for (let t = 0; t < 2; t++) {
-  for (const k of ['rifle', 'rocket']) for (const h of ['', 'h']) { const m = new THREE.InstancedMesh(h ? headlessGeo(t, k) : soldierGeo(t, k), VOXM, h ? MAXI / 2 : MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); bodyIM[t + k + h] = m; }
+  for (const k of ['rifle', 'rocket', 'sniper']) for (const h of ['', 'h']) { const m = new THREE.InstancedMesh(h ? headlessGeo(t, k) : soldierGeo(t, k), VOXM, h ? MAXI / 2 : MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); bodyIM[t + k + h] = m; }
   const l = new THREE.InstancedMesh(legGeo(t), VOXM, MAXI * 2); l.count = 0; l.castShadow = true; l.frustumCulled = false; scene.add(l); legIM.push(l);
 }
 // rings under every unit, so the sides read at a glance from high up; health bars over the hurt
@@ -58,6 +58,7 @@ export function formation(type, team, x, z) {
   const T = TYPES[type], f = TEAMS[team].face, out = [];
   if (type === 'rifle') for (let i = 0; i < 6; i++) out.push([x + ((i / 3) | 0) * 1.5 * f - .75 * f, z + (i % 3 - 1) * 1.6]);
   else if (type === 'rocket') for (let i = 0; i < 3; i++) out.push([x, z + (i - 1) * 1.8]);
+  else if (type === 'sniper') for (let i = 0; i < 2; i++) out.push([x, z + (i - .5) * 2]);
   else out.push([x, z]);
   return out.slice(0, T.squad);
 }
@@ -125,6 +126,13 @@ function los(a, b) {
   return t < 0 || t > d - .45 - (b.T.r + .2);
 }
 
+const PRIO = { rocket: -20, sniper: -15, rifle: -10 };   // a sniper's marks: the men who can hurt most first
+// could a man standing at (x, z) see e? (a window he might move to)
+export function seesFrom(x, z, e) {
+  const oy = groundAt(x, z) + 1.45, dx = e.x - x, dy = e.y + midH(e) - oy, dz = e.z - z, d = Math.hypot(dx, dy, dz); if (d < .5) return true;
+  const t = raycast(x + dx / d * .45, oy + dy / d * .45, z + dz / d * .45, dx / d, dy / d, dz / d, d - .45, 1600, GLASS);
+  return t < 0 || t > d - .45 - (e.T.r + .2);
+}
 function acquire(u) {
   const T = u.T; let best = null, bd = 1e9, blind = null, bbd = 1e9;
   const cand = [];
@@ -138,7 +146,9 @@ function acquire(u) {
       continue;
     }
     if (u.slot && Math.abs(wrap(Math.atan2(e.x - u.x, e.z - u.z) - Math.atan2(u.slot.dx, u.slot.dz))) > 1.4) continue;   // at a window he sees only out of it
-    if (d <= T.sight) cand.push([d - (u.type === 'rocket' && e.kind !== 'inf' ? 10 : 0), e, d]);
+    if (d > T.sight) continue;
+    if (u.type === 'sniper') { if (e.kind !== 'tank') cand.push([d + (PRIO[e.type] ?? 0), e, d]); continue; }   // a sniper picks his mark, and leaves tanks alone
+    cand.push([d - (u.type === 'rocket' && e.kind !== 'inf' ? 10 : 0), e, d]);
   }
   if (u.kind === 'gun') { u.tgt = best; u.los = !!best; return; }
   cand.sort((a, b) => a[0] - b[0]);
@@ -264,7 +274,7 @@ function hurt(u, dmg, kx, ky, kz, src, why = 'fire', sev = 0) {
   if (u.hp <= 0) { if (src) stats.kills[src.team]++; kill(u, kx, ky, kz, why, sev); }
 }
 
-const FNAME = { rifle: 'rifleman', rocket: 'rocket trooper', tank: 'tank', arty: 'howitzer' };
+const FNAME = { rifle: 'rifleman', rocket: 'rocket trooper', tank: 'tank', arty: 'howitzer', sniper: 'sniper' };
 function kill(u, kx, ky, kz, why, sev = 0) {
   if (!u.alive) return;
   u.alive = false; u.hp = 0; u.deadT = 0; u.tgt = null; releaseCell(u); u.cv = null; u.inCover = false;
@@ -379,6 +389,14 @@ function rifleShot(u, e, d, spread) {
   fx(ox, oy, oz, 0, .2, 0, .35, .05, 1, 0);
   sample('rifle', .3, { x: ox, y: oy, z: oz }, .02, 1.05 + Math.random() * .2, 30);
 }
+function sniperShot(u, e, d) {
+  u.cd = u.T.rof * (.85 + Math.random() * .3);
+  const ox = u.x + Math.sin(u.h) * .75, oz = u.z + Math.cos(u.h) * .75, oy = u.y + 1.02;
+  fire('snipe', u.team, ox, oy, oz, e.x, e.y + midH(e), e.z, .004 + d * .00005, u);
+  fx(ox, oy, oz, 0, .2, 0, .5, .08, 1, 0);
+  sample('rifle', .55, { x: ox, y: oy, z: oz }, .012, .72 + Math.random() * .08, 60);   // a heavier crack, heard further off
+}
+const shotAt = (u, e, d, spread) => u.type === 'rocket' ? rocketShot(u, e) : u.type === 'sniper' ? sniperShot(u, e, d) : rifleShot(u, e, d, spread);
 function rocketShot(u, e) {
   const T = u.T;
   u.cd = T.rof * (.85 + Math.random() * .3); u.recoil = 1;
@@ -402,8 +420,8 @@ function stepUnit(u, dt) {
     const bear = Math.atan2(dx, dz);
     if (push && u.type === 'rifle') {   // on the march: he fires as he walks, less steadily
       if (shoot && u.los && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < 1.6) rifleShot(u, e, d, 2.2);
-    } else if (push) {   // a rocket man stops for a moment to fire, then goes on
-      if (u.halt > 0) { u.halt -= dt; move = false; turnTo(u, bear, 9, dt); if (shoot && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) rocketShot(u, e); }
+    } else if (push) {   // a rocket man, or a sniper, stops for a moment to fire, then goes on
+      if (u.halt > 0) { u.halt -= dt; move = false; turnTo(u, bear, 9, dt); if (shoot && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) shotAt(u, e, d, 1); }
       else if (shoot && u.los && u.cd <= 0) { u.halt = .4; move = false; }
     }
     // at a window he is up while he has a mark and is about to fire, and for half of every 1.2 s to look; the rest of the time below the sill
@@ -411,7 +429,7 @@ function stepUnit(u, dt) {
     if (push) {} else if (u.slot && !shoot) { move = false; turnTo(u, Math.atan2(u.slot.dx, u.slot.dz), 4, dt); }   // at his window, watching out of it
     else if (shoot) {
       move = false; turnTo(u, bear, 9, dt);
-      if (u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) { if (u.type === 'rifle') rifleShot(u, e, d, 1); else rocketShot(u, e); }
+      if (u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) shotAt(u, e, d, 1);
     }
   } else if (u.kind === 'tank') {
     const want = e ? Math.atan2(dx, dz) : u.h;
@@ -457,10 +475,36 @@ function stepUnit(u, dt) {
   if (u.kind === 'tank' && u.moving > .3) for (const o of units) if (o.alive && o.kind === 'inf' && o.team !== u.team && Math.hypot(o.x - u.x, o.z - u.z) < 1.5) kill(o, Math.sin(u.h) * 4, 2, Math.cos(u.h) * 4, 'crush');
 }
 
+// a sniper with no orders picks a perch within 10 m: cover toward the enemy's side and the clearest view of it. He
+// stays there until nothing has been in sight for 40 s, then goes looking like anyone else.
+function perchDir(u, dt, out) {
+  if (u.perch === undefined) u.perch = pickPerch(u);
+  if (!u.perch) return false;
+  if (u.tgt) u.perchIdle = 0; else if ((u.perchIdle = (u.perchIdle || 0) + dt) > 40) { u.perch = null; return false; }
+  const dx = u.perch.x - u.x, dz = u.perch.z - u.z, l = Math.hypot(dx, dz);
+  if (l < .3) { out.x = out.z = 0; return true; }
+  if (!canWalk(u.perch.x, u.perch.z)) { u.perch = null; return false; }
+  out.x = dx / l; out.z = dz / l; return true;
+}
+function pickPerch(u) {
+  const Z = ZONES[1 - u.team], tx = (Z[0] + Z[1]) / 2, tz = (ZZ[0] + ZZ[1]) / 2;
+  let best = { x: u.x, z: u.z }, bs = -1, bd = 0;
+  for (let dz = -10; dz <= 10; dz++) for (let dx = -10; dx <= 10; dx++) {
+    const x = Math.floor(u.x) + dx + .5, z = Math.floor(u.z) + dz + .5, d = Math.hypot(x - u.x, z - u.z);
+    if (d > 10 || !canWalk(x, z) || units.some(o => o !== u && o.perch && Math.hypot(o.perch.x - x, o.perch.z - z) < 1)) continue;
+    if (coverToward(x, z, tx, tz) < .5) continue;
+    const g = groundAt(x, z) + 1.1, h0 = Math.atan2(tx - x, tz - z); let s = 0;
+    for (let k = -2; k <= 2; k++) { const h = h0 + k * .17, vx = Math.sin(h), vz = Math.cos(h); const r = raycast(x + vx * 1.3, g, z + vz * 1.3, vx, 0, vz, 40, 900, GLASS); if (r < 0) s++; }   // over the cover, toward them
+    if (s > bs || s === bs && d < bd) { bs = s; bd = d; best = { x, z }; }
+  }
+  return best;
+}
+
 function moveUnit(u, dt, e) {
   const T = u.T;
   if (u.cv && !u.inCover) { const l = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) || 1; tmp.x = (u.cv.x - u.x) / l; tmp.z = (u.cv.z - u.z) / l; if (l < .25) { u.x = u.cv.x; u.z = u.cv.z; } }   // to his cover, straight
   else if (routeDir(u, tmp)) { if (!tmp.x && !tmp.z) { u.moving = Math.max(0, u.moving - dt * 4); return; } }   // on his squad's route, or waiting for it
+  else if (u.type === 'sniper' && perchDir(u, dt, tmp)) { if (!tmp.x && !tmp.z) { u.moving = Math.max(0, u.moving - dt * 4); return; } }   // to his perch, or on it
   else flowDir(u.team, u.x, u.z, tmp);
   let dx = tmp.x, dz = tmp.z;
   if (!dx && !dz) {   // no route: walk straight at the enemy, or hold

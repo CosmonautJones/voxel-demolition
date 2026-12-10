@@ -5,6 +5,7 @@
 import { fillField, flowDirF, cellOf, canWalk, doorOpen, nav } from './nav.js';
 import { NC, ZONES, ZZ } from './config.js';
 import { sites, siteAt, siteAlive, claimSlot, freeSlots, retireDoors } from './sites.js';
+import { seesFrom } from './units.js';
 
 export const plans = new Map();
 const cache = new Map();   // key cell*2 + doors -> { F, t, v }: flow fields toward waypoints, shared by every squad going there
@@ -55,23 +56,25 @@ export function threatPoint(team) {
   if (n) return [x / n, z / n];
   const Z = ZONES[1 - team]; return [(Z[0] + Z[1]) / 2, (ZZ[0] + ZZ[1]) / 2];
 }
-// a man whose window has shown nothing for 5 s moves to a free one that has an enemy in front of it
+// a man whose window has shown nothing for 5 s moves to a free one from which he would see an enemy
 function shiftWindows(plan, s, dt) {
   for (const u of all) {
     if (u.grp !== plan.grp || !u.alive || !u.slot) continue;
     u.slotIdle = u.tgt && u.los ? 0 : (u.slotIdle || 0) + dt;
     if (u.slotIdle < 5) continue;
     u.slotIdle = 4;   // look again in a second
-    let best = null, bd = 1e9;
+    const cand = [];
     for (const q of s.slots) {
       if (q.by !== null) continue;
       for (const e of all) {
         if (!e.alive || e.team === u.team) continue;
         const ex = e.x - q.x, ez = e.z - q.z, d = Math.hypot(ex, ez);
-        if (d < bd && d <= u.T.sight && (q.dx * ex + q.dz * ez) / (d || 1) > Math.cos(1.4)) { bd = d; best = q; }
+        if (d <= u.T.sight && (q.dx * ex + q.dz * ez) / (d || 1) > Math.cos(1.4)) cand.push([d, q, e]);
       }
     }
-    if (best) { u.slot.by = null; u.slot = null; best.by = u.id; u.slotQ = best; u.slotIdle = 0; }
+    cand.sort((a, b) => a[0] - b[0]);
+    const hit = cand.slice(0, 6).find(([, q, e]) => seesFrom(q.x, q.z, e));   // the nearest few, by sight
+    if (hit) { const q = hit[1]; u.slot.by = null; u.slot = null; q.by = u.id; u.slotQ = q; u.slotIdle = 0; }
   }
 }
 const doorMid = k => [k % NC + .5, (k / NC | 0) + .5];

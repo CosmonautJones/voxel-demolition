@@ -20,11 +20,18 @@ export function soldierGeo(team, kind) {
       [-3, 12, -2, 6, 7, 4, 1],            // torso
       [-5, 15, -1, 2, 4, 3, 1, 1],         // upper arms
       [-2, 19, -2, 4, 3, 4, 3],            // face
-      [-3, 21, -3, 6, 2, 6, 4],            // helmet
-      [-2, 23, -2, 4, 1, 4, 7],            // its crown, in the team's bright colour: it is what you see from above
+      ...kind === 'sniper' ? [
+        [-3, 21, -3, 6, 1, 6, 1], [-2, 22, -3, 4, 1, 5, 1], [-2, 21, 3, 4, 1, 2, 1],   // a soft cap with a peak
+        [-1, 23, -2, 2, 1, 3, 7]] : [      // its crown
+        [-3, 21, -3, 6, 2, 6, 4],          // helmet
+        [-2, 23, -2, 4, 1, 4, 7]],         // its crown, in the team's bright colour: it is what you see from above
       [-2, 12, -4, 4, 5, 2, 8],            // pack
     ];
-    if (kind === 'rocket') L.push(
+    if (kind === 'sniper') L.push(
+      [-4, 13, 0, 2, 2, 5, 1, 1],
+      [-2, 13, 5, 1, 2, 2, 3], [1, 13, 5, 1, 2, 2, 3],
+      [0, 14, -4, 1, 2, 19, 8], [0, 15, 7, 1, 1, 8, 5], [0, 16, 0, 1, 1, 5, 5], [0, 13, 2, 1, 1, 2, 5]);   // the long rifle: wooden stock, barrel, scope and grip
+    else if (kind === 'rocket') L.push(
       [-5, 12, -1, 2, 3, 3, 1, 1],
       [2, 21, -7, 2, 2, 14, 6], [2, 21, -8, 2, 2, 1, 5], [2, 21, 7, 2, 2, 1, 5],   // the launcher on his right shoulder
       [3, 18, 0, 2, 3, 2, 3]);

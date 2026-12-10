@@ -114,14 +114,16 @@ function setSpeed(s) { G.speed = s; }
 function autofill(t) {
   const B = Math.min(BUDGETS[ui.budget].v, 5200), [a, b] = ZONES[t], f = t ? -1 : 1;
   let left = B - armyCost(t), tries = 0; const from = G.placements.length;
-  const want = left > 3000 ? ['tank', 'rifle', 'rocket', 'rifle', 'arty', 'tank', 'rocket', 'rifle', 'rifle', 'rocket', 'tank', 'rifle'] : ['rifle', 'rocket', 'tank', 'rifle', 'rocket', 'arty', 'rifle'];
+  const want = left > 3000 ? ['tank', 'rifle', 'rocket', 'rifle', 'arty', 'tank', 'sniper', 'rocket', 'rifle', 'rifle', 'rocket', 'tank', 'rifle'] : ['rifle', 'rocket', 'tank', 'rifle', 'sniper', 'rocket', 'arty', 'rifle'];
+  let snipers = G.placements.filter(p => p.team === t && p.type === 'sniper').length;
   for (let i = 0; tries < 400 && left >= 240; tries++) {
     const type = want[i % want.length], T = TYPES[type];
+    if (type === 'sniper' && snipers) { i++; continue; }   // one sniper team an army
     if (T.cost > left) { i++; if (i > want.length * 2) break; continue; }
-    const depth = type === 'arty' ? .15 : type === 'tank' ? .55 : .8, span = (b - a) - 5;
+    const depth = type === 'arty' ? .15 : type === 'sniper' ? .35 : type === 'tank' ? .55 : .8, span = (b - a) - 5;
     const x = (t ? b - 2.5 : a + 2.5) + f * span * (depth * (.6 + Math.random() * .4)) * (t ? 1 : 1), z = ZZ[0] + 5 + Math.random() * (ZZ[1] - ZZ[0] - 10);
     if (!canPlace(type, t, x, z)) continue;
-    actions.place(type, t, x, z); left -= T.cost; i++;
+    actions.place(type, t, x, z); left -= T.cost; i++; if (type === 'sniper') snipers++;
   }
   autoPlans(t, from);
   refresh();
@@ -134,7 +136,7 @@ function autoPlans(t, from) {
   let held = G.placements.filter(p => p.team === t && (p.occ ?? -1) >= 0).length;
   const offSite = (x, z) => { for (let k = 0; k < 9 && siteAt(x, z) >= 0; k++) z += z < mid ? -1 : 1; return z; };   // a flank point never lands on a building
   for (const p of G.placements.slice(from)) {
-    if (p.type === 'arty') continue;
+    if (p.type === 'arty' || p.type === 'sniper') continue;   // guns stay put; snipers find their own perch
     const r = Math.random();
     if (r < .35) continue;
     if (r >= .75 && TYPES[p.type].kind === 'inf' && held < 2) {

@@ -27,7 +27,7 @@ export function makeThumbs() {
   for (let t = 0; t < 2; t++) for (const type of ORDER) {
     const g = new THREE.Group();
     if (TYPES[type].kind === 'inf') {
-      const n = type === 'rifle' ? 2 : 1;
+      const n = TYPES[type].squad > 1 && type !== 'rocket' ? 2 : 1;
       for (let k = 0; k < n; k++) { const m = new THREE.Group(); m.add(new THREE.Mesh(soldierGeo(t, type), VOXM)); for (const s of [-1, 1]) { const l = new THREE.Mesh(legGeo(t), VOXM); l.position.set(s * .105, 10 * SS, 0); l.rotation.x = s * .25; m.add(l); } m.position.set(n > 1 ? (k ? .45 : -.4) : 0, 0, k ? -.6 : 0); g.add(m); }
       g.rotation.y = .7; cm.position.set(0, 1.5, 4.4); cm.lookAt(0, .85, 0);
     } else if (type === 'tank') { const T = makeTank(t); T.turret.rotation.y = .35; g.add(T.g); g.rotation.y = 2.4; cm.position.set(0, 4.2, 8.4); cm.lookAt(0, .7, 0); }
@@ -47,7 +47,7 @@ export function initUI(actions) {
   A = actions;
   $('maps').innerHTML = MAPS.map((m, i) => `<button data-map="${i}" title="${m.blurb}">${m.name}</button>`).join('');
   $('budgets').innerHTML = BUDGETS.map((b, i) => `<button data-bud="${i}">${b.n}</button>`).join('');
-  $('cards').innerHTML = ORDER.map((k, i) => `<button class="card" data-tool="${k}"><img alt=""><span class="nm">${TYPES[k].name}</span><span class="ct">${TYPES[k].cost}</span><span class="bl">${TYPES[k].blurb}</span><kbd>${i + 1}</kbd></button>`).join('');
+  $('cards').innerHTML = ORDER.map((k, i) => `<button class="card${ORDER.length % 2 && i === ORDER.length - 1 ? ' wide' : ''}" data-tool="${k}"><img alt=""><span class="nm">${TYPES[k].name}</span><span class="ct">${TYPES[k].cost}</span><span class="bl">${TYPES[k].blurb}</span><kbd>${i + 1}</kbd></button>`).join('');
   $('maps').onclick = e => { const b = e.target.closest('button'); if (b) A.setMap(+b.dataset.map); };
   $('budgets').onclick = e => { const b = e.target.closest('button'); if (b) { ui.budget = +b.dataset.bud; refresh(); } };
   $('cards').onclick = e => { const b = e.target.closest('button'); if (b) pickTool(b.dataset.tool); };
