@@ -37,7 +37,7 @@ module.exports = async (page, t) => {
   // shiftsToBetterWindow: then red moves round to the east side: a man takes an east window within 12 s
   const sh = await page.evaluate(async ([grps, PUT]) => {
     const put = eval(PUT), men = RTS.units.filter(u => u.grp === grps[0]), east0 = men.filter(u => u.slot && u.slot.dx > 0).length;
-    put(grps[1], 47, 30, 1e9); let at = -1;
+    put(grps[1], 43.5, 30, 1e9); let at = -1;
     for (let k = 0; k < 12 * 30 && at < 0; k++) { RTS.tick(1 / 30, 1); if (men.some(u => u.slot && u.slot.dx > 0)) at = k / 30; }
     return { at, east0 };
   }, [grps, PUT]);
