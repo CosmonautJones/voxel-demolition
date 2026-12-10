@@ -9,6 +9,7 @@ export const walk = new Uint8Array(NC * NC);        // 1: a man can stand here
 export const hgt = new Float32Array(NC * NC);       // the height he stands at (metres)
 export const field = [new Float32Array(NC * NC), new Float32Array(NC * NC)];   // field[t]: distance to the nearest enemy of side t
 export const door = new Uint8Array(NC * NC);        // 1: a doorway, walkable only for squads sent into the building (written by sites.js)
+export const doorOpen = new Uint8Array(NC * NC);    // 1: a doorway that is open now (re-read with the cell: rubble or a wreck closes it)
 export const nav = { ver: 0 };                      // ver: bumped whenever a cell turns walkable or not
 const STEP = 5, HEAD = 9;                           // climbable step and headroom, in voxels
 
@@ -31,8 +32,9 @@ function readCell(cx, cz) {
     wall = r || q;
   }
   const k = cz * NC + cx;
-  const w = pass >= 5 && !wall && !door[k] ? 1 : 0;   // a doorway is walked only by squads sent into the building
+  const raw = pass >= 5 && !wall, w = raw && !door[k] ? 1 : 0, o = raw && door[k] ? 1 : 0;   // a doorway is walked only by squads sent into the building
   if (w !== walk[k]) { walk[k] = w; nav.ver++; }
+  if (o !== doorOpen[k]) { doorOpen[k] = o; nav.ver++; }
   hgt[k] = pass ? hs / pass * VS : 0;
 }
 
@@ -62,7 +64,7 @@ const NODOOR = new Uint8Array(NC * NC);
 const D8 = DX.map((dx, e) => [dx, DZ[e]]);
 export function buildField(t, sources) { fillField(field[t], sources, false); }
 export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, ...] in metres; doors: doorways count as walkable
-  F.fill(1e9); const D = doors ? door : NODOOR;
+  F.fill(1e9); const D = doors ? doorOpen : NODOOR;
   let n = 0;
   const push = (k, d) => {
     let i = n++; heapK[i] = k; heapD[i] = d;
@@ -91,7 +93,7 @@ export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, .
 // which way to go from (x, z) to close on the enemy: toward the neighbouring cell with the smallest distance
 export function flowDir(t, x, z, out) { return flowDirF(field[t], x, z, out, false); }
 export function flowDirF(F, x, z, out, doors) {
-  const ok = doors ? j => walk[j] || door[j] : j => walk[j], cx = Math.min(NC - 1, Math.max(0, x | 0)), cz = Math.min(NC - 1, Math.max(0, z | 0));
+  const ok = doors ? j => walk[j] || doorOpen[j] : j => walk[j], cx = Math.min(NC - 1, Math.max(0, x | 0)), cz = Math.min(NC - 1, Math.max(0, z | 0));
   let best = F[cz * NC + cx], bx = 0, bz = 0;
   for (const [dx, dz] of D8) {
     const ax = cx + dx, az = cz + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;

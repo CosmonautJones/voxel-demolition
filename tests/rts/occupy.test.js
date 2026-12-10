@@ -63,9 +63,9 @@ module.exports = async (page, t) => {
   // hunterIgnoresDoors: thirty seconds of an ordinary battle; nobody without an order to go in stands in a doorway
   // (auto-fill sends some squads into buildings: their men walk through doorways, the rest must not)
   const h = await page.evaluate(async () => {
-    const A = RTS.actions, N = await import('./js/rts/nav.js'); A.edit(); A.setMap(0); A.clearSide(0); A.clearSide(1); A.autofill(0); A.autofill(1); A.fight();
+    const A = RTS.actions, N = await import('./js/rts/nav.js'), R = await import('./js/rts/routes.js'); A.edit(); A.setMap(0); A.clearSide(0); A.clearSide(1); A.autofill(0); A.autofill(1); A.fight();
     let bad = 0, checks = 0;
-    for (let k = 0; k < 30 * 3; k++) { RTS.tick(1 / 30, 10); for (const u of RTS.units) if (u.alive && u.kind === 'inf' && !(u.plan?.occ >= 0)) { checks++; if (N.door[N.cellOf(u.x, u.z)]) bad++; } }
+    for (let k = 0; k < 30 * 3; k++) { RTS.tick(1 / 30, 10); for (const u of RTS.units) if (u.alive && u.kind === 'inf' && R.planOf(u)?.mode !== 'occupy') { checks++; if (N.door[N.cellOf(u.x, u.z)]) bad++; } }
     return { bad, checks };
   });
   t.ok(h.checks > 1000 && h.bad === 0, `hunterIgnoresDoors: ${h.bad} of ${h.checks} looks found a hunter in a doorway`);

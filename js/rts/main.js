@@ -70,7 +70,9 @@ function setPhase(p) {
 }
 const actions = {
   phase: () => G.phase, map: () => G.map, speed: () => G.speed,
-  setMap(i) { if (G.phase !== 'setup' || i === G.map) return; G.map = i; resetWorld(); respawn(); syncPlacements(); refresh(); say(MAPS[i].name + ': ' + MAPS[i].blurb, 3); },
+  setMap(i) {   // squads that fit stay; their routes and building orders were drawn for the old map
+    if (G.phase !== 'setup' || i === G.map) return; G.map = i; for (const p of G.placements) { p.route = []; p.occ = -1; }
+    resetWorld(); respawn(); syncPlacements(); refresh(); say(MAPS[i].name + ': ' + MAPS[i].blurb, 3); },
   place(type, team, x, z) { const grp = placeSquad(type, team, x, z); G.placements.push({ type, team, x, z, grp }); },
   removed() { syncPlacements(); },
   // routes: a squad's waypoints, set in setup. A point on a building, for infantry, sends them in and ends the route.

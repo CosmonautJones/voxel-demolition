@@ -2,13 +2,13 @@
 // A plan belongs to a squad (its group). The squad's leader is its first living man; the waypoint advances when he
 // is within 2 m of it, or when he has been stuck (moved less than a metre in 6 s). After the last waypoint the squad
 // holds, or occupies the building the route ends in. Squads without a route have no plan and hunt as before.
-import { fillField, flowDirF, cellOf, canWalk, door, nav } from './nav.js';
+import { fillField, flowDirF, cellOf, canWalk, doorOpen, nav } from './nav.js';
 import { NC } from './config.js';
-import { sites, siteAt, siteAlive, claimSlot, freeSlots } from './sites.js';
+import { sites, siteAt, siteAlive, claimSlot, freeSlots, retireDoors } from './sites.js';
 
 export const plans = new Map();
 const cache = new Map();   // key cell*2 + doors -> { F, t, v }: flow fields toward waypoints, shared by every squad going there
-let clock = 0, budget = 2;
+let clock = 0, budget = 2, sweep = 0;
 const AGE = 3;   // a field is rebuilt at most every 3 s, and only when the ground has changed since
 
 export function clearPlans() {
@@ -50,6 +50,7 @@ function giveUp(plan, units) {   // the building is gone (or the squad is): back
 
 export function stepPlans(dt, units) {
   clock += dt; budget = 2;
+  if ((sweep -= dt) <= 0) { sweep = 2; sites.forEach((s, i) => { if (!s.dead && s.doors.length && s.n0 && !siteAlive(i)) retireDoors(i); }); }   // lost buildings
   for (const plan of plans.values()) {
     let L = plan.leader;
     if (!L || !L.alive) {   // the next man takes over
@@ -66,17 +67,22 @@ export function stepPlans(dt, units) {
       if (e && e.alive && u.los) { sight = true; if (Math.hypot(e.x - u.x, e.z - u.z) < 12) close = true; }
     }
     plan.quiet = sight ? 0 : plan.quiet + dt;
-    if (plan.mode === 'fight') { if (plan.quiet >= 3) { plan.mode = 'move'; plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; } continue; }
+    if (plan.mode === 'fight') { if (plan.quiet >= 3) { plan.mode = plan.i < plan.last ? 'move' : plan.occ >= 0 ? 'occupy' : 'hold'; plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; } continue; }
     if (plan.mode === 'hold') { if (plan.quiet >= 20) plan.mode = 'hunt'; continue; }
-    if (plan.occ >= 0 && plan.mode !== 'hunt' && (plan.chk -= dt) <= 0) { plan.chk = .5; if (!siteAlive(plan.occ)) { giveUp(plan, units); continue; } }
-    if (plan.mode === 'occupy') continue;
-    if (plan.mode !== 'move') continue;
+    if (plan.occ >= 0 && plan.mode !== 'hunt' && (plan.chk -= dt) <= 0) { plan.chk = .5; if (!siteAlive(plan.occ)) { retireDoors(plan.occ); giveUp(plan, units); continue; } }
+    if (plan.mode === 'occupy') {
+      const s = sites[plan.occ], k = cellOf(L.x, L.z);
+      if (s.cells.includes(k) || s.doors.includes(k)) continue;   // in: the windows are each man's business now
+      // still on the way in. An enemy squad already inside keeps them out: they hold where they are and fight it from outside
+      const foe = s.holder[1 - plan.team];
+      if (foe !== null && units.some(u => u.grp === foe && u.alive && s.cells.includes(cellOf(u.x, u.z)))) { s.holder[plan.team] = null; plan.occ = -1; plan.mode = 'hold'; plan.quiet = 0; continue; }
+    } else if (plan.mode !== 'move') continue;
+    // the march's rules, on the way in as well
     const halved = !plan.halved && alive < plan.n0 / 2;
     if (close || halved) { if (halved) plan.halved = true; plan.mode = 'fight'; continue; }
-    const p = plan.pts[plan.i];
-    if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); continue; }
+    if (plan.mode === 'move') { const p = plan.pts[plan.i]; if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); continue; } }
     if (Math.hypot(L.x - plan.lx, L.z - plan.lz) >= 1) { plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; }   // stuck: 6 s without getting a metre on
-    else if ((plan.stuck += dt) >= 6) advance(plan);
+    else if ((plan.stuck += dt) >= 6) { if (plan.mode === 'occupy') giveUp(plan, units); else advance(plan); }   // a way in that is blocked: give it up and hunt
   }
 }
 
@@ -137,7 +143,7 @@ function occupyDir(u, plan, out) {
   const m = siteMid(s); steer(u, m[0], m[1], out); return true;
 }
 // may he stand at (x, z)? Men sent into a building may also use doorways
-export const walkable = (u, x, z) => canWalk(x, z) || !!(door[cellOf(x, z)] && planOf(u)?.mode === 'occupy');
+export const walkable = (u, x, z) => canWalk(x, z) || !!(doorOpen[cellOf(x, z)] && planOf(u)?.mode === 'occupy');
 
 export function routeDir(u, out) {
   const plan = planOf(u); if (!plan) return false;
