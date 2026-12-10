@@ -11,6 +11,7 @@ import { soldierGeo, legGeo, headlessGeo, gibParts, makeTank, makeGun, SS } from
 import { flowDir, groundAt, canWalk, navAround, buildField, coverToward } from './nav.js';
 import { scorch, blood } from './map.js';
 import { findCover, claimCell, releaseCell, clearClaims, poseFor } from './cover.js';
+import { stepPlans, routeDir, clearPlans, planOf } from './routes.js';
 import { shake, hotspot, cam } from './camera.js';
 
 export const units = [];
@@ -101,7 +102,7 @@ function dropUnit(i) {
   if (u.V) { const k = vehicles.indexOf(u.V); if (k >= 0) vehicles.splice(k, 1); }
   units.splice(i, 1);
 }
-export function clearUnits(team) { for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) { releaseCell(units[i]); dropUnit(i); } if (team == null) clearClaims(); for (let i = gibs.length - 1; i >= 0; i--) if (team == null || gibs[i].team === team) gibs.splice(i, 1); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
+export function clearUnits(team) { clearPlans(); for (let i = units.length - 1; i >= 0; i--) if (team == null || units[i].team === team) { releaseCell(units[i]); dropUnit(i); } if (team == null) clearClaims(); for (let i = gibs.length - 1; i >= 0; i--) if (team == null || gibs[i].team === team) gibs.splice(i, 1); if (team == null) { shots.length = 0; stats.feed.length = 0; } }
 export function resetStats() { stats.lost = [0, 0]; stats.value = [0, 0]; stats.shots = 0; stats.kills = [0, 0]; stats.feed.length = 0; clock = 0; }
 export const alive = t => units.reduce((n, u) => n + (u.alive && u.team === t ? 1 : 0), 0);
 export const strength = t => units.reduce((n, u) => n + (u.alive && u.team === t ? u.T.cost / u.T.squad * (u.hp / u.T.hp) : 0), 0);
@@ -330,6 +331,7 @@ function feed(s, t) { stats.feed.push({ s, t, at: clock }); if (stats.feed.lengt
 let fieldT = 0, fieldSide = 0; const screen = [0, 0];
 export function stepBattle(dt) {
   clock += dt;
+  stepPlans(dt, units);
   if ((fieldT -= dt) <= 0) {   // re-plan each side's routes in turn
     fieldT = .35; const t = fieldSide, src = [];
     for (const e of units) if (e.alive && e.team !== t) src.push(e.x, e.z);
@@ -345,7 +347,7 @@ export function stepBattle(dt) {
 // cover: when he is fighting, or being shot at, a man goes to ground behind the nearest cover that faces his enemy.
 // Not while his squad is pushing along its route. He keeps it while the enemy is that way, for a while after he loses sight.
 function thinkCover(u) {
-  const e = u.tgt, pm = u.plan && u.plan.mode, pushing = pm === 'move' || pm === 'occupy';
+  const e = u.tgt, pm = planOf(u)?.mode, pushing = pm === 'move' || pm === 'occupy';
   if (pushing || u.slot) { if (u.cv) { releaseCell(u); u.cv = null; u.inCover = false; } return; }
   if (u.cv) {   // he holds it while the enemy he took it against is alive and near, even when the hedge hides him for a moment
     const f = e || (u.cvFoe && u.cvFoe.alive && Math.hypot(u.cvFoe.x - u.x, u.cvFoe.z - u.z) < u.T.range + 5 ? u.cvFoe : null);
@@ -358,7 +360,7 @@ function thinkCover(u) {
   const c = findCover(u, e.x, e.z); if (!c) return;
   claimCell(u, c.x, c.z); u.cv = { ...c, ...poseFor(c.top) }; u.cvFoe = e;
 }
-export const __test = { fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u) };
+export const __test = { fire: (...a) => fire(...a), stepShots: dt => stepShots(dt), midH: u => midH(u), kill: u => kill(u, 0, 1, 0) };
 
 function stepUnit(u, dt) {
   const T = u.T;
@@ -408,8 +410,9 @@ function stepUnit(u, dt) {
       fire('mg', u.team, ox, oy, oz, e.x, e.y + midH(e), e.z, .05, u); fx(ox, oy, oz, 0, 0, 0, .25, .04, 1, 0);
       sample('rifle', .22, { x: ox, y: oy, z: oz }, .02, 1.5, 45);
     }
-  } else {   // the howitzer
-    if (e) {
+  } else {   // the howitzer: limbered up while its route leads on, otherwise it fires on whatever its side has seen
+    if (planOf(u)?.mode === 'move') { if (u.pitch > .05) u.pitch -= dt * .3; }
+    else if (e) {
       move = false; turnTo(u, Math.atan2(dx, dz), .9, dt);
       const T2 = Math.max(1.6, Math.min(4.2, d / 26)), el = Math.atan2(.5 * 9.81 * T2 * T2, d);
       u.pitch += (el - u.pitch) * Math.min(1, dt * 2);
@@ -423,7 +426,7 @@ function stepUnit(u, dt) {
         hotspot(u.x, u.z, 1.5);
       }
     } else if (u.pitch > .05) u.pitch -= dt * .3;
-    if (move && screen[u.team]) { flowDir(u.team, u.x, u.z, tmp); if (tmp.d < T.range * .55 && !(e && d < T.min)) move = false; }   // guns stay back behind a screen of troops; alone, they go looking
+    if (move && screen[u.team] && planOf(u)?.mode !== 'move') { flowDir(u.team, u.x, u.z, tmp); if (tmp.d < T.range * .55 && !(e && d < T.min)) move = false; }   // guns stay back behind a screen of troops; alone, they go looking
   }
   if (move) moveUnit(u, dt, e); else u.moving = Math.max(0, u.moving - dt * 4);
   if (u.kind === 'inf') u.walkT += dt * u.moving * T.speed * 2.2;
@@ -434,6 +437,7 @@ function stepUnit(u, dt) {
 function moveUnit(u, dt, e) {
   const T = u.T;
   if (u.cv && !u.inCover) { const l = Math.hypot(u.cv.x - u.x, u.cv.z - u.z) || 1; tmp.x = (u.cv.x - u.x) / l; tmp.z = (u.cv.z - u.z) / l; if (l < .25) { u.x = u.cv.x; u.z = u.cv.z; } }   // to his cover, straight
+  else if (routeDir(u, tmp)) { if (!tmp.x && !tmp.z) { u.moving = Math.max(0, u.moving - dt * 4); return; } }   // on his squad's route, or waiting for it
   else flowDir(u.team, u.x, u.z, tmp);
   let dx = tmp.x, dz = tmp.z;
   if (!dx && !dz) {   // no route: walk straight at the enemy, or hold
