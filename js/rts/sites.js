@@ -48,6 +48,7 @@ export function scanSites() {
     s.n0 = s.cells.filter(k => !door[k]).length;   // standing room: the doorways are not
     // window slots: an edge cell with at least two wall columns open 6 to 9 voxels up in front of it
     for (const k of s.cells) {
+      if (door[k]) continue;   // not in a doorway: he would block the way in, standing in the open
       const cx = k % NC, cz = (k / NC) | 0; let best = null;
       for (const [dx, dz, w, alongX] of walls) {
         if (inside.has((cz + dz) * NC + cx + dx)) continue;   // only the cells along the walls
@@ -87,9 +88,15 @@ export function retireDoors(i) {
   const s = sites[i]; if (!s || s.dead) return; s.dead = true;
   for (const k of s.doors) { door[k] = 0; doorOpen[k] = 0; navAround(k % NC + .5, (k / NC | 0) + .5, .4); }
 }
-export function claimSlot(i, u) {   // the nearest free slot to him
+// the free slot that faces (fx, fz) best (the nearest of those that face it equally); with no point, the nearest
+export function claimSlot(i, u, fx, fz) {
   const s = sites[i]; if (!s) return null; let best = null, bd = 1e9;
-  for (const q of s.slots) { if (q.by !== null && q.by !== u.id) continue; const d = Math.hypot(q.x - u.x, q.z - u.z); if (d < bd) { bd = d; best = q; } }
+  for (const q of s.slots) {
+    if (q.by !== null && q.by !== u.id) continue;
+    const d = Math.hypot(q.x - u.x, q.z - u.z);
+    let c = d; if (fx !== undefined) { const ex = fx - q.x, ez = fz - q.z, l = Math.hypot(ex, ez) || 1; c = -(q.dx * ex + q.dz * ez) / l * 100 + d * .2; }
+    if (c < bd) { bd = c; best = q; }
+  }
   if (best) { freeSlots(i, u); best.by = u.id; }
   return best;
 }

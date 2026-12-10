@@ -3,12 +3,12 @@
 // is within 2 m of it, or when he has been stuck (moved less than a metre in 6 s). After the last waypoint the squad
 // holds, or occupies the building the route ends in. Squads without a route have no plan and hunt as before.
 import { fillField, flowDirF, cellOf, canWalk, doorOpen, nav } from './nav.js';
-import { NC } from './config.js';
+import { NC, ZONES, ZZ } from './config.js';
 import { sites, siteAt, siteAlive, claimSlot, freeSlots, retireDoors } from './sites.js';
 
 export const plans = new Map();
 const cache = new Map();   // key cell*2 + doors -> { F, t, v }: flow fields toward waypoints, shared by every squad going there
-let clock = 0, budget = 2, sweep = 0;
+let clock = 0, budget = 2, sweep = 0, now = 0, all = [];
 const AGE = 3;   // a field is rebuilt at most every 3 s, and only when the ground has changed since
 
 export function clearPlans() {
@@ -48,8 +48,45 @@ function giveUp(plan, units) {   // the building is gone (or the squad is): back
   plan.mode = 'hunt';
 }
 
-export function stepPlans(dt, units) {
-  clock += dt; budget = 2;
+// where a side's enemy is: the middle of those it has seen in the last 5 s; with none, his deployment zone
+export function threatPoint(team) {
+  let x = 0, z = 0, n = 0;
+  for (const e of all) if (e.alive && e.team !== team && now - e.spotT < 5) { x += e.x; z += e.z; n++; }
+  if (n) return [x / n, z / n];
+  const Z = ZONES[1 - team]; return [(Z[0] + Z[1]) / 2, (ZZ[0] + ZZ[1]) / 2];
+}
+// a man whose window has shown nothing for 5 s moves to a free one that has an enemy in front of it
+function shiftWindows(plan, s, dt) {
+  for (const u of all) {
+    if (u.grp !== plan.grp || !u.alive || !u.slot) continue;
+    u.slotIdle = u.tgt && u.los ? 0 : (u.slotIdle || 0) + dt;
+    if (u.slotIdle < 5) continue;
+    u.slotIdle = 4;   // look again in a second
+    let best = null, bd = 1e9;
+    for (const q of s.slots) {
+      if (q.by !== null) continue;
+      for (const e of all) {
+        if (!e.alive || e.team === u.team) continue;
+        const ex = e.x - q.x, ez = e.z - q.z, d = Math.hypot(ex, ez);
+        if (d < bd && d <= u.T.sight && (q.dx * ex + q.dz * ez) / (d || 1) > Math.cos(1.4)) { bd = d; best = q; }
+      }
+    }
+    if (best) { u.slot.by = null; u.slot = null; best.by = u.id; u.slotQ = best; u.slotIdle = 0; }
+  }
+}
+const doorMid = k => [k % NC + .5, (k / NC | 0) + .5];
+// a spot against the wall beside the doorway cell k, on the side away from the enemy, for a man waiting to go in
+function besideDoor(s, k, team) {
+  const [cx, cz] = doorMid(k), alongX = Math.min(Math.abs(cz - s.z0), Math.abs(cz - s.z1)) < Math.min(Math.abs(cx - s.x0), Math.abs(cx - s.x1));
+  const run = s.doors.map(doorMid).filter(([x, z]) => alongX ? Math.abs(z - cz) < .1 : Math.abs(x - cx) < .1).map(([x, z]) => alongX ? x : z);
+  const lo = Math.min(...run) - .5, hi = Math.max(...run) + .5, [tx, tz] = threatPoint(team);
+  const along = (alongX ? tx : tz) > (lo + hi) / 2 ? lo - 1.2 : hi + 1.2;
+  const out = alongX ? (Math.abs(cz - s.z0) < Math.abs(cz - s.z1) ? s.z0 - .6 : s.z1 + .6) : (Math.abs(cx - s.x0) < Math.abs(cx - s.x1) ? s.x0 - .6 : s.x1 + .6);
+  return alongX ? [along, out] : [out, along];
+}
+
+export function stepPlans(dt, units, t = 0) {
+  clock += dt; budget = 2; now = t; all = units;
   if ((sweep -= dt) <= 0) { sweep = 2; sites.forEach((s, i) => { if (!s.dead && s.doors.length && s.n0 && !siteAlive(i)) retireDoors(i); }); }   // lost buildings
   for (const plan of plans.values()) {
     let L = plan.leader;
@@ -72,14 +109,15 @@ export function stepPlans(dt, units) {
     if (plan.occ >= 0 && plan.mode !== 'hunt' && (plan.chk -= dt) <= 0) { plan.chk = .5; if (!siteAlive(plan.occ)) { retireDoors(plan.occ); giveUp(plan, units); continue; } }
     if (plan.mode === 'occupy') {
       const s = sites[plan.occ], k = cellOf(L.x, L.z);
-      if (s.cells.includes(k) || s.doors.includes(k)) continue;   // in: the windows are each man's business now
+      if (s.cells.includes(k) || s.doors.includes(k)) { shiftWindows(plan, s, dt); continue; }   // in: the windows are each man's business now
       // still on the way in. An enemy squad already inside keeps them out: they hold where they are and fight it from outside
       const foe = s.holder[1 - plan.team];
       if (foe !== null && units.some(u => u.grp === foe && u.alive && s.cells.includes(cellOf(u.x, u.z)))) { s.holder[plan.team] = null; plan.occ = -1; plan.mode = 'hold'; plan.quiet = 0; continue; }
     } else if (plan.mode !== 'move') continue;
-    // the march's rules, on the way in as well
+    // the march's rules, on the way in as well; but within 8 m of the door the squad is committed: it goes in
     const halved = !plan.halved && alive < plan.n0 / 2;
-    if (close || halved) { if (halved) plan.halved = true; plan.mode = 'fight'; continue; }
+    const committed = plan.mode === 'occupy' && sites[plan.occ].doors.some(k => { const [x, z] = doorMid(k); return Math.hypot(x - L.x, z - L.z) < 8; });
+    if ((close || halved) && !committed) { if (halved) plan.halved = true; plan.mode = 'fight'; continue; }
     if (plan.mode === 'move') { const p = plan.pts[plan.i]; if (Math.hypot(p[0] - L.x, p[1] - L.z) < 2) { advance(plan); continue; } }
     if (Math.hypot(L.x - plan.lx, L.z - plan.lz) >= 1) { plan.stuck = 0; plan.lx = L.x; plan.lz = L.z; }   // stuck: 6 s without getting a metre on
     else if ((plan.stuck += dt) >= 6) { if (plan.mode === 'occupy') giveUp(plan, units); else advance(plan); }   // a way in that is blocked: give it up and hunt
@@ -129,7 +167,7 @@ function occupyDir(u, plan, out) {
     steer(u, q.x, q.z, out); return true;
   }
   if (s.cells.includes(k)) {   // inside: take the nearest free window, or wait away from the openings for one
-    if (clock >= (u.slotTry || 0)) { u.slotTry = clock + 1; const q = claimSlot(plan.occ, u); if (q) { u.slotQ = q; return occupyDir(u, plan, out); } }
+    if (clock >= (u.slotTry || 0)) { u.slotTry = clock + 1; const [fx, fz] = threatPoint(plan.team), q = claimSlot(plan.occ, u, fx, fz); if (q) { u.slotQ = q; return occupyDir(u, plan, out); } }
     if (!s.reserve) {
       let best = s.cells[0], bd = -1;
       for (const c of s.cells) { const x = c % NC + .5, z = (c / NC | 0) + .5; let d = 1e9; for (const q of s.slots) d = Math.min(d, Math.hypot(q.x - x, q.z - z)); if (d > bd) { bd = d; best = c; } }
@@ -139,7 +177,15 @@ function occupyDir(u, plan, out) {
     return true;
   }
   const F = siteField(plan.occ);   // still outside: to the nearest door and in
-  if (F && F[k] < 1e8) { flowDirF(F, u.x, u.z, out, true); if (out.x || out.z) return true; }
+  if (F && F[k] < 1e8) {
+    flowDirF(F, u.x, u.z, out, true);
+    // a man already in the doorway: wait against the wall beside it, not in front of it
+    const blocked = c => all.some(m => m !== u && m.alive && Math.hypot(m.x - (c % NC + .5), m.z - ((c / NC | 0) + .5)) < .7);
+    if (u.doorWait !== undefined && !blocked(u.doorWait)) u.doorWait = undefined;
+    if (u.doorWait === undefined && !s.doors.includes(k)) { const nk = cellOf(u.x + out.x * .9, u.z + out.z * .9); if (s.doors.includes(nk) && blocked(nk)) u.doorWait = nk; }
+    if (u.doorWait !== undefined) { const w = besideDoor(s, u.doorWait, plan.team); if (steer(u, w[0], w[1], out) < .4) out.x = out.z = 0; return true; }
+    if (out.x || out.z) return true;
+  }
   const m = siteMid(s); steer(u, m[0], m[1], out); return true;
 }
 // may he stand at (x, z)? Men sent into a building may also use doorways

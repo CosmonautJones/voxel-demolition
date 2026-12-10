@@ -115,7 +115,7 @@ export function armyCost(t) { const g = new Set(); let c = 0; for (const u of un
 
 // ───────────────────────── sight
 const eyeH = u => u.kind === 'inf' ? (u.inCover ? u.cv.eye : 1.45) : u.kind === 'tank' ? 1.6 : 1.1;
-const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : u.slot ? 1 : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
+const midH = u => u.kind === 'inf' ? (u.alive ? (u.inCover ? u.cv.aim : u.slot ? (u.duck ? .5 : 1) : .95) : .2) : u.kind === 'tank' ? 1.0 : .7;
 function los(a, b) {
   const ox = a.x, oy = a.y + eyeH(a), oz = a.z, dx = b.x - ox, dy = b.y + midH(b) - oy, dz = b.z - oz, d = Math.hypot(dx, dy, dz);
   if (d < .5) return true;
@@ -174,7 +174,7 @@ function unitHit(s, x0, y0, z0, x1, y1, z1) {   // the first unit the segment pa
   let bt = 2, bu = null;
   for (const u of units) {
     if (!u.alive || u.team === s.team) continue;   // nothing hits its own side directly: the blast still can
-    const ih = u.kind === 'inf' && u.inCover && u.cv.crouch ? (u.cv.eye + .2) / 2 : .9;   // a kneeling man is a smaller mark
+    const ih = u.kind !== 'inf' ? .9 : u.inCover && u.cv.crouch ? (u.cv.eye + .2) / 2 : u.slot && u.duck ? .5 : .9;   // a kneeling man is a smaller mark
     const r = u.kind === 'inf' ? .36 : u.T.r * .85, cy = u.y + ih, hy = u.kind === 'inf' ? ih : 1;
     const ex = u.x - x0, ez = u.z - z0; if (ex * ex + ez * ez > L2 + 16) continue;
     let t = (ex * sx + (cy - y0) * sy + ez * sz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -338,7 +338,7 @@ function feed(s, t) { stats.feed.push({ s, t, at: clock }); if (stats.feed.lengt
 let fieldT = 0, fieldSide = 0; const screen = [0, 0];
 export function stepBattle(dt) {
   clock += dt;
-  stepPlans(dt, units);
+  stepPlans(dt, units, clock);
   if ((fieldT -= dt) <= 0) {   // re-plan each side's routes in turn
     fieldT = .35; const t = fieldSide, src = [];
     for (const e of units) if (e.alive && e.team !== t) src.push(e.x, e.z);
@@ -403,7 +403,10 @@ function stepUnit(u, dt) {
     } else if (push) {   // a rocket man stops for a moment to fire, then goes on
       if (u.halt > 0) { u.halt -= dt; move = false; turnTo(u, bear, 9, dt); if (shoot && u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) rocketShot(u, e); }
       else if (shoot && u.los && u.cd <= 0) { u.halt = .4; move = false; }
-    } else if (u.slot && !shoot) { move = false; turnTo(u, Math.atan2(u.slot.dx, u.slot.dz), 4, dt); }   // at his window, watching out of it
+    }
+    // at a window he is up while he has a mark and is about to fire, and for half of every 1.2 s to look; the rest of the time below the sill
+    if (u.slot) u.duck = !(shoot && u.cd < .6) && (clock + u.id * .37) % 1.2 >= .5;
+    if (push) {} else if (u.slot && !shoot) { move = false; turnTo(u, Math.atan2(u.slot.dx, u.slot.dz), 4, dt); }   // at his window, watching out of it
     else if (shoot) {
       move = false; turnTo(u, bear, 9, dt);
       if (u.cd <= 0 && Math.abs(wrap(bear - u.h)) < .25) { if (u.type === 'rifle') rifleShot(u, e, d, 1); else rocketShot(u, e); }
@@ -616,7 +619,7 @@ export function draw() {
       const key = u.team + u.type + (u.head === false ? 'h' : ''), im = bodyIM[key], k = cnt[key]++;
       if (k >= im.instanceMatrix.count) continue;
       const bob = u.alive ? Math.abs(Math.sin(u.walkT * 2.6)) * .045 * u.moving : 0;
-      const kneel = u.alive && u.inCover && u.cv.crouch ? Math.max(0, 1.45 - u.cv.eye) : 0;   // down on one knee behind low cover
+      const kneel = !u.alive ? 0 : u.inCover && u.cv.crouch ? Math.max(0, 1.45 - u.cv.eye) : u.slot && u.duck ? .5 : 0;   // down on one knee behind low cover, or below a sill
       u.kn = (u.kn || 0) + ((kneel ? 1 : 0) - (u.kn || 0)) * .25;
       M1.makeRotationY(u.h).setPosition(u.x, u.y + bob - kneel * u.kn, u.z);
       if (!u.alive) { M2.makeRotationX(u.rx); M1.multiply(M2); if (u.piv) { M2.makeTranslation(0, -u.piv, 0); M1.multiply(M2); } }

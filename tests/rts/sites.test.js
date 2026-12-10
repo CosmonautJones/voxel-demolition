@@ -42,7 +42,7 @@ module.exports = async (page, t) => {
   t.ok(r.inWith.every(Boolean), `doorLetsSquadIn: every house connects to the outside through its door (${r.inWith})`);
   t.eq(r.inWithout.filter(Boolean).length, 0, 'huntersStayOut: without doors no house interior is reached');
   const barns = r.maps[2].sites.filter(s => s.kind === 'barn');
-  t.ok(barns.length === 2 && barns.every(s => s.slots >= 6), `barnHasSlots: ${barns.map(s => s.slots)}`);
+  t.ok(barns.length === 2 && barns.every(s => s.slots >= 3) && barns.some(s => s.slots >= 6), `barnHasSlots (doorways are not windows): ${barns.map(s => s.slots)}`);
   t.ok(barns.every(s => s.doors >= 1), `barns have doors: ${barns.map(s => s.doors)}`);
   t.ok(r.barnIs >= 0 && r.barnAt === r.barnIs, `siteAtFindsBarn: ${r.barnAt} = ${r.barnIs}`);
   t.eq(r.none, -1, 'siteAt in the open is -1');
