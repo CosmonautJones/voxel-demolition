@@ -55,7 +55,7 @@ export const CD = [0, .4, 6, 8, 0, 25, 12, 0, .8, 0, .085];
 export const AIM = [0, 52, 50, 54, 46, 50, 56, 56, 56, 0, 46];   // the field of view each weapon narrows to when it is aimed; 0 for the two whose second button does something else
 export const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams', 'Shotgun', 'Matter hose', 'Machine gun'];
 export const WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams', 'shotgun', 'hose', 'mg'];
-export const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire', 'Zombie waves'];
+export const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire', 'Zombie waves', 'Ten waves, a squad, a fortress'];
 
 export const HOLE_T = 5;
 export const HOLE_W = [0, .5, .8, 1, 1, 1, .55, 1, 1, 1, 1];
@@ -70,6 +70,7 @@ export const SOLP = [0x66704f, 0x4d5a3c, 0xc99872, 0x1e2124, 0x2a2622, 0x3e4a30,
 
 export const WAVES = [[8, 0], [12, 0], [16, 1], [20, 1], [26, 1], [30, 2], [36, 2], [42, 2]];
 export const ZWAVES = [12, 18, 26, 36, 48, 62, 78, 96];   // the dead in each wave of an outbreak: as many waves as WAVES
+export const DWAVES = [16, 22, 30, 38, 48, 58, 70, 82, 96, 110];   // the dead in each of the ten waves of the long night
 export const WSP = [[.5, .95], [.95, .5], [.5, .05], [.05, .5]];
 export const BUILDS = [
   { name: 'Gun post', cost: 120, icon: 'post', w: 1.4, h: 2.4 },

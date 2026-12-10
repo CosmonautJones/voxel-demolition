@@ -4,7 +4,7 @@ import {
   VS, INV, HALF, NY, RUB, DENS, BEAR, TIP_TOL, MV, TS,
   T_RISE, T_SEEK, T_SMASH, T_ROAR, T_DEAD, clampv, wrapA, hash3, ease, lerp,
 } from './constants.js';
-import { S, pl, hooks } from './state.js';
+import { S, pl, mission, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
 import { tone, boom, sample } from './audio.js';
 import { W, idx, seenHas, seenSet, seenClr, NB, colTop, rayLong, damageSphere } from './world.js';
@@ -118,6 +118,7 @@ export function titanDie() {
 
 function titanThink() {
   const T = titan, p = T.root.position;
+  if (mission.zom && T.hunt < 2) T.hunt = 2;   // among the dead it wants you and nothing else
   if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (S.mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; tone('sawtooth', 200, 900, .9, .1, p, 0.02); } }
   if (T.hunt > 0) { const q = S.mode === 'jet' ? jet.pos : pl; T.tx = clampv(q.x, 6, W.NX * VS - 6); T.tz = clampv(q.z, 6, W.NZ * VS - 6); T.th = 0; if (T.state === T_SMASH && (T.th0 || Math.hypot(T.tx - p.x, T.tz - p.z) > 11)) T.state = T_SEEK; return; }
   for (let i = T.done.length - 1; i >= 0; i--) if ((T.done[i][2] -= .6) <= 0) T.done.splice(i, 1);
@@ -137,7 +138,7 @@ function titanBlow(x, y, z, Rr, P, fX, fY, fZ) {
   damageSphere(x, y, z, Rr, P, fX, fY, fZ, 3); puff(x, y, z, 18, Rr * 1.4, Rr * 1.2);
   const d = Math.hypot(x - camera.position.x, z - camera.position.z);
   S.shake = Math.min(.1, S.shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9, { x, y, z }, 0);
-  if (S.mode !== 'jet') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < Rr + 3 && pl.y < y + 4) { pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
+  if (S.mode !== 'jet') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < Rr + 3 && pl.y < y + 4) { hooks.hurt(24, x, z); pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
 }
 
 export function updateTitan(dt) {

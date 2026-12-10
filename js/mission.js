@@ -268,6 +268,13 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   if (!air) { const ex = x - q.x, ez = z - q.z, e2 = ex * ex + ez * ez; if (e2 < .9 && e2 > 1e-4) { const e = .95 / Math.sqrt(e2); x = q.x + ex * e; z = q.z + ez * e; } }   // nor through you
   nP[o] = x; nP[o + 2] = z; const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01;
   if (nP[o + 4] > 0) return true;   // rocked by a hit
+  if (nP[o + 16] === 9) { if (d > 17 && !bits && !nP[o + 11] && nP[o + 12] <= 0) return true; nP[o + 16] = 0; }   // one that was here before you: it stands until something living is near, or something hurts it
+  let prey = null, pd2 = Math.min(30, d * d);   // one of yours nearer than you are, and close: it goes for them
+  for (let k = 0; k < mates.length; k++) {
+    const m = mates[k]; if (m.st || Math.abs(m.y - y) > 1.3) continue; const mx = m.x - x, mz = m.z - z, m2 = mx * mx + mz * mz; if (m2 < pd2) { pd2 = m2; prey = m; }
+    if (m2 > 1.2) continue;
+    nP[o + 3] = Math.atan2(-mx, -mz); nP[o + 13] = -1; if (nP[o + 7] <= 0) { nP[o + 7] = 1.1; mateHurt(m, arms ? 11 : 6); } return true;
+  }
   if (!air && d < (crawl ? 1 : 1.25) && Math.abs(pl.y - y) < 1.3) {   // close enough to tear at you
     nP[o + 3] = Math.atan2(-dx, -dz); nP[o + 13] = -1;
     if (nP[o + 7] <= 0 && zBite <= 0) { nP[o + 7] = 1.1; zBite = .3; hurt(arms ? 7 : 4, x, z);   // however many have hold of you, only so many bites land in a second
@@ -275,7 +282,8 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
     return true;
   }
   const f = nav.fld[cc]; let tx = q.x, tz = q.z;
-  if (!air && f !== 65535 && f <= d * 1.6 + 6 && d > 1.6) { fieldStep(x, z, 0, q.x, q.z); tx = nav.fsx; tz = nav.fsz; }   // by the path map, unless there is no way or it is a long way round
+  if (prey) { tx = prey.x; tz = prey.z; }
+  else if (!air && f !== 65535 && f <= d * 1.6 + 6 && d > 1.6) { fieldStep(x, z, 0, q.x, q.z); tx = nav.fsx; tz = nav.fsz; }   // by the path map, unless there is no way or it is a long way round
   const gx = tx - x, gz = tz - z, g = Math.hypot(gx, gz) + .01, ux = gx / g, uz = gz / g;
   const v = (crawl ? (arms ? 1.1 : .55) : 1.7) * nP[o + 17] * (nP[o + 12] > 0 ? 1.4 : 1), sx = ux * v * dt, sz = uz * v * dt;
   const free = (ax, az, up) => !solidW(ax, y + lo + up, az) && !solidW(ax, y + hi + up, az);
@@ -323,12 +331,122 @@ function zomDraw(dt) {   // the walking and the fallen, each drawn from the part
   if (npcN || zdead.length) S.shadowDirty = true;
 }
 
+// ───────────────────────── the people who fight beside you
+// On a site that brings them (hooks.addMate) a few survivors go where you go. Each keeps a place near you, turns on the
+// nearest of the dead it can see and fires short bursts; a round wounds what it hits the way yours does. The dead tear
+// at whoever is in reach, and one of yours who has taken enough goes down and stays down until you stand over them for
+// a moment or the wave is cleared. Y tells them all to hold where they are, and again to come with you. Others wait
+// about the site to be found (st 3) and join when you reach them. st: 0 up, 2 down, 3 waiting.
+const MATEP = [0x3f6f9e, 0x2c4d70, 0xc99872, 0x1e2124, 0x2a2622, 0x23272e, 0xf2c230];
+const MATEG = voxGeo(.1, MATEP, SOLB, 0, 0, .5), MLEG = voxGeo(.1, MATEP, [[-1, -8, -1, 2, 8, 3, 1], [-1, -5, -2, 2, 1, 1, 2], [-1, -8, -2, 2, 2, 4, 5]], 0, 0, .5);
+const MATEN = 8, mtM = [MATEG, MLEG, MLEG].map(g => { const m = new THREE.InstancedMesh(g, VOXM, MATEN); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; });
+const MSLOT = [.75, -.75, 0, 1.3, -1.3, .38, -.38, 1.6], MNAME = ['Ruiz', 'Okafor', 'Lind', 'Tanaka', 'Bell', 'Moreau', 'Kaya', 'Novak'], _mr = new THREE.Matrix4();
+export const mates = [], squad = { hold: false };
+
+export function addMate(x, z, waiting) {
+  if (mates.length >= MATEN) return;
+  for (let k = 0; k < 24 && (solidW(x, .5, z) || solidW(x, 1.3, z)); k++) { x += Math.cos(k * 2.4) * .4 * (1 + (k >> 2)); z += Math.sin(k * 2.4) * .4 * (1 + (k >> 2)); }
+  mates.push({ x, y: 0, z, yaw: Math.PI, hp: 100, st: waiting ? 3 : 0, cd: 1 + Math.random(), n: 0, scan: Math.random() * .3, tx: 0, tz: 0, tg: false, rev: 0, hitT: 9, stuck: 0, go: false, front: 0, hx: x, hz: z, name: MNAME[mates.length] });
+}
+
+export function squadOrder() {
+  if (!mates.some(m => m.st < 3)) return;
+  squad.hold = !squad.hold; for (const m of mates) { m.hx = m.x; m.hz = m.z; }
+  hooks.say(squad.hold ? 'SQUAD: HOLD HERE' : 'SQUAD: ON ME', 1.4); tone('square', squad.hold ? 520 : 700, squad.hold ? 420 : 900, .07, .04);
+}
+
+function mateHurt(m, d) {
+  if (m.st) return; m.hp -= d; m.hitT = 0;
+  if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); }
+}
+function mateUp(m, hp) { m.st = 0; m.hp = hp; m.rev = 0; m.hitT = 0; m.hx = m.x; m.hz = m.z; hooks.drawHud(); }
+
+function stepMates(dt, live, q, air) {
+  const now = performance.now() * .001; let n = 0;
+  for (let k = 0; k < mates.length; k++) {
+    const m = mates[k]; let sp = 0, kn = 0;
+    if (live) {
+      const px = pl.x - m.x, pz = pl.z - m.z, pd = Math.hypot(px, pz) + .01;
+      if (m.st === 3) { kn = 1; if (!air && pd < 3 && Math.abs(pl.y - m.y) < 2.5) { mateUp(m, 100); mission.score += 250; hooks.say(m.name.toUpperCase() + ' JOINS YOU', 2); tone('square', 620, 930, .18, .06); } }
+      else if (m.st === 2) { if (!air && pd < 2 && Math.abs(pl.y - m.y) < 2) { if ((m.rev += dt) > 2.2) { mateUp(m, 50); hooks.say(m.name.toUpperCase() + ' IS BACK UP', 1.6); tone('square', 520, 780, .12, .05); } } else m.rev = 0; }
+      else {
+        if ((m.hitT += dt) > 4 && m.hp < 100) m.hp = Math.min(100, m.hp + 4 * dt);
+        if ((m.scan -= dt) <= 0) {   // what to shoot: the nearest of the dead it has a clear line to, looked for a few times a second
+          m.scan = .3; m.tg = false; let b = -1, c = -1, bd = 676, cd = 676;
+          for (let i = 0; i < npcN; i++) {
+            const o = i * NS, d2 = (nP[o] - m.x) ** 2 + (nP[o + 2] - m.z) ** 2; if (d2 >= cd || (nP[o + 16] === 9 && d2 > 196)) continue;   // the ones standing still are left alone until they are close
+            if (d2 < bd) { c = b; cd = bd; b = i; bd = d2; } else { c = i; cd = d2; }
+          }
+          for (const i of [b, c]) if (i >= 0 && !m.tg) {
+            const o = i * NS, ex = nP[o] - m.x, ey = nP[o + 1] + .9 - m.y - 1.3, ez = nP[o + 2] - m.z, e = Math.hypot(ex, ey, ez) + .01, r = raycast(m.x, m.y + 1.3, m.z, ex / e, ey / e, ez / e, e);
+            if (r < 0 || r > e - .6) { m.tg = true; m.tx = nP[o]; m.tz = nP[o + 2]; }
+          }
+        }
+        const ex = m.tx - m.x, ez = m.tz - m.z, ed = Math.hypot(ex, ez) + .01;
+        if (m.tg) {
+          m.yaw += wrapA(Math.atan2(-ex, -ez) - m.yaw) * Math.min(1, 12 * dt);
+          if ((m.cd -= dt) <= 0) {
+            let b = -1, bd = 2.5; for (let i = 0; i < npcN; i++) { const o = i * NS, d2 = (nP[o] - m.tx) ** 2 + (nP[o + 2] - m.tz) ** 2; if (d2 < bd) { bd = d2; b = i; } }   // the one it picked may have moved or gone: whichever is nearest that place now
+            if (b < 0) { m.tg = false; m.scan = 0; }
+            else {
+              const o = b * NS, ax = nP[o] - m.x, ay = nP[o + 1] + 1 - m.y - 1.3, az = nP[o + 2] - m.z, a = Math.hypot(ax, ay, az) + .01, far = Math.hypot(m.x - q.x, m.z - q.z);
+              m.tx = nP[o]; m.tz = nP[o + 2]; tracer(m.x, m.y + 1.3, m.z, ax / a, ay / a, az / a, a, .05, 170, 9);
+              if (Math.random() < .4 && !sample('rifle', Math.min(.3, 4 / (8 + far)), { x: m.x, y: m.y + 1.3, z: m.z }, 0, 1.08, 80)) boom(Math.min(.18, 3 / (6 + far)), 2400, .05, m, 0);
+              if (Math.random() < (a < 10 ? .32 : .2)) { const r = Math.random(); npcKill(b, ax, az, 1, 3, (Math.random() - .5) * .3, r < .1 ? 1.5 : r < .32 ? .5 : .85 + Math.random() * .5, (Math.random() - .5) * .3); }
+              if (++m.n >= 3 + (k & 1)) { m.n = 0; m.cd = 1 + Math.random() * .8; m.scan = 0; } else m.cd = .13;
+            }
+          }
+        }
+        // where to stand: back from anything about to bite, where it was told to hold, or in its place beside you
+        let gx = m.x, gz = m.z, want = 0;
+        if (m.tg && ed < 2.6) { gx = m.x - ex / ed * 3; gz = m.z - ez / ed * 3; want = 2.2; }
+        else if (squad.hold || air) { if (Math.hypot(m.hx - m.x, m.hz - m.z) > .6) { gx = m.hx; gz = m.hz; want = 4.6; } }
+        else {
+          const sa = pl.yaw + MSLOT[k], sx = pl.x + Math.sin(sa) * 2.7, sz = pl.z + Math.cos(sa) * 2.7;   // its place: behind you and to a side, so it is never what you are looking at
+          if (pd < 4 && (px * Math.sin(pl.yaw) + pz * Math.cos(pl.yaw)) / pd > .55) m.front += dt; else m.front = 0;
+          if (pd > 4.4 || m.front > .5) m.go = true; else if (Math.hypot(sx - m.x, sz - m.z) < .6) m.go = false;
+          if (m.go) { want = pd > 9 ? 7.9 : 5; if (pd > 5) { fieldStep(m.x, m.z, 0, pl.x, pl.z); gx = nav.fsx; gz = nav.fsz; } else { gx = sx; gz = sz; } }
+          else if (pd < 1) { gx = m.x - px / pd; gz = m.z - pz / pd; want = 2; }
+        }
+        if (want) {
+          const ux0 = gx - m.x, uz0 = gz - m.z, g = Math.hypot(ux0, uz0);
+          if (g > .15) {
+            const ux = ux0 / g, uz = uz0 / g, nx = m.x + ux * want * dt, nz = m.z + uz * want * dt, ok = (ax, az, up) => !solidW(ax, m.y + .5 + up, az) && !solidW(ax, m.y + 1.3 + up, az);
+            if (ok(nx, nz, 0)) { m.x = nx; m.z = nz; sp = want; }
+            else if (ok(nx, nz, .4)) { m.x = nx; m.z = nz; m.y += .4; sp = want; }
+            else if (Math.abs(ux) > .3 && ok(nx, m.z, 0)) { m.x = nx; sp = want; }
+            else if (Math.abs(uz) > .3 && ok(m.x, nz, 0)) { m.z = nz; sp = want; }
+            if (sp && !m.tg) m.yaw += wrapA(Math.atan2(-ux, -uz) - m.yaw) * Math.min(1, 10 * dt);
+          }
+        }
+        if (!squad.hold && !air && (pd > 28 || (m.go && !sp && pd > 6))) m.stuck += dt; else m.stuck = Math.max(0, m.stuck - dt);
+        if (m.stuck > 4) {   // left behind and getting nowhere: it turns up behind you
+          const bx = pl.x + Math.sin(pl.yaw) * 2.4 + Math.cos(k * 2.4) * .8, bz = pl.z + Math.cos(pl.yaw) * 2.4 + Math.sin(k * 2.4) * .8;
+          if (!solidW(bx, pl.y + .5, bz) && !solidW(bx, pl.y + 1.3, bz)) { m.x = bx; m.z = bz; m.y = pl.y; m.go = false; } m.stuck = 0;
+        }
+        if (m.y > 0 && !solidW(m.x, m.y - .05, m.z)) m.y = Math.max(0, m.y - 7 * dt); else if (solidW(m.x, m.y + .1, m.z)) m.y += .2;
+        if (!sp && !m.tg && squad.hold) kn = 1;
+      }
+    }
+    const down = m.st === 2, ph = sp ? now * (sp > 4 ? 11 : 7) + k : 0, sw = Math.sin(ph) * (sp > 4 ? .85 : .5);
+    _gy.setFromAxisAngle(UPV, m.yaw); if (down) _gy.multiply(_zq.setFromAxisAngle(XV, -1.5));
+    _gm.compose(_gp.set(m.x, m.y + (down ? .22 : sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0), m.z), _gy, _gs.setScalar(1)); mtM[0].setMatrixAt(n, _gm);
+    for (let s = -1; s < 2; s += 2) {
+      const ang = down ? 0 : sp ? s * sw : kn ? (s < 0 ? 1.25 : .7) : 0; _gl.makeTranslation(s * .1, .8, 0).premultiply(_gm); if (ang) _gl.multiply(_mr.makeRotationX(ang));
+      mtM[s < 0 ? 1 : 2].setMatrixAt(n, _gl);
+    }
+    n++;
+  }
+  for (const Mh of mtM) { Mh.count = n; Mh.instanceMatrix.needsUpdate = true; }
+  if (n) S.shadowDirty = true;
+}
+
 export function resetMissionEntities() {
   for (const t of turrets) scene.remove(t.g);
   for (const V of vehicles) scene.remove(V.g);
   for (const m of sapM) scene.remove(m); sapM.length = 0;
   for (const m of mines) scene.remove(m); mines.length = 0;
-  build.on = false; ghost.visible = false;
+  build.on = false; ghost.visible = false; mates.length = 0; squad.hold = false; for (const m of mtM) m.count = 0;
   turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
   npcN = npcM.count = npcL.count = npcR.count = 0;
   bodies.length = limbs.length = zdead.length = 0; for (const m of gB) m.count = 0; for (const m of gP) m.count = 0; for (const m of ZALL) { m.count = 0; m.visible = false; }
@@ -348,14 +466,15 @@ export function heroPos(out) {
 
 // ───────────────────────── waves & tower defence
 export function waveStart() {
-  const M = mission, Wv = M.zom ? [ZWAVES[M.wave++], 0] : WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
+  const M = mission, ZW = SCENES[S.level].zw || ZWAVES, Wv = M.zom ? [Math.round(ZW[M.wave++] * (1 - .2 * M.thin)), 0] : WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
   for (let k = 0; k < sides; k++) { const s = SQ[((first + k) & 3) + 4 * (M.wave & 3)]; s.n0 = s.n; s.alert = s.rout = 0; s.seen = 99; }
   for (let k = 0; k < Wv[0]; k++) { const side = (first + k % sides) & 3; M.q.push({ side, sq: side + 4 * (M.wave & 3), sap: !M.zom && k % 5 > 2 }); }
   for (let k = 0; k < Wv[1]; k++) {
     const side = (first + k) & 3, sx = WSP[side][0] * nav.FX, sz = WSP[side][1] * nav.FZ, l = Math.hypot(M.hq.cx - sx, M.hq.cz - sz), off = ((k >> 2) + 1) * (k & 4 ? -4 : 4) * (k > 3 ? 1 : 0);
     addVehicle(true, [[sx, sz], [M.hq.cx - (M.hq.cx - sx) / l * 13 + (M.hq.cz - sz) / l * off, M.hq.cz - (M.hq.cz - sz) / l * 13 - (M.hq.cx - sx) / l * off]], 0, false, true);
   }
-  hooks.say('WAVE ' + M.wave + (M.wave === WAVES.length ? '. THE LAST ONE' : ''), 2.6); if (!sample('horn', .45)) { tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); } hooks.drawHud();
+  if (M.wave === M.wn && SCENES[S.level].boss) { M.boss = 1; later(6, () => { if (M.on && !M.over) { M.boss = 2; if (!titan.on) titanSpawn(); } }); }
+  hooks.say('WAVE ' + M.wave + (M.wave === M.wn ? '. THE LAST ONE' : ''), 2.6); if (!sample('horn', .45)) { tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); } hooks.drawHud();
 }
 
 export function stepWaves(dt) {
@@ -364,16 +483,26 @@ export function stepWaves(dt) {
   M.age += dt;
   if (M.q.length && (M.spT -= dt) <= 0) {
     const e = M.q.pop(), wide = M.zom ? 46 : 7, jx = e.side & 1 ? 7 : wide, jz = e.side & 1 ? wide : 7;   // the dead come in along the whole of a side, not from one point on it
-    M.spT = M.zom ? .2 : .3; const x = clampv(WSP[e.side][0] * nav.FX + (Math.random() - .5) * jx, 1.5, nav.FX - 1.5), z = clampv(WSP[e.side][1] * nav.FZ + (Math.random() - .5) * jz, 1.5, nav.FZ - 1.5);
-    if (addSoldier(x, z, e.sq, e.sap ? 4 : (M.q.length & 3))) { SQ[e.sq].n0++; SQ[e.sq].n++; if (M.zom) zomBorn(npcN - 1); } else { M.q.push(e); M.spT = 2; }
+    M.spT = M.zom ? .2 : .3; let x = clampv(WSP[e.side][0] * nav.FX + (Math.random() - .5) * jx, 1.5, nav.FX - 1.5), z = clampv(WSP[e.side][1] * nav.FZ + (Math.random() - .5) * jz, 1.5, nav.FZ - 1.5), ok = true;
+    if (SCENES[S.level].near) {   // on a site this size they come in round you: from the side this one belongs to, never close, and out of your sight where that can be had
+      ok = false;
+      for (let t = 0; t < 8 && !ok; t++) {
+        const a = e.side * 1.5708 + (Math.random() - .5) * 2.4, r = 30 + Math.random() * 16; x = clampv(pl.x + Math.cos(a) * r, 1.5, nav.FX - 1.5); z = clampv(pl.z + Math.sin(a) * r, 1.5, nav.FZ - 1.5);
+        const dx = x - pl.x, dz = z - pl.z, d = Math.hypot(dx, dz); if (d < 20 || solidW(x, .5, z) || solidW(x, 1.3, z)) continue;
+        ok = t > 4 || raycast(pl.x, pl.y + 1.6, pl.z, dx / d, (.9 - pl.y - 1.6) / d, dz / d, d - 1, 900) >= 0;
+      }
+    }
+    if (!ok) M.q.push(e); else if (addSoldier(x, z, e.sq, e.sap ? 4 : (M.q.length & 3))) { SQ[e.sq].n0++; SQ[e.sq].n++; if (M.zom) zomBorn(npcN - 1); } else { M.q.push(e); M.spT = 2; }
   }
   if (!M.zom && !M.q.length && npcN && npcN < 6 && M.age > 30) for (let i = 0; i < npcN; i++) nP[i * NS + 16] = 4;
   let foe = npcN + M.q.length; for (const V of vehicles) if (V.hp > 0) foe++;
+  if (M.zom) { for (let i = 0; i < npcN; i++) if (nP[i * NS + 16] === 9) foe--; if (M.boss === 1 || (titan.on && titan.state !== T_DEAD)) foe++; }   // the ones standing about the site are no part of a wave; the titan is
   M.foe = foe;
   if (!foe) {
-    if (M.wave >= WAVES.length) { missionEnd(true); return; }
-    M.rest = 14; M.cash += 50 + 10 * M.wave; hero.hp = Math.min(100, hero.hp + 50); M.score += 500; hooks.say('WAVE ' + M.wave + ' CLEARED', 2.4); if (!sample('wave_clear', .45)) tone('square', 520, 780, .4, .06); hooks.drawHud();
-  } else if (M.age > 80 && M.wave < WAVES.length && !M.q.length) waveStart();
+    if (M.wave >= M.wn) { missionEnd(true); return; }
+    for (const m of mates) if (m.st === 2) mateUp(m, 60); else if (!m.st) m.hp = 100;
+    M.rest = SCENES[S.level].rest || 14; M.cash += 50 + 10 * M.wave; hero.hp = Math.min(100, hero.hp + 50); M.score += 500; hooks.say('WAVE ' + M.wave + ' CLEARED', 2.4); if (!sample('wave_clear', .45)) tone('square', 520, 780, .4, .06); hooks.drawHud();
+  } else if (M.age > (SCENES[S.level].near ? 120 : 80) && M.wave < M.wn && !M.q.length) waveStart();
 }
 
 export function sapCharge(x, y, z) {
@@ -446,7 +575,8 @@ export function stepMines() {
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
-  if (M.waves && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
+  M.wn = M.zom ? (SCENES[S.level].zw || ZWAVES).length : WAVES.length; M.thin = M.boss = 0; M.broke = false; if (M.zom) for (let i = 0; i < npcN; i++) zomBorn(i);
+  if (M.waves && !M.zom && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
   for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; nav.fldT = nav.callT = 0; nav.fldC = -1;
   hero.hp = 100; hero.flares = 8; hero.lockT = hero.hitT = hero.debrisT = 0;
 }
@@ -465,7 +595,10 @@ export function missionEnd(win, why) {
       } else resEl.textContent = `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`;
       hooks.drawMenu(); return;
     }
-    if (M.waves) { resEl.textContent = `${win ? 'All ' + WAVES.length + ' waves beaten' : 'Overrun on wave ' + M.wave + ' of ' + WAVES.length} in ${clock}. ${M.zom ? 'Zombies ' + M.kills : 'Soldiers ' + M.kills + ', tanks ' + M.wrecks}. Score ${(M.score + (win ? 3000 : 0)).toLocaleString('en-US')}. Start tries again.`; return; }
+    if (M.waves) {
+      const sc = M.score + (win ? 3000 : 0), was = S.best[S.level] || 0; if (sc > was) { S.best[S.level] = sc; save(); hooks.drawMenu(); }
+      resEl.textContent = `${win ? 'All ' + M.wn + ' waves beaten' : 'Overrun on wave ' + M.wave + ' of ' + M.wn} in ${clock}. ${M.zom ? 'Zombies ' + M.kills : 'Soldiers ' + M.kills + ', tanks ' + M.wrecks}. Score ${sc.toLocaleString('en-US')}${sc > was ? (was ? ', a new best' : '') : ', best ' + was.toLocaleString('en-US')}. Start tries again.`; return;
+    }
     resEl.textContent = `${win ? 'Base destroyed' : 'Mission failed'} in ${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}. Soldiers ${M.kills} of ${M.men0}, guns ${M.guns} of ${M.guns0}, vehicles ${M.wrecks} of ${M.veh0}. Score ${(M.score + (win ? Math.max(0, 3000 - t * 10) : 0)).toLocaleString('en-US')}. Start flies it again.`;
   });
 }
@@ -604,6 +737,7 @@ export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) { 
 }
 
 export function npcBlast(x, y, z, Rr) {
+  for (const m of mates) if (!m.st) { const r = Rr * .7, d2 = (m.x - x) ** 2 + (m.y + .9 - y) ** 2 + (m.z - z) ** 2; if (d2 < r * r) mateHurt(m, 15 + 70 * (1 - d2 / (r * r))); }   // a blast puts your own people down too
   for (let i = npcN - 1, R2 = Rr * Rr; i >= 0; i--) { const o = i * NS, ex = nP[o] - x, ey = nP[o + 1] + .9 - y, ez = nP[o + 2] - z, d2 = ex * ex + ey * ey + ez * ez; if (d2 < R2) { const f = d2 / R2; npcKill(i, ex, ez, 2 - f, f < .25 || ey < .3 ? 0 : f < .6 ? 2 : 1); } }
   for (const V of vehicles) if (V.hp > 0 && V.hitT <= 0) { const q = V.g.position; if ((q.x - x) ** 2 + (q.y + 1 - y) ** 2 + (q.z - z) ** 2 < (Rr + 1.5) ** 2) { V.hitT = .25; if (--V.hp <= 0) vehDie(V); } }
 }
@@ -640,7 +774,8 @@ export function stepMission(dt) {
     const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true;
     if (S.mode === 'foot') { if (st === 'jet') boardJet(); else if (st === 'brute') bruteToggle(); }
     if (C && C.titan) titanSpawn();
-    hooks.say(C ? C.name.toUpperCase() : M.zom ? (touchUI ? 'THEY ARE COMING. TAP BUILD FOR TRAPS' : 'THEY ARE COMING. B FOR TRAPS') : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
+    if (mates.length && !touchUI) later(4.5, () => hooks.say('Y ORDERS THE SQUAD. B BUILDS', 3));
+    hooks.say(C ? C.name.toUpperCase() : SCENES[S.level].near ? 'TEN WAVES. HOLD OUT, OR SILENCE THE SIRENS' : M.zom ? (touchUI ? 'THEY ARE COMING. TAP BUILD FOR TRAPS' : 'THEY ARE COMING. B FOR TRAPS') : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
   }
   const live = M.begun && !M.over && act, q = heroPos(hq), air = S.mode === 'jet';
   if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if (M.hq && (nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } }
@@ -657,9 +792,12 @@ export function stepMission(dt) {
       let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = W.mat[c[k]]; if (m && m !== RUB) n++; }
       T.pct = 1 - n / c.length;
       if (T.lose) { if (T.pct >= T.lose) lost = T; }
-      else if (T.pct >= T.need) { T.done = true; S.stopT = .16; M.score += 1000; hooks.say(T.name.toUpperCase() + ' DESTROYED', 2.4); tone('square', 520, 780, .5, .07); } else left++;
+      else if (T.pct >= T.need) { T.done = true; S.stopT = .16; M.score += 1000; if (M.zom) { M.thin++; M.cash += 150; } hooks.say(T.name.toUpperCase() + (M.zom ? ' SILENCED. FEWER WILL COME' : ' DESTROYED'), 2.4); tone('square', 520, 780, .5, .07); } else left++;
     }
     if (M.begun && !M.over) {
+      if (M.zom && M.targets.length && !left && !M.broke) {   // every siren is down: whatever waves were left are called off but the last
+        M.broke = true; const more = M.wave < M.wn; if (M.wave < M.wn - 1) M.wave = M.wn - 1; later(2.8, () => hooks.say(more ? 'THE SIRENS ARE SILENT. ONE LAST WAVE' : 'THE SIRENS ARE SILENT', 3));
+      }
       if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
       else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');
       else if (M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
@@ -834,6 +972,7 @@ export function stepMission(dt) {
     nav.callT = 0; let bs = null, bd = 1e9, out = 0; for (const s of SQ) out += s.alert; if (out < 4) for (const s of SQ) if (!s.alert && s.n && s.rout <= 0) { const d = Math.hypot(s.cx - hot.lx, s.cz - hot.lz); if (d < bd) { bd = d; bs = s; } }
     if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; tone('square', 620, 480, .12, .03); }
   }
+  if (mates.length) stepMates(dt, live, q, air);
   if (M.zom) {
     zomDraw(dt);
     if (live && npcN && (zGroan -= dt) <= 0) { zGroan = 2 + Math.random() * 3; let o = 0, bd = 1e9; for (let k = 0; k < 4; k++) { const c = ((Math.random() * npcN) | 0) * NS, d = (nP[c] - q.x) ** 2 + (nP[c + 2] - q.z) ** 2; if (d < bd) { bd = d; o = c; } }   // one of the nearer ones speaks, every few seconds, and two at most at a time

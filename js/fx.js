@@ -232,7 +232,7 @@ const blot = () => {   // a soft round texture, for a lamp's pool
   return new THREE.CanvasTexture(c);
 };
 const flat = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-const lampM = new THREE.InstancedMesh(flat(), new THREE.MeshBasicMaterial({ map: blot(), color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 16);
+const lampM = new THREE.InstancedMesh(flat(), new THREE.MeshBasicMaterial({ map: blot(), color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 32);
 lampM.count = 0; lampM.frustumCulled = false; lampM.renderOrder = 1; scene.add(lampM);
 export function setMist(on) { mistU[0] = on ? .085 : 0; }
 export function stepAir(dt, night) {   // once a second: which lamps still have their glass, and how dark it is

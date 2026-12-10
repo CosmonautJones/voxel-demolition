@@ -12,6 +12,7 @@ export const mission = {
   on: false, begun: false, over: false, win: false, t: 0, targets: [],
   kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0,
   c: null, hull: true, limit: 0, waves: false, zom: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
+  wn: 8, thin: 0, broke: false, boss: 0,   // waves on this site; sirens silenced; all of them silenced; the last wave's titan: 1 due, 2 here
 };
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
 export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0, tap: null };   // tap: where on the screen a finger asked for the thing to go
@@ -35,6 +36,7 @@ export const S = {
   stars: [],
   glowOn: !touchUI,
   musicOn: true,
+  best: {},      // the best score on each wave site, by its number
 
   structDirty: false,
   peakLoad: 0,
@@ -125,6 +127,7 @@ export const hooks = {
   bigFall: () => {},
   addTurret: () => {},
   addSoldier: () => false,
+  addMate: () => {},
   addVehicle: () => {},
   say: () => {},
   isActionHot: () => false,
@@ -158,6 +161,7 @@ try {
     if (sv.tab === 'free') S.menuTab = 'free';
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
     if (typeof sv.music === 'boolean') S.musicOn = sv.music;
+    if (sv.best && typeof sv.best === 'object' && !Array.isArray(sv.best)) S.best = sv.best;
     if (typeof sv.tod === 'number' && Number.isFinite(sv.tod) && sv.tod >= 0 && sv.tod < TOD.length) S.tod = sv.tod | 0;
     if (typeof sv.sens === 'number' && Number.isFinite(sv.sens)) settings.sens = clampv(sv.sens, .2, 3);
     if (typeof sv.invY === 'boolean') settings.invY = sv.invY;
@@ -169,7 +173,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, tod: S.todWas ?? S.tod,
+      stars: S.stars, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

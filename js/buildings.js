@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import {
   VS, H, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
-  HP0, BRICKS, LOT, CARS, hash3,
+  HP0, BRICKS, LOT, CARS, DWAVES, hash3,
 } from './constants.js';
 import { mission, lamps, hooks } from './state.js';
 import { W, idx, addVox, delVox, solidW, matter } from './world.js';
+import { fires } from './fx.js';
 
 const cT = new THREE.Color(), SRGB = THREE.SRGBColorSpace;
 export const B = { PX: 0, PZ: 0, paint: [.5, .5, .5], brick: BRICKS[0] };   // grid origin of the thing being generated, its paint and brick colours
@@ -384,6 +385,128 @@ export function outbreak() {
   }
 }
 
+// Dead city: the long night. A whole district, 128 m across. Your camp is at the south edge. North of it are seventeen
+// blocks of streets and a square, and at the far end the quarantine fortress: walls, six gun towers that still fire at
+// anything living, a citadel, and three sirens on masts that go on calling the dead in. The people who fight beside
+// you, and the ones waiting to be found, are put on the site through hooks.addMate.
+export const DLOT = [54, 166, 278, 390, 502], DLOTW = 84;
+export function deadcity() {
+  B.PX = B.PZ = 0;
+  const fill = (x0, x1, y0, y1, z0, z1, m, t) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, m, t); };
+  const room = (x0, x1, y1, z0, z1, m, w) => { for (let y = 0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (x < x0 + w || x > x1 - w || z < z0 + w || z > z1 - w || y > y1 - w) put(x, y, z, m); };
+  const L = DLOT, BR = BRICKS, DRAB = [.3, .34, .24];
+  const at = (c, r, f) => { f(L[c], L[r]); B.PX = B.PZ = 0; };
+  const towers = (a, b) => (ox, oz) => { B.brick = BR[a]; tower(ox + 6, oz + 8, 24, 24, 5); B.brick = BR[b]; tower(ox + 58, oz + 46, 13, 24, 5); };
+  const offices = a => (ox, oz) => { B.brick = BR[a]; office(ox + 10, oz + 18); };
+  const blocks = (a, b, fl) => (ox, oz) => { B.brick = BR[a]; block(ox + 18, oz + 8, 46, 35, fl); B.brick = BR[b]; tower(ox + 6, oz + 54, 13, 24, 5); };
+  const tree = (x, z, h) => {   // a dead tree: a trunk and three bare limbs, every block touching the last by a face so it holds
+    for (let y = 0; y < h; y++) for (let k = 0; k < 4; k++) if (y < h - 3 || k === 0) put(x + (k & 1), y, z + (k >> 1), WOOD, .55);
+    for (let b = 0; b < 3; b++) { const dx = [1, -1, 0][b], dz = [0, 0, -1][b], y0 = h - 9 + b * 3; for (let k = 1; k <= 5 - b; k++) { const px = x + (dx > 0 ? 1 : 0) + dx * k, pz = z + dz * k, up = Math.max(0, k - 2); put(px, y0 + up, pz, WOOD, .5); if (up) put(px, y0 + up - 1, pz, WOOD, .5); } }
+  };
+  const homes = (a, b) => (ox, oz) => { B.brick = BR[a]; house(ox + 4, oz + 4); B.brick = BR[b]; house(ox + 48, oz + 8); B.PX = B.PZ = 0; tree(ox + 18, oz + 60, 20); tree(ox + 62, oz + 62, 17); tree(ox + 40, oz + 72, 22); };
+  const park = (ox, oz) => {   // bare trees round a bandstand
+    for (const [x, z, h] of [[10, 12, 22], [38, 8, 18], [70, 14, 20], [8, 44, 17], [74, 46, 23], [14, 72, 19], [44, 76, 21], [72, 70, 18]]) tree(ox + x, oz + z, h);
+    fill(ox + 32, ox + 50, 0, 1, oz + 32, oz + 50, WOOD); for (const x of [32, 49]) for (const z of [32, 49]) fill(ox + x, ox + x + 1, 2, 13, oz + z, oz + z + 1, WOOD); fill(ox + 41, ox + 42, 2, 13, oz + 41, oz + 42, WOOD); B.paint = [.2, .3, .24]; fill(ox + 31, ox + 51, 14, 14, oz + 31, oz + 51, STEEL);
+    for (const [x, z] of [[20, 40], [58, 40], [40, 22], [40, 58]]) fill(ox + x, ox + x + 5, 0, 2, oz + z, oz + z + 1, WOOD);
+  };
+  const carpark = (ox, oz) => {   // rows of wrecks behind a kerb wall
+    for (let j = 0; j < 84; j++) if (Math.abs(j - 42) > 8) for (let y = 0; y < 3; y++) { put(ox + j, y, oz, CONC, .9); put(ox + j, y, oz + 83, CONC, .9); put(ox, y, oz + j, CONC, .9); put(ox + 83, y, oz + j, CONC, .9); }
+    for (let n = 0; n < 6; n++) if (n !== 4) { car(ox + 10 + (n % 3) * 26, oz + 10 + ((n / 3) | 0) * 40, false, CARS[(n * 3 + 1) % CARS.length]); B.PX = B.PZ = 0; }
+  };
+  const glass = fl => (ox, oz) => { B.paint = [.2, .27, .36]; highrise(ox + 44, oz + 44, 31, 31, fl, 14, STEEL); B.brick = BR[4]; house(ox + 4, oz + 4); };
+  const brickhi = fl => (ox, oz) => { B.brick = BR[4]; highrise(ox + 20, oz + 20, 45, 45, fl, 14, BRICK, [[fl - 3, 7]]); };
+  const slab = fl => (ox, oz) => highrise(ox + 16, oz + 24, 51, 35, fl, 16, CONC);
+  at(0, 0, brickhi(7)); at(4, 0, glass(8));
+  at(0, 1, carpark); at(4, 1, towers(0, 3));
+  at(0, 2, offices(1)); at(1, 2, towers(2, 5)); at(3, 2, slab(5)); at(4, 2, homes(0, 4));
+  at(0, 3, blocks(2, 0, 4)); at(1, 3, park); at(2, 3, towers(1, 4)); at(3, 3, offices(0)); at(4, 3, towers(5, 2));
+  at(0, 4, homes(1, 2)); at(1, 4, towers(3, 0)); at(3, 4, blocks(4, 3, 3)); at(4, 4, slab(4));
+
+  // the fortress: 64 m by 42 m inside a wall with a gate in its south side
+  const X0 = 160, X1 = 479, Z0 = 48, Z1 = 255; B.brick = BR[3];
+  for (let k = X0; k <= X1; k++) for (let y = 0; y < (k % 6 < 3 ? 18 : 16); y++) for (let w = 0; w < 2; w++) { put(k, y, Z0 + w, CONC); if (Math.abs(k - 320) > 13) put(k, y, Z1 - w, CONC); }
+  for (let k = Z0; k <= Z1; k++) for (let y = 0; y < (k % 6 < 3 ? 18 : 16); y++) for (let w = 0; w < 2; w++) { put(X0 + w, y, k, CONC); put(X1 - w, y, k, CONC); }
+  B.paint = [.2, .22, .24];
+  for (const [tx, tz] of [[X0, Z0], [X1 - 12, Z0], [X0, Z1 - 12], [X1 - 12, Z1 - 12], [293, Z1 - 12], [335, Z1 - 12]]) { room(tx, tx + 12, 34, tz, tz + 12, CONC, 2); put(tx + 6, 35, tz + 6, STEEL); hooks.addTurret(1, tx + 6, 35, tz + 6); }
+  highrise(295, 100, 51, 51, 6, 16, CONC, [[4, 8]]); for (let y = 6 * H + 1; y < 6 * H + 22; y++) put(25, y, 25, STEEL); B.PX = B.PZ = 0;   // the citadel
+  const siren = (name, cx, cz) => track(name, .5, 0, () => {   // a lattice mast with four horns at its head
+    B.paint = [.55, .12, .09];
+    for (const ax of [cx - 5, cx + 4]) for (const az of [cz - 5, cz + 4]) fill(ax, ax + 1, 0, 44, az, az + 1, STEEL);
+    for (let y = 10; y <= 40; y += 10) { fill(cx - 5, cx + 5, y, y, cz - 5, cz - 4, STEEL); fill(cx - 5, cx + 5, y, y, cz + 4, cz + 5, STEEL); fill(cx - 5, cx - 4, y, y, cz - 5, cz + 5, STEEL); fill(cx + 4, cx + 5, y, y, cz - 5, cz + 5, STEEL); }
+    fill(cx - 6, cx + 6, 45, 46, cz - 6, cz + 6, STEEL);
+    B.paint = [.8, .78, .7]; fill(cx - 1, cx, 47, 55, cz - 1, cz, STEEL);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 0; k <= 5; k++) { const w = (k + 1) >> 1; for (let a = -w; a <= w; a++) for (let b = -w; b <= w; b++) put(cx + dx * (k + 1) + (dx ? 0 : a), 52 + b, cz + dz * (k + 1) + (dz ? 0 : a), STEEL); }
+  });
+  siren('West siren', 212, 96); siren('East siren', 428, 96); siren('Court siren', 320, 200);
+  B.paint = [.84, .84, .8];   // the fuel store
+  for (const cx of [200, 236]) for (let y = 0; y <= 20; y++) for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) {
+    const r = Math.hypot(x, z); if (r > 12.5) continue;
+    if (r > 11.3 || y === 20 || y === 0) put(cx + x, y, 214 + z, STEEL); else if (r < 8.5 && y < 17) put(cx + x, y, 214 + z, FUEL);
+  }
+  B.paint = [.34, .38, .28];   // two hangars
+  for (const hx of [390, 432]) for (let z = 184; z <= 238; z++) for (let x = 0; x <= 36; x++) {
+    const h = Math.round(12 + Math.sqrt(Math.max(0, 324 - (x - 18) ** 2)) * .5);
+    put(hx + x, h, z, STEEL); put(hx + x, h + 1, z, STEEL);
+    if (x < 2 || x > 34 || z < 186) for (let y = 0; y < h; y++) put(hx + x, y, z, STEEL);
+  }
+  for (const x0 of [176, 414]) {   // two barracks
+    room(x0, x0 + 50, 15, 150, 170, BRICK, 1); fill(x0, x0 + 50, 15, 15, 150, 170, CONC);
+    for (let x = x0 + 6; x < x0 + 46; x += 9) for (let y = 6; y < 11; y++) for (let k = 0; k < 4; k++) { put(x + k, y, 150, GLASS); put(x + k, y, 170, GLASS); }
+    fill(x0 + 22, x0 + 26, 0, 10, 170, 170, AIR);
+  }
+  for (const [x0, x1, z0, z1] of [[292, 310, 228, 229], [330, 348, 228, 229], [300, 340, 172, 173], [262, 263, 180, 200], [376, 377, 180, 200]]) fill(x0, x1, 0, 5, z0, z1, CONC, .9);
+  for (const [cx, cz, ax] of [[256, 216, true], [256, 232, true], [352, 216, true], [270, 120, false], [362, 120, false]]) car(cx, cz, ax, DRAB);
+  B.PX = B.PZ = 0;
+
+  // the square in front of the gate
+  fill(314, 326, 0, 3, 314, 326, CONC, .85); fill(317, 323, 4, 9, 317, 323, CONC, .8); B.paint = [.35, .37, .36]; fill(319, 321, 10, 34, 319, 321, STEEL);
+  for (const [x0, x1, z0, z1] of [[290, 310, 296, 297], [330, 350, 296, 297], [296, 297, 322, 342], [343, 344, 322, 342], [304, 336, 350, 351]]) fill(x0, x1, 0, 5, z0, z1, CONC, .9);
+
+  // wrecks in the streets
+  let k = 0;
+  for (const [x, z, ax] of [[20, 148, true], [596, 150, true], [80, 258, true], [230, 266, true], [400, 258, true], [540, 268, true], [60, 380, true], [190, 366, true], [330, 378, true], [450, 366, true], [560, 380, true],
+    [100, 478, true], [240, 490, true], [410, 478, true], [530, 492, true], [142, 300, false], [154, 420, false], [142, 540, false], [254, 300, false], [266, 430, false], [366, 310, false], [378, 440, false], [366, 560, false],
+    [480, 80, false], [490, 200, false], [478, 330, false], [490, 450, false], [480, 570, false], [300, 300, true], [336, 334, false]]) { car(x, z, ax, CARS[k++ % CARS.length]); B.PX = B.PZ = 0; }
+
+  // the camp: a line of low walls, two gun posts of your own, a watch tower, a shack, a fire
+  for (const [x0, x1, z0, z1] of [[286, 312, 510, 511], [328, 354, 510, 511], [284, 285, 512, 540], [284, 285, 552, 574], [355, 356, 512, 540], [355, 356, 552, 574], [286, 312, 578, 579], [328, 354, 578, 579]]) fill(x0, x1, 0, 5, z0, z1, CONC, .9);
+  B.paint = [.2, .22, .24];
+  for (const [sx, sz] of [[294, 518], [346, 518]]) { fill(sx - 3, sx + 3, 0, 1, sz - 3, sz + 3, CONC); fill(sx - 1, sx + 1, 2, 10, sz - 1, sz + 1, STEEL); hooks.addTurret(1, sx, 10, sz, true); }
+  for (const ax of [334, 343]) for (const az of [560, 569]) fill(ax, ax + 1, 0, 19, az, az + 1, WOOD);
+  fill(339, 340, 0, 19, 564, 565, WOOD); fill(333, 345, 20, 20, 559, 571, WOOD);
+  for (let j = 333; j <= 345; j++) for (const y of [21, 22]) { put(j, y, 559, WOOD); put(j, y, 571, WOOD); put(333, y, j + 226, WOOD); put(345, y, j + 226, WOOD); }
+  for (let y = 0; y <= 14; y++) for (let z = 552; z <= 569; z++) for (let x = 292; x <= 309; x++) {
+    const wall = x === 292 || x === 309 || z === 552 || z === 569, door = x === 309 && z >= 559 && z <= 562 && y < 10, post = x >= 300 && x <= 301 && z >= 560 && z <= 561;
+    if ((wall && !door) || y === 14 || post) put(x, y, z, WOOD);
+  }
+  fill(288, 291, 0, 4, 544, 547, FUEL); fill(330, 333, 0, 3, 528, 531, WOOD); fill(335, 338, 0, 3, 530, 533, WOOD); fill(331, 334, 4, 6, 529, 532, WOOD);
+  car(298, 524, true, DRAB); B.PX = B.PZ = 0;
+  for (let a = 0; a < 8; a++) put(346 + Math.round(Math.cos(a * .785) * 2.4), 0, 546 + Math.round(Math.sin(a * .785) * 2.4), CONC, .7);
+  fires.push([346.5 * VS, .3, 546.5 * VS, 1e6, .8]);
+
+  // barricades wherever a street is open, south of the fortress
+  for (let b = 0; b < 90; b++) {
+    const ax = hash3(b, 3, 7) < .5, n = 12 + ((hash3(b, 1, 4) * 12) | 0), x = 14 + ((hash3(b, 5, 1) * 600) | 0), z = 262 + ((hash3(b, 9, 2) * 350) | 0), x1 = x + (ax ? n : 1), z1 = z + (ax ? 1 : n);
+    let ok = !(x1 > 270 && x < 370 && z1 > 494) && x1 < 630 && z1 < 630;
+    for (let q = z - 7; ok && q <= z1 + 7; q += 3) for (let p = x - 7; p <= x1 + 7; p += 3) if (W.mat[idx(p, 0, q)] || W.mat[idx(p, 2, q)]) { ok = false; break; }
+    if (ok) fill(x, x1, 0, 5, z, z1, CONC, .9);
+  }
+
+  // lamps at the corners, and two in the camp
+  for (const [x, z] of [[160, 272], [272, 272], [384, 272], [496, 272], [160, 384], [272, 384], [384, 384], [496, 384], [160, 496], [272, 496], [384, 496], [496, 496], [48, 272], [48, 496], [316, 514], [312, 548]]) {
+    B.paint = [.13, .13, .15]; for (let y = 0; y < 16; y++) put(x, y, z, STEEL); put(x + 1, 15, z, STEEL); put(x + 2, 15, z, STEEL);
+    put(x + 2, 14, z, GLASS); put(x + 2, 13, z, GLASS); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
+  }
+
+  // the dead already here: thirty in the fortress and a few in the streets, still until something living comes near
+  const free = (x, z) => !solidW(x, .3, z) && !solidW(x, 1.3, z);
+  for (let t = 0, n = 0; t < 600 && n < 30; t++) { const x = 33.5 + Math.random() * 61, z = 11 + Math.random() * 39; if (free(x, z)) { hooks.addSoldier(x, z, undefined, 9); n++; } }
+  for (let t = 0, n = 0; t < 600 && n < 14; t++) { const x = 4 + Math.random() * 120, z = 54 + Math.random() * 30; if (free(x, z)) { hooks.addSoldier(x, z, undefined, 9); n++; } }
+  // your squad, and three more holed up in the city
+  for (const [x, z] of [[312, 552], [328, 552], [320, 546]]) hooks.addMate(x * VS, z * VS, false);
+  for (const [x, z] of [[96, 372], [566, 300], [428, 434]]) hooks.addMate(x * VS, z * VS, true);
+}
+
 export const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
@@ -396,6 +519,8 @@ export const SCENES = [
   { name: 'Last stand', build: laststand, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, clear: 205 },
   { name: 'Matter lab', build: matterlab, spawn: [160, 285, 160, 150], ext: 44, hose: true },   // hose: you arrive holding the matter hose
   { name: 'Outbreak', build: outbreak, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1, mist: true },   // zom: the waves are the dead; tod: it is dusk here
+  { name: 'Dead city', build: deadcity, spawn: [320, 556, 320, 300], ext: 100, mission: true, waves: true, zom: true, clear: 110, grid: 640, tod: 1, mist: true,
+    zw: DWAVES, rest: 24, near: true, boss: true, lots: [DLOT, DLOTW] },   // zw: its own waves; near: they come in round you, not at the edge of the site; boss: the last wave brings the titan
 ];
 
 export const CAMP = [
@@ -407,6 +532,7 @@ export const CAMP = [
   { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [70, 110] },
   { name: 'Stronghold', site: 7, brief: 'Take the fortress apart: citadel, hangars, fuel depot and radar.', w: [0, 1, 2, 7, 8, 10], can: 'EQFZH', start: 'jet', hull: true, par: [300, 480] },
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
+  { name: 'The long night', site: 11, brief: 'Ten waves in a dead city. Hold out with your squad, or go north and silence the three sirens.', w: [0, 1, 2, 8, 10], can: 'EQ', hull: true, par: [600, 900], open: true },   // open: there from the start
 ];
 
 export function stressAllowed() { return Boolean(mission.on && mission.c && mission.c.stress); }

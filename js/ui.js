@@ -14,7 +14,7 @@ import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
 import { titan, titanSpawn, eng, engineer } from './ai.js';
-import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, dropFlare } from './mission.js';
+import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, dropFlare, mates, squad, squadOrder } from './mission.js';
 
 const hudQ = id => document.getElementById(id);
 const startEl = hudQ('start');
@@ -191,6 +191,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();
     else if (c === 'KeyX') dropFlare();
     else if (c === 'KeyB' && S.mode === 'foot' && mission.on && mission.waves) buildToggle();
+    else if (c === 'KeyY') squadOrder();
     else if (c === 'KeyU') {
       if (stressAllowed()) setStressView(!S.stressView, false);
       else if (job) say('NOT ON THIS JOB', 1);
@@ -232,10 +233,11 @@ const ICON = {
   hose: svg('M3 16c4 0 4-7 8-7h4M15 6.5v5h4v-5z', 'M20.5 14c1 1.4 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.6 1.5-3z'),
   stress: svg('M4 18h16M5 14l4.5-4.5 4 3 5-6.5', 'M18.5 5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
   view: svg('M3 8h3.5l1.8-2.5h7.4L17.5 8H21v11H3zM12 10.5a3 3 0 100 6 3 3 0 000-6z'),
+  squad: svg('M8 11.5a3 3 0 1 0 0-6a3 3 0 0 0 0 6zM2.5 19.5v-1.2c0-2.4 2.4-3.8 5.5-3.8s5.5 1.4 5.5 3.8v1.2M16 11.5a2.7 2.7 0 1 0 0-5.4M16.5 14.6c2.9.2 5 1.5 5 3.7v1.2'),
   torch: svg('M3 9.5h9l5-3.5v12l-5-3.5H3zM19.5 9l2-1.5M19.5 12H22M19.5 15l2 1.5'),
   more: svg('M4 12h0', 'M5 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM12 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM19 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2z'),
 };
-tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
+tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyY', 'squad', 'Squad'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 
@@ -254,8 +256,8 @@ export function drawBar() {
     : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[n]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
-    const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'KeyP' ? S.view > 0 : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
-    let hid = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyU' && !stressAllowed();
+    const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'KeyP' ? S.view > 0 : k === 'KeyY' ? squad.hold : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
+    let hid = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyY' && !mates.some(m => m.st < 3) || k === 'KeyU' && !stressAllowed();
     if (!hid && /^Key[UTGFHZVNP]$/.test(k)) { tray++; hid = !open && (!on || k === 'KeyN'); }   // these wait behind More, unless one is switched on: that one stays out so it can be switched off
     if (k === 'More') more = b; b.hidden = hid;
     if (k === 'KeyQ') b.lastChild.textContent = charges.length;
@@ -379,11 +381,13 @@ export function updateMarkers() {
         emitMk('sapper', 'mk sap', 'SAPPER', nP[o], nP[o + 1] + 1.8, nP[o + 2], null);
       }
     }
-  } else {
+  }
+  if (!M.waves || M.zom) {
     for (let i = 0; i < M.targets.length && used < MAX_MK; i++) {
       const T = M.targets[i];
       if (T.need > 0 && !T.done) emitMk('obj', 'mk', T.name, T.cx, (T.top || T.cy) + 1.5, T.cz, null);
     }
+    for (const m of mates) if (m.st === 3) emitMk('obj', 'mk', 'Survivor', m.x, m.y + 2.3, m.z, null); else if (m.st === 2) emitMk('down', 'mk crit', m.rev > 0 ? 'GETTING ' + m.name.toUpperCase() + ' UP' : m.name.toUpperCase() + ' DOWN', m.x, m.y + 1.2, m.z, null);
   }
   for (let i = used; i < MAX_MK; i++) { const p = mkPool[i]; if (p.on) { p.el.style.display = 'none'; p.on = false; } }
   mkCount = used;
@@ -403,7 +407,7 @@ export function drawHud() {
   objEl.hidden = !mission.on; hullEl.hidden = !(mission.on && mission.hull);
   if (mission.on) {
     const M = mission, r = M.limit ? Math.max(0, Math.ceil(M.limit - M.t)) : -1;
-    objEl.innerHTML = (M.waves && M.begun ? `<span>Wave ${Math.max(1, M.wave)} of ${WAVES.length}</span><span>${M.rest > 0 ? 'Next in ' + Math.ceil(M.rest) : M.foe + ' left'}</span><span class="keep">Cash ${M.cash}</span>` : '') + (r < 0 ? '' : `<span${r < 20 ? ' class="warn"' : ''}>${(r / 60) | 0}:${String(r % 60).padStart(2, '0')}</span>`)
+    objEl.innerHTML = (M.waves && M.begun ? `<span>Wave ${Math.max(1, M.wave)} of ${M.wn}</span><span>${M.rest > 0 ? 'Next in ' + Math.ceil(M.rest) : M.foe + ' left'}</span><span class="keep">Cash ${M.cash}</span>${mates.some(m => m.st < 3) ? `<span class="keep">Squad ${mates.filter(m => !m.st).length} of ${mates.filter(m => m.st < 3).length}${squad.hold ? ', holding' : ''}</span>` : ''}` : '') + (r < 0 ? '' : `<span${r < 20 ? ' class="warn"' : ''}>${(r / 60) | 0}:${String(r % 60).padStart(2, '0')}</span>`)
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
       + (M.c && M.c.titan ? '<span>Titan</span>' : '');
   }
@@ -436,9 +440,9 @@ export function drawMenu() {
   const free = S.menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
   scenesEl.classList.toggle('free', free);
-  scenesEl.innerHTML = free ? SCENES.map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}</span></button>`).join('')
-    : CAMP.map((c, i) => { const open = !i || S.stars[i - 1] > 0, n = S.stars[i] || 0; return `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
-  ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Seven jobs. Each one opens the next.';
+  scenesEl.innerHTML = free ? SCENES.map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
+    : CAMP.map((c, i) => { const open = !i || S.stars[i - 1] > 0 || c.open, n = S.stars[i] || 0; return `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
+  ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Eight jobs. Each one opens the next.';
 }
 scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (S.menuTab === 'free') hooks.setLevel(+b.dataset.i); else hooks.setMission(+b.dataset.i); });
 tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); drawMenu(); } });

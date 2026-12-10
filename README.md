@@ -42,7 +42,8 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
-| B | Build mode (Last stand, Outbreak) |
+| B | Build mode (Last stand, Outbreak, Dead city) |
+| Y | Squad: hold here, or come with me (Dead city) |
 | X | Drop flares (strike mission) |
 | Shift (in the jet) | Barrel roll: missiles already in the air go for where you were |
 | H | Become the brute, or turn back |
@@ -86,7 +87,7 @@ Touch support has been played on one recent iPhone, where the City scene ran at 
 
 ## The campaign
 
-Seven jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
+Eight jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
 
 1. **First contract:** bring the tower down with the hammer and charges.
 2. **Clean drop:** drop the middle tower of three and keep both neighbours standing.
@@ -95,6 +96,7 @@ Seven jobs built from the same pieces. Each limits what you may use, some run ag
 5. **Rampage:** flatten the base as the brute before the clock runs out.
 6. **Stronghold:** the whole fortress, described below. Jet, tank, brute, charges, rockets, airstrikes, hand beams and the shotgun are all allowed.
 7. **Last stand:** wave defence, described below. Hammer, rockets, airstrikes, hand beams, the shotgun and charges.
+8. **The long night:** ten waves in the dead city with a squad, described below. Hammer, rockets, airstrikes, the shotgun and the machine gun, and charges. It is open from the start.
 
 ## The stronghold
 
@@ -178,6 +180,18 @@ The last site in Free play. A farmhouse stands in a fenced yard out in the deser
 The site sets the hour to dusk when you arrive and gives your own setting back when you leave; L still changes it.
 
 Checked by script only: wave sizes, prices and damage have not been tuned by play.
+
+## Dead city (the long night)
+
+The largest site: a district 128 m across at dusk, the same size as the stronghold and about 563,000 blocks. Your camp is at the south edge, behind low walls with two gun posts, a watch tower, a shack and a fire. North of it are seventeen blocks of towers, offices, houses, a park and a car park, with wrecks and barricades in the streets and a square with a monument. At the far end stands the quarantine fortress: a wall 64 m by 42 m with a gate in its south side, six gun towers that fire at you, a citadel, hangars, barracks, a fuel store and three sirens on steel masts.
+
+- **The goal:** outlive ten waves, 16 in the first and 110 in the last. On this site the dead come in round you, 30 to 46 m off and out of your sight where that can be had, wherever you are standing. The last wave brings the titan, which hunts you and nothing else, and whose blows take 24 from your hull.
+- **The sirens:** each one you bring half down takes a fifth off every wave after it and pays 150. With all three down, whatever waves were left are called off but the last. So the night can be won from the camp, or cut short by taking the fortress.
+- **The fortress is not empty.** Thirty of the dead stand inside it and fourteen more in the street outside. They stay where they are until you come within 17 m or something hurts them, and they are no part of any wave.
+- **The squad:** three people start beside you and three more wait about the city, each under a marker; walk up to one and they join. Each keeps a place behind you, fires short bursts at the nearest of the dead it can see inside 26 m, and backs away from one in arm's reach. Their rounds wound the way yours do. The dead go for one of yours when it is nearer than you are. One who has taken 100 goes down and stays down until you stand over them for about two seconds or the wave is cleared; a blast puts them down too, and none of them dies. Y (or the Squad button) tells them all to hold where they are, and again to come with you.
+- **Build mode and cash** are as on Outbreak. The best score on each wave site is kept and shown in the site list.
+
+Checked by script only: a full night has been driven through its rules (waves, the squad going down and getting up, a survivor joining, the hold order, all three sirens, the titan, winning and losing), but wave sizes, the squad's aim and the prices have not been tuned by play, and the site has not been tried on a phone.
 
 ## The brute
 

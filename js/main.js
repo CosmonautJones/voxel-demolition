@@ -41,7 +41,7 @@ import {
   getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
   buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
   blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
-  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder,
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
@@ -91,8 +91,9 @@ function reset() {
   { const t = SCENES[S.level].tod;   // a site with an hour of its own takes it on arrival and gives yours back when you leave
     if (t != null) { if (S.todWas == null) S.todWas = S.tod; if (S.todSite !== S.level) setTod(t); } else if (S.todWas != null) { setTod(S.todWas); S.todWas = null; }
     S.todSite = S.level; }
-  if (wide && !roads.material.map) paintRoads(LOT, LOTW, W.NX);
-  roads.visible = wide;
+  { const rd = SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
+    if (rd && S.roadKey !== rd[0]) { S.roadKey = rd[0]; paintRoads(rd[0], rd[1], W.NX); }
+    roads.visible = !!rd; roads.scale.setScalar(W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
@@ -131,6 +132,7 @@ Object.assign(hooks, {
   bigFall,
   addTurret,
   addSoldier,
+  addMate,
   addVehicle,
   say,
   isActionHot: () => !!(chunks.length || shots.length || S.nuke || hole.on || titan.on || S.mode !== 'foot'),
@@ -248,6 +250,7 @@ window.DEMO = {
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen,
   mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcKill, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
   npc: getNpcArray,
+  mates, squad, squadOrder,
   gibs: getGibs,
   setMission, setTod, CAMP,
   camp: () => S.camp,
