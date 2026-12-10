@@ -2,13 +2,14 @@
 // A plan belongs to a squad (its group). The squad's leader is its first living man; the waypoint advances when he
 // is within 2 m of it, or when he has been stuck (moved less than a metre in 6 s). After the last waypoint the squad
 // holds, or occupies the building the route ends in. Squads without a route have no plan and hunt as before.
-import { fillField, flowDirF, cellOf, canWalk, door } from './nav.js';
+import { fillField, flowDirF, cellOf, canWalk, door, nav } from './nav.js';
 import { NC } from './config.js';
 import { sites, siteAt, siteAlive, claimSlot, freeSlots } from './sites.js';
 
 export const plans = new Map();
-const cache = new Map();   // key cell*2 + doors -> { F, t }: flow fields toward waypoints, shared by every squad going there
+const cache = new Map();   // key cell*2 + doors -> { F, t, v }: flow fields toward waypoints, shared by every squad going there
 let clock = 0, budget = 2;
+const AGE = 3;   // a field is rebuilt at most every 3 s, and only when the ground has changed since
 
 export function clearPlans() {
   plans.clear(); cache.clear();
@@ -82,18 +83,19 @@ export function stepPlans(dt, units) {
 export const planOf = u => u.plan && u.plan.mode !== 'hunt' && plans.get(u.grp) === u.plan ? u.plan : null;
 
 // a flow field toward (x, z); doors: doorways count as walkable (squads sent into a building). Cached, at most two
-// built a frame; a stale one is used until its turn comes, and with none at all the caller walks straight.
+// built a frame, each rebuilt at most every 3 s and only when the ground has changed; a stale one is used until its
+// turn comes, and with none at all the caller walks straight.
 export function fieldTo(x, z, doors) {
   const key = cellOf(x, z) * 2 + (doors ? 1 : 0); let c = cache.get(key);
-  if (c && clock - c.t < 1.5) return c.F;
+  if (c && (clock - c.t < AGE || c.v === nav.ver)) { c.t = Math.max(c.t, clock - AGE); return c.F; }   // fresh, or the ground has not changed since
   if (budget <= 0) return c ? c.F : null;
   budget--;
   if (!c) {
-    if (cache.size >= 24) { let old = null; for (const [k, v] of cache) if (!old || v.t < old[1].t) old = [k, v]; cache.delete(old[0]); c = { F: old[1].F, t: 0 }; }
+    if (cache.size >= 48) { let old = null; for (const [k, v] of cache) if (!old || v.t < old[1].t) old = [k, v]; cache.delete(old[0]); c = { F: old[1].F, t: 0 }; }
     else c = { F: new Float32Array(NC * NC), t: 0 };
     cache.set(key, c);
   }
-  fillField(c.F, [x, z], doors); c.t = clock;
+  fillField(c.F, [x, z], doors); c.t = clock; c.v = nav.ver;
   return c.F;
 }
 
@@ -102,12 +104,12 @@ const tmp = { x: 0, z: 0, d: 0 };
 // a flow field toward every ground-floor cell of a building, through its doors
 export function siteField(i) {
   const key = -1 - i; let c = cache.get(key);
-  if (c && clock - c.t < 1.5) return c.F;
+  if (c && (clock - c.t < AGE || c.v === nav.ver)) { c.t = Math.max(c.t, clock - AGE); return c.F; }
   if (budget <= 0) return c ? c.F : null;
   budget--;
   if (!c) { c = { F: new Float32Array(NC * NC), t: 0 }; cache.set(key, c); }
   const src = []; for (const k of sites[i].cells) src.push(k % NC + .5, (k / NC | 0) + .5);
-  fillField(c.F, src, true); c.t = clock; return c.F;
+  fillField(c.F, src, true); c.t = clock; c.v = nav.ver; return c.F;
 }
 const steer = (u, x, z, out) => { const dx = x - u.x, dz = z - u.z, l = Math.hypot(dx, dz); if (l < .05) { out.x = out.z = 0; } else { out.x = dx / l; out.z = dz / l; } return l; };
 function occupyDir(u, plan, out) {

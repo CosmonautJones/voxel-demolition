@@ -9,6 +9,7 @@ export const walk = new Uint8Array(NC * NC);        // 1: a man can stand here
 export const hgt = new Float32Array(NC * NC);       // the height he stands at (metres)
 export const field = [new Float32Array(NC * NC), new Float32Array(NC * NC)];   // field[t]: distance to the nearest enemy of side t
 export const door = new Uint8Array(NC * NC);        // 1: a doorway, walkable only for squads sent into the building (written by sites.js)
+export const nav = { ver: 0 };                      // ver: bumped whenever a cell turns walkable or not
 const STEP = 5, HEAD = 9;                           // climbable step and headroom, in voxels
 
 const colBlk = new Uint8Array(25);
@@ -30,7 +31,8 @@ function readCell(cx, cz) {
     wall = r || q;
   }
   const k = cz * NC + cx;
-  walk[k] = pass >= 5 && !wall && !door[k] ? 1 : 0;   // a doorway is walked only by squads sent into the building
+  const w = pass >= 5 && !wall && !door[k] ? 1 : 0;   // a doorway is walked only by squads sent into the building
+  if (w !== walk[k]) { walk[k] = w; nav.ver++; }
   hgt[k] = pass ? hs / pass * VS : 0;
 }
 
@@ -55,10 +57,12 @@ export function groundAt(x, z) {   // standing height, blended between cells so 
 
 // Dijkstra from every enemy at once, on a binary heap
 const heapK = new Int32Array(NC * NC * 8), heapD = new Float32Array(NC * NC * 8);
-const D8 = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1], DC = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];   // straight steps, then diagonals
+const NODOOR = new Uint8Array(NC * NC);
+const D8 = DX.map((dx, e) => [dx, DZ[e]]);
 export function buildField(t, sources) { fillField(field[t], sources, false); }
 export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, ...] in metres; doors: doorways count as walkable
-  F.fill(1e9); const ok = doors ? j => walk[j] || door[j] : j => walk[j];
+  F.fill(1e9); const D = doors ? door : NODOOR;
   let n = 0;
   const push = (k, d) => {
     let i = n++; heapK[i] = k; heapD[i] = d;
@@ -74,12 +78,12 @@ export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, .
   for (let s = 0; s < sources.length; s += 2) { const k = cellOf(sources[s], sources[s + 1]); if (F[k] > 0) { F[k] = 0; push(k, 0); } }
   while (n > 0 && n < heapK.length - 8) {
     const d = pop(), k = popK; if (d > F[k]) continue;
-    const x = k % NC, z = (k / NC) | 0;
-    for (const [dx, dz, c] of D8) {
-      const ax = x + dx, az = z + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;
-      const j = az * NC + ax; if (!ok(j)) continue;
-      if (dx && dz && (!ok(z * NC + ax) || !ok(az * NC + x))) continue;   // no cutting corners of buildings
-      const nd = d + c + Math.abs(hgt[j] - hgt[k]) * 2; if (nd < F[j]) { F[j] = nd; push(j, nd); }
+    const x = k % NC, z = (k / NC) | 0, hk = hgt[k];
+    for (let e = 0; e < 8; e++) {
+      const dx = DX[e], dz = DZ[e], ax = x + dx, az = z + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;
+      const j = az * NC + ax; if (!(walk[j] | D[j])) continue;
+      if (e > 3) { const a = z * NC + ax, b = az * NC + x; if (!(walk[a] | D[a]) || !(walk[b] | D[b])) continue; }   // no cutting corners of buildings
+      const nd = d + DC[e] + Math.abs(hgt[j] - hk) * 2; if (nd < F[j]) { F[j] = nd; push(j, nd); }
     }
   }
 }

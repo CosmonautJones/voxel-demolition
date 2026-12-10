@@ -60,11 +60,12 @@ module.exports = async (page, t) => {
   t.ok(g.dead >= 0 && g.hunt >= 0 && g.hunt - g.dead <= 1.5, `siteGoneMidRoute: dead at ${g.dead.toFixed(2)} s with the squad ${g.dist.toFixed(1)} m off, hunting at ${g.hunt.toFixed(2)} s`);
   t.ok(g.dist > 8 && g.planOf === 0, 'siteGoneMidRoute: it was still on its way, and its men now have no plan');
 
-  // hunterIgnoresDoors: thirty seconds of an ordinary battle; nobody without an order stands in a doorway
+  // hunterIgnoresDoors: thirty seconds of an ordinary battle; nobody without an order to go in stands in a doorway
+  // (auto-fill sends some squads into buildings: their men walk through doorways, the rest must not)
   const h = await page.evaluate(async () => {
     const A = RTS.actions, N = await import('./js/rts/nav.js'); A.edit(); A.setMap(0); A.clearSide(0); A.clearSide(1); A.autofill(0); A.autofill(1); A.fight();
     let bad = 0, checks = 0;
-    for (let k = 0; k < 30 * 3; k++) { RTS.tick(1 / 30, 10); for (const u of RTS.units) if (u.alive && u.kind === 'inf') { checks++; if (N.door[N.cellOf(u.x, u.z)]) bad++; } }
+    for (let k = 0; k < 30 * 3; k++) { RTS.tick(1 / 30, 10); for (const u of RTS.units) if (u.alive && u.kind === 'inf' && !(u.plan?.occ >= 0)) { checks++; if (N.door[N.cellOf(u.x, u.z)]) bad++; } }
     return { bad, checks };
   });
   t.ok(h.checks > 1000 && h.bad === 0, `hunterIgnoresDoors: ${h.bad} of ${h.checks} looks found a hunter in a doorway`);
