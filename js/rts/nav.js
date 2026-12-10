@@ -8,6 +8,7 @@ import { CELL, NC } from './config.js';
 export const walk = new Uint8Array(NC * NC);        // 1: a man can stand here
 export const hgt = new Float32Array(NC * NC);       // the height he stands at (metres)
 export const field = [new Float32Array(NC * NC), new Float32Array(NC * NC)];   // field[t]: distance to the nearest enemy of side t
+export const door = new Uint8Array(NC * NC);        // 1: a doorway, walkable only for squads sent into the building (written by sites.js)
 const STEP = 5, HEAD = 9;                           // climbable step and headroom, in voxels
 
 function readCell(cx, cz) {
@@ -46,8 +47,9 @@ export function groundAt(x, z) {   // standing height, blended between cells so 
 // Dijkstra from every enemy at once, on a binary heap
 const heapK = new Int32Array(NC * NC * 8), heapD = new Float32Array(NC * NC * 8);
 const D8 = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
-export function buildField(t, sources) {   // sources: flat [x, z, x, z, ...] in metres
-  const F = field[t]; F.fill(1e9);
+export function buildField(t, sources) { fillField(field[t], sources, false); }
+export function fillField(F, sources, doors) {   // sources: flat [x, z, x, z, ...] in metres; doors: doorways count as walkable
+  F.fill(1e9); const ok = doors ? j => walk[j] || door[j] : j => walk[j];
   let n = 0;
   const push = (k, d) => {
     let i = n++; heapK[i] = k; heapD[i] = d;
@@ -66,23 +68,44 @@ export function buildField(t, sources) {   // sources: flat [x, z, x, z, ...] in
     const x = k % NC, z = (k / NC) | 0;
     for (const [dx, dz, c] of D8) {
       const ax = x + dx, az = z + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;
-      const j = az * NC + ax; if (!walk[j]) continue;
-      if (dx && dz && (!walk[z * NC + ax] || !walk[az * NC + x])) continue;   // no cutting corners of buildings
+      const j = az * NC + ax; if (!ok(j)) continue;
+      if (dx && dz && (!ok(z * NC + ax) || !ok(az * NC + x))) continue;   // no cutting corners of buildings
       const nd = d + c + Math.abs(hgt[j] - hgt[k]) * 2; if (nd < F[j]) { F[j] = nd; push(j, nd); }
     }
   }
 }
 
 // which way to go from (x, z) to close on the enemy: toward the neighbouring cell with the smallest distance
-export function flowDir(t, x, z, out) {
-  const F = field[t], cx = Math.min(NC - 1, Math.max(0, x | 0)), cz = Math.min(NC - 1, Math.max(0, z | 0));
+export function flowDir(t, x, z, out) { return flowDirF(field[t], x, z, out, false); }
+export function flowDirF(F, x, z, out, doors) {
+  const ok = doors ? j => walk[j] || door[j] : j => walk[j], cx = Math.min(NC - 1, Math.max(0, x | 0)), cz = Math.min(NC - 1, Math.max(0, z | 0));
   let best = F[cz * NC + cx], bx = 0, bz = 0;
   for (const [dx, dz] of D8) {
     const ax = cx + dx, az = cz + dz; if (ax < 0 || az < 0 || ax >= NC || az >= NC) continue;
-    const j = az * NC + ax; if (!walk[j]) continue;
-    if (dx && dz && (!walk[cz * NC + ax] || !walk[az * NC + cx])) continue;
+    const j = az * NC + ax; if (!ok(j)) continue;
+    if (dx && dz && (!ok(cz * NC + ax) || !ok(az * NC + cx))) continue;
     if (F[j] < best) { best = F[j]; bx = ax + .5; bz = az + .5; }
   }
   if (!bx) { out.x = 0; out.z = 0; out.d = F[cz * NC + cx]; return out; }
   const ex = bx - x, ez = bz - z, l = Math.hypot(ex, ez) || 1; out.x = ex / l; out.z = ez / l; out.d = best; return out;
+}
+
+// how much cover a man at (x, z) has toward (tx, tz): the top (m above his ground) of low blocks within arm's reach
+// that way, a hedge or a wall he can fire over. 0 when there is none, or when a wall too high to fire over is in the way.
+export function coverToward(x, z, tx, tz) {
+  const dx = tx - x, dz = tz - z, l = Math.hypot(dx, dz); if (l < .5) return 0;
+  const ux = dx / l, uz = dz / l, mat = W.mat, NX = W.NX, NXZ = W.NXZ, yUse = W.yUse;
+  const fc = Math.floor(z / VS) * NX + Math.floor(x / VS); let g = 0; while (g <= STEP && g < yUse && mat[g * NXZ + fc]) g++;   // the floor under his own feet
+  let best = 0;
+  for (let s = .3; s <= 1.21; s += .15) {
+    const vx = Math.floor((x + ux * s) / VS), vz = Math.floor((z + uz * s) / VS);
+    if (vx < 0 || vz < 0 || vx >= NX || vz >= W.NZ) continue;
+    const c = vz * NX + vx; let h = 0;
+    while (h < 9 && g + h < yUse && mat[(g + h) * NXZ + c]) h++;
+    if (!h) continue;
+    for (let y = g + h; y < g + h + 3 && y < yUse; y++) if (mat[y * NXZ + c]) return 0;   // a wall: no firing over that
+    if (h * VS > 1.5) return 0;
+    if (h * VS > best) best = h * VS;
+  }
+  return best >= .5 ? best : 0;
 }
