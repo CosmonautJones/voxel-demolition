@@ -5,7 +5,7 @@ import {
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, build, cool, save, hooks } from './state.js';
 import { camera, cv, setTod, initPost, stressU, R } from './render.js';
-import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
+import { applyVolume, audioInit, tone, sample, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
@@ -76,6 +76,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
     if (S.swing) return;
     if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
     else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
+    sample('swing', btn === 2 ? .4 : .28, null, 0, btn === 2 ? .8 : 1.1);
   } else if (btn === 0) { S.firing = true; fire(); }
   else if (btn === 2 && S.weapon === 10) S.ads = true;   // the machine gun comes up to the eye while the button is held
   else if (btn === 2 && S.weapon === 9) { S.hoseKind = (S.hoseKind + 1) % 4; say('HOSE: ' + matter.kinds[S.hoseKind].toUpperCase(), 1.1); tone('square', 700 + S.hoseKind * 120, 520, .05, .03); drawBar(); }
@@ -91,6 +92,7 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('mouseup', e => { if (e.button === 1) wheelClose(true); else if (e.button === 2) S.ads = false; else S.firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('pointerdown', audioInit, { once: true });   // the first touch of anything starts the sound, so the menu has its music
 let wheelT = 0, tabT = 0;
 document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)
   if (!active() || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
@@ -145,7 +147,7 @@ function wheelOpen() {
   const cur = build.on ? build.item : S.weapon;
   wh.list = build.on ? BUILDS.map((b, i) => i) : WSLOT; wh.n = wh.list.length; wh.span = 6.2832 / wh.n; wh.x = wh.y = 0; wh.slot = 0;
   wh.list.forEach((s, k) => { if (s === cur) wh.slot = k; else if (s.length && s.includes(cur)) { wh.slot = k; wsub[k] = s.indexOf(cur); } });
-  wh.on = S.wheel = true; S.firing = S.ads = false; wdotEl.style.transform = ''; wheelDraw(); wheelEl.hidden = false; document.body.classList.add('wheel'); tone('sine', 520, 260, .12, .03);
+  wh.on = S.wheel = true; S.firing = S.ads = false; wdotEl.style.transform = ''; wheelDraw(); wheelEl.hidden = false; document.body.classList.add('wheel'); if (!sample('wheel_open', .35)) tone('sine', 520, 260, .12, .03);
 }
 function wheelAim(x, y) {   // where the pointer is, in the wheel's own units (it is 400 across)
   let m = Math.hypot(x, y); if (m > 185) { x *= 185 / m; y *= 185 / m; m = 185; }
@@ -155,7 +157,7 @@ function wheelAim(x, y) {   // where the pointer is, in the wheel's own units (i
   if (m > 134 && cur.length) { const d = a + 1.5708 - slot * wh.span; sub = clampv(Math.round(Math.atan2(Math.sin(d), Math.cos(d)) / .46 + (cur.length - 1) / 2), 0, cur.length - 1); }   // out in the fan: which of its weapons
   else { slot = Math.floor((((a + 1.5708 + wh.span / 2) / 6.2832) % 1 + 1) % 1 * wh.n); sub = wsub[slot] || 0; }
   if (slot === wh.slot && sub === (wsub[slot] || 0) && far0 === m > 134) return;
-  if (slot !== wh.slot || sub !== (wsub[slot] || 0)) tone('square', 1200, 1000, .02, .015);
+  if ((slot !== wh.slot || sub !== (wsub[slot] || 0)) && !sample('ui_tick', .2, null, 0, 1, 40)) tone('square', 1200, 1000, .02, .015);
   wh.slot = slot; if (wh.list[slot].length) wsub[slot] = sub; wheelDraw();
 }
 function wheelClose(take) {
@@ -183,8 +185,8 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     const d = c === 'Minus' ? 10 : (+c[5] + 9) % 10;
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BUILDS.length) { build.item = d; tone('square', 950, 700, .04, .025); } }
-    else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
-    else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d) tone('square', 950, 700, .04, .025); S.weapon = d; S.firing = false; }
+    else if (job && !job.w.includes(d)) { say('NOT ON THIS JOB', 1); sample('deny', .3); }
+    else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d && !sample('draw', .25, null, 0, 1, 120)) tone('square', 950, 700, .04, .025); S.weapon = d; S.firing = false; }
   } else if (on) {
     if (c === 'KeyE') { if (S.mode === 'foot') plantCharge(); } else if (c === 'KeyQ') detonate();
     else if (c === 'KeyF') boardJet(); else if (c === 'KeyZ') tankToggle(); else if (c === 'KeyH') bruteToggle(); else if (c === 'KeyG') titanSpawn(); else if (c === 'KeyT') engineer(); else if (c === 'KeyV') toggleReplay();

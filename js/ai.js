@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
-import { tone, boom } from './audio.js';
+import { tone, boom, sample } from './audio.js';
 import { W, idx, seenHas, seenSet, seenClr, NB, colTop, rayLong, damageSphere } from './world.js';
 import { emit, puff, fx, burst, fires, hotMat, chargeGeo, rayMesh } from './fx.js';
 import { bearV, sectionStress, chunks } from './physics.js';
@@ -59,6 +59,7 @@ export function titanBuild() {
 
 export function roar(v = 1) {
   const pos = titan.on ? titan.root.position : null;
+  if (sample('titan_roar', Math.min(1, .8 * v), pos, .01, 1, 800)) return;
   tone('sawtooth', 95, 38, 1.9, .28 * v, pos, 0.02); tone('square', 61, 30, 2.2, .12 * v, pos, 0.02); boom(.7 * v, 300, 1.8, pos, 0.02);
 }
 

@@ -70,6 +70,7 @@ export const S = {
   beamT: 0,
   recoil: 0,
   view: 0,       // where the picture is taken from: 0 your own eyes, 1 overhead, 2 the director
+  horde: 0,      // how much of a crowd of the dead is near, for the murmur under them
   wheel: false,  // the weapon wheel is open: the game crawls and the pointer steers the wheel
   heat: 0,       // how hot the machine gun's barrel is, 0 to 1
   ads: false,    // the machine gun is held up to the eye (right mouse button); adsT eases toward it

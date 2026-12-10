@@ -63,7 +63,7 @@ for (let k = 0; k < 5; k++) {
 export function plantChargeAt(x, y, z) {
   if (charges.length + detQueue.length >= 90) return;
   const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.rotation.y = pl.yaw;
-  scene.add(m); charges.push(m); boom(.12, 4000, .04, { x, y, z }, 0.05);
+  scene.add(m); charges.push(m); if (!sample('charge_plant', .4, { x, y, z }, .05)) boom(.12, 4000, .04, { x, y, z }, 0.05);
 }
 
 export function plantCharge() {
@@ -94,7 +94,8 @@ export function explode(x, y, z, s = 1) {
   }
   const cp = camera.position, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z), pos = { x, y, z };
   S.shake = Math.min(.12, S.shake + .25 * s / (1 + d * .35));
-  if (!sample(s >= 1.3 ? (Math.random() < .5 ? 'boom1' : 'boom2') : 'blast', Math.min(1, 1.8 * s / (1 + d * .08)), pos, 0, s < .8 ? 1.3 : s > 2.5 ? .8 : 1, 60)) {
+  if (s >= 1.3) later(.5 + d / 343, () => sample('debris', Math.min(.5, 1.2 * s / (1 + d * .1)), pos, 0, 1, 900));   // what it threw up comes down
+  if (!sample(s >= 1.3 ? (Math.random() < .5 ? 'boom1' : 'boom2') : s >= .9 && sampled('boom3') ? 'boom3' : 'blast', Math.min(1, 1.8 * s / (1 + d * .08)), pos, 0, s < .8 ? 1.3 : s > 2.5 ? .8 : 1, 60)) {
     boom(Math.min(1, 2.2 * s / (1 + d * .12)), 1100, .7, pos, 0); boom(Math.min(1, 2 * s / (1 + d * .08)), 160, 1.4 + .4 * s, pos, 0);
   }
   if (S.mode === 'foot') {
@@ -124,7 +125,7 @@ export function updateCharges(dt) {
     S.detT -= dt;
     while (detQueue.length && S.detT <= 0) { const m = detQueue.shift(); scene.remove(m); explode(m.position.x, m.position.y, m.position.z); S.detT += .09; }
   } else S.detT = 0;
-  for (let i = fuelQ.length - 1; i >= 0; i--) if ((fuelQ[i].t -= dt) <= 0) { const f = fuelQ[i]; explode(f.x, f.y, f.z, 1.4); wreck(f.x, f.y, f.z); fuelQ.splice(fuelQ.indexOf(f), 1); }
+  for (let i = fuelQ.length - 1; i >= 0; i--) if ((fuelQ[i].t -= dt) <= 0) { const f = fuelQ[i]; explode(f.x, f.y, f.z, 1.4); sample('fuel_boom', .6, f, .02, 1, 300); wreck(f.x, f.y, f.z); fuelQ.splice(fuelQ.indexOf(f), 1); }
   flash.intensity *= Math.exp(-16 * dt);
   for (const r of rings) if (r.visible) { const t = (r.userData.t += dt / .45); if (t >= 1) { r.visible = false; continue; } r.scale.setScalar((1 + 7.5 * Math.sqrt(t)) * r.userData.s); r.material.opacity = .42 * (1 - t) * (1 - t); }
   for (const f of fireballs) if (f.visible) {
@@ -352,7 +353,7 @@ export function fire() {
     const mx = o.x + d.x * .9 + tv.x * .3, my = o.y + d.y * .9 - .22, mz = o.z + d.z * .9 + tv.z * .3;
     shoot(0, mx, my, mz, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
     for (let k = 0; k < 3; k++) fx(mx, my, mz, d.x * (6 + k * 4), d.y * (6 + k * 4) + .4, d.z * (6 + k * 4), .55 - k * .1, .12 + k * .03, 1, .4);
-    if (!sample('rocket', .6)) { boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); } S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
+    if (!sample('rocket_launch', .6) && !sample('rocket', .6)) { boom(.5, 900, .5); tone('sawtooth', 300, 60, .5, .1); } S.shake = Math.min(.06, S.shake + .02); S.recoil = 1; hooks.npcHear(pl.x, pl.z, 45);
   } else if (S.weapon === 8) shotgun();
   else if (S.weapon === 10) machineGun();
   else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
@@ -391,7 +392,8 @@ export function shotgun() {
   }
   for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
   muzzle(.25, -.2, -.98, 1.5); emit(mx - aimD.x * .4, my, mz - aimD.z * .4, tv.x * 2.4 + Math.random() - .5, 2.2 + Math.random(), tv.z * 2.4 + Math.random() - .5, .7, .1, .08, .22, false);
-  if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
+  if (!sample('shotgun2', .8) && !sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } sample('gun_tail', .22);
+  later(.3, () => { if (!sample('pump', .4)) { tone('square', 900, 520, .03, .03); later(.14, () => tone('square', 560, 900, .03, .03)); } });
   S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); pl.pitch = Math.min(1.5, pl.pitch + .018); hooks.npcHear(pl.x, pl.z, 45);
 }
 
@@ -418,13 +420,14 @@ export function machineGun() {
   emit(mx - aimD.x * .45, my, mz - aimD.z * .45, tv.x * 2.6 + Math.random() - .5, 2 + Math.random() * 1.5, tv.z * 2.6 + Math.random() - .5, .85, .62, .2, .16, false);   // the spent case
   muzzle(.22 * (1 - S.adsT), -.19 + .1 * S.adsT, -1.12, 1 - .35 * S.adsT);
   if (!auto('mg', .3, CD[10])) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
+  if (Math.random() < .35) later(.3 + Math.random() * .25, () => sample('casing' + (pl.y > .1 || !R.env ? 2 : 1), .1, null, 0, 1, 90));   // a spent case finds the ground
   S.heat = Math.min(1, S.heat + .04);
   S.recoil = Math.min(1.2, S.recoil + .32 * (1 - .35 * S.adsT)); S.shake = Math.min(.03, S.shake + .006); pl.pitch = Math.min(1.5, pl.pitch + .0035); hooks.npcHear(pl.x, pl.z, 45);
 }
 
 export function airstrike(x, z, dx, dz) {
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-  hooks.say('AIRSTRIKE INBOUND', 2); tone('sawtooth', 90, 260, 2.2, .1);
+  hooks.say('AIRSTRIKE INBOUND', 2); if (!sample('flyby', .6)) tone('sawtooth', 90, 260, 2.2, .1); later(.9, () => sample('bomb_whistle', .35));
   const j = hooks.jetModel(); j.position.set(x - dx * 300, 62, z - dz * 300); j.rotation.y = Math.atan2(-dx, -dz); scene.add(j); flyby.push({ j, dx, dz, t: 0 });
   later(1.7, () => boom(.6, 500, 2.4));
   for (let k = 0; k < 9; k++) later(1.9 + k * .05, () => shoot(1, x + dx * (k * 4.2 - 20), 60, z + dz * (k * 4.2 - 20), dx * 8.06, -12, dz * 8.06, 2.3));
@@ -436,13 +439,13 @@ export function meteors(x, z) {
     const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 12, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r;
     const sx = tx - 70 + Math.random() * 20, sz = tz - 45 + Math.random() * 20, l = Math.hypot(tx - sx, 150, tz - sz);
     shoot(2, sx, 150, sz, (tx - sx) / l * 80, -150 / l * 80, (tz - sz) / l * 80, 1.8 + Math.random() * 1.6);
-    tone('sine', 900, 200, 1.6, .03);
+    if (!sample('meteor', .4, null, 0, 1, 600)) tone('sine', 900, 200, 1.6, .03);
   });
 }
 
 export function nukeCall(x, z) {
   hooks.say('NUCLEAR STRIKE INBOUND', 4);
-  for (let k = 0; k < 3; k++) later(k * .9, () => tone('square', 440, 660, .7, .06));
+  if (!sample('nuke_siren', .5)) for (let k = 0; k < 3; k++) later(k * .9, () => tone('square', 440, 660, .7, .06));
   later(2.2, () => shoot(3, x, 190, z, 0, -40, 0, 1));
 }
 
@@ -488,7 +491,7 @@ function hose() {   // the matter hose: sand, water or lava appears above whatev
   if (Math.random() < .12) boom(.05, 2600, .1);
 }
 
-const crossEl = document.getElementById('cross'); let crossS = 1, smokeT = 0;
+const crossEl = document.getElementById('cross'); let crossS = 1, smokeT = 0, mgOn = 0, beamWas = false;
 export function updateWeapons(dt) {
   torch.intensity = S.torch && S.mode === 'foot' ? 130 : 0;
   if (torch.intensity) { camera.getWorldDirection(tv); torch.position.copy(camera.position).addScaledVector(tv, .2); torch.target.position.copy(camera.position).addScaledVector(tv, 6); torch.target.updateMatrixWorld(); }
@@ -499,6 +502,7 @@ export function updateWeapons(dt) {
     S.heat = Math.max(0, S.heat - dt * (S.firing && mg ? .03 : .16));
     if (mg && !S.firing && S.heat > .3 && (smokeT -= dt) <= 0) { smokeT = .09; camera.getWorldDirection(tv); tv2.set(1, 0, 0).applyQuaternion(camera.quaternion); const sx = .2 * (1 - S.adsT); puff(camera.position.x + tv.x * .95 + tv2.x * sx, camera.position.y + tv.y * .95 - .12, camera.position.z + tv.z * .95 + tv2.z * sx, 1, .03, .1 + .14 * S.heat); }
   }
+  if (mg && S.firing) mgOn = .15; else if (mgOn > 0 && (mgOn -= dt) <= 0) sample('mg_tail', .3);   // the burst rolls away once the gun stops
   const at = S.ads ? 1 : 0;
   if (S.adsT !== at && !S.cine) { S.adsT += (at - S.adsT) * Math.min(1, dt * 16); if (Math.abs(S.adsT - at) < .004) S.adsT = at; camera.fov = 72 - 26 * S.adsT; camera.updateProjectionMatrix(); }
   const cs = mg ? (1 + S.recoil * 2.2) * (1 - .45 * S.adsT) : 1; if (Math.abs(cs - crossS) > .03) crossEl.style.scale = (crossS = cs).toFixed(2);   // the ring opens with the gun's scatter
@@ -524,6 +528,7 @@ export function updateWeapons(dt) {
     }
   }
   beam.visible = on; beamLight.intensity = on ? 600 + Math.random() * 300 : 0;
+  if (on && !beamWas) sample('orbital_charge', .4); beamWas = on;
   setHumGain(on || hbOn ? .5 : 0, .05);
   if (!hbOn) { hb[0].visible = hb[1].visible = false; hbLight.intensity = 0; }
   palmMat.color.setHex(hbOn ? 0xbdf6ff : 0x1c5d78); hbOn = false;
@@ -554,7 +559,7 @@ export function holeOpen(x, y, z) {
   const H = hole; if (H.on) return;
   H.on = true; H.t = H.ate = H.tick = 0; H.x = x; H.y = y; H.z = z; H.g.position.set(x, y, z); H.g.scale.setScalar(.01); H.g.visible = true; H.light.position.set(x, y, z);
   const pos = { x, y, z };
-  hooks.say('SINGULARITY', 2); tone('sawtooth', 70, 34, HOLE_T, .16, pos, 0.03); tone('sine', 140, 420, HOLE_T + .4, .05, pos, 0.03); boom(.7, 140, 1.2, pos, 0.03);
+  hooks.say('SINGULARITY', 2); sample('hole_open', .7, pos, .02); tone('sawtooth', 70, 34, HOLE_T, .16, pos, 0.03); tone('sine', 140, 420, HOLE_T + .4, .05, pos, 0.03); boom(.7, 140, 1.2, pos, 0.03);
 }
 
 export function stepHole(dt) {

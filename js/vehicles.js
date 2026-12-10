@@ -171,7 +171,7 @@ export function updateJet(dt) {
     J.gunT = .2; J.side = -J.side; aim(1200);
     tv.set(J.side * 2.9, -.5, 0).applyEuler(J.g.rotation);
     shoot(0, p.x + tv.x, p.y + tv.y, p.z + tv.z, fX * (J.spd + 100), fY * (J.spd + 100), fZ * (J.spd + 100), 2.1, aimP.clone());
-    boom(.35, 1500, .35);
+    if (!sample('missile', .5)) boom(.35, 1500, .35);
   }
   const vy = fY * J.spd, tf = (vy + Math.sqrt(vy * vy + 2 * G * p.y)) / G;
   const rg = mission.on ? J.spd * c * tf : J.spd * (1 - Math.exp(-1.1 * tf)) / 1.1; ccip.position.set(p.x + fX * rg, .4, p.z + fZ * rg); ccip.visible = true; ccip.material.opacity = J.nukeT <= 0 ? .85 : .2;
@@ -241,7 +241,7 @@ export function bruteBlow(x, y, z, Rr, P, dx, dy, dz, tR) {
   for (let r = tR; r <= tR + 3 && th < 7; r += .75) th += hooks.titanHit(x, y, z, r);
   n += th;
   puff(x, y, z, 10 + Math.min(20, n >> 3), Rr, Rr); S.shake = Math.min(.12, S.shake + .02 + Rr * .012);
-  boom(.5 + Rr * .1, 260, .25 + Rr * .12); if (n) boom(.5, 1800, .14);
+  boom(.5 + Rr * .1, 260, .25 + Rr * .12); if (n && !sample('brute_punch', .5, null, 0, 1, 200)) boom(.5, 1800, .14);
   return n;
 }
 
@@ -307,7 +307,7 @@ export function updateBrute(dt) {
   }
   B.amp += ((pl.ground ? Math.min(.75, sp * .07) : 0) - B.amp) * (1 - Math.exp(-8 * dt)); B.ph += sp * dt * .42;
   const sw = B.amp * Math.sin(B.ph), cw = Math.cos(B.ph), air = pl.ground ? 0 : 1, u = B.act ? Math.min(1, B.t) : 0;
-  if (pl.ground && sp > 2 && cw * B.pc < 0) { boom(.3, 120, .28); S.shake = Math.min(.06, S.shake + .012); puff(pl.x, pl.y + .3, pl.z, 4, 1.6, 2); }
+  if (pl.ground && sp > 2 && cw * B.pc < 0) { if (!sample('brute_step', .35, null, 0, 1, 200)) boom(.3, 120, .28); S.shake = Math.min(.06, S.shake + .012); puff(pl.x, pl.y + .3, pl.z, 4, 1.6, 2); }
   B.pc = cw;
   B.lean += ((B.dive ? 1.1 : Math.min(.3, sp * .02) + air * .25) - B.lean) * (1 - Math.exp(-9 * dt));
   B.cy += (pl.y - B.cy) * (1 - Math.exp(-14 * dt));
@@ -389,7 +389,7 @@ export function updateTank(dt) {
   K.g.position.set(pl.x, pl.y, pl.z); K.g.rotation.y = K.yaw; K.tur.rotation.y = pl.yaw - K.yaw;
   if ((K.cd -= dt) <= 0 && S.firing && !S.cine) {
     K.cd = 1.1; shoot(7, pl.x + lx * 2.8, pl.y + 1.5 + ly * 2.8, pl.z + lz * 2.8, lx * 75, ly * 75 + 1.5, lz * 75, 1.5);
-    boom(.8, 260, .6); tone('sawtooth', 160, 50, .3, .1); S.shake = Math.min(.08, S.shake + .04); K.spd -= 1.2 * Math.sign(lx * fx0 + lz * fz0 || 1);
+    if (!sample('tank_shot', .8)) { boom(.8, 260, .6); tone('sawtooth', 160, 50, .3, .1); } S.shake = Math.min(.08, S.shake + .04); K.spd -= 1.2 * Math.sign(lx * fx0 + lz * fz0 || 1);
     fx_(pl.x + lx * 3, pl.y + 1.5 + ly * 3, pl.z + lz * 3, lx, ly, lz);
   }
   S.shake *= Math.exp(-9 * dt);

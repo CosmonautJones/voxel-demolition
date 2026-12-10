@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene } from './render.js';
-import { tone, boom, sample, voice } from './audio.js';
+import { tone, boom, sample, sampled, voice } from './audio.js';
 import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP } from './buildings.js';
@@ -200,7 +200,7 @@ const zMesh = (g, n = ZCAP) => {
 };
 const ZALL = [...ZTG.map(g => zMesh(g)), zMesh(zg(ZHD)), zMesh(zg(ZAR(-1))), zMesh(zg(ZAR(1))), zMesh(zg(ZLEG), ZCAP * 2)];   // 0 to 3 the bodies, 4 heads, 5 and 6 arms, 7 legs
 const zN = new Int32Array(8), zdead = [], _zs = [1, 1, 1], _zk = [1, 1, 1], _zl = [1, 1, 1], _zq = new THREE.Quaternion(), _zq2 = new THREE.Quaternion(), XV = new THREE.Vector3(1, 0, 0), ZV = new THREE.Vector3(0, 0, 1);
-let zCell = new Int16Array(0), zGroan = 0, zBite = 0;
+let zCell = new Int16Array(0), zGroan = 0, zBite = 0, zSum = 0;
 const gibSkin = z => GPART.forEach((g, k) => { gP[k].geometry = z ? ZPART[k] : g; });   // the parts that fly are a soldier's or one of theirs
 // No two of them need look alike: shirt, trousers, skin and build all come from the one number each is born with.
 const ZSHIRT = [[.42, .5, .62], [.6, .22, .2], [.3, .45, .3], [.75, .72, .66], [.7, .58, .25], [.38, .32, .5], [.85, .45, .15], [.3, .32, .36]];
@@ -220,6 +220,7 @@ function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one a
 }
 
 function zomDown(o, dx, dz, pw, head, burnt) {   // it is finished: what is left of it goes over where it stood, wounds and all
+  if (!head) voice('zom_die' + (1 + ((Math.random() * 2) | 0)), .7, { x: nP[o], y: nP[o + 1] + 1, z: nP[o + 2] }, .9 + Math.random() * .2, 3);
   if (zdead.length >= 40) zdead.shift();
   zdead.push({ x: nP[o], y: nP[o + 1], z: nP[o + 2], yaw: nP[o + 3], ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
 }
@@ -256,7 +257,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   } else {
     let lit = W.mat[idx(Math.floor(x * INV), Math.max(0, Math.floor((y - .05) * INV)), Math.floor(z * INV))] === LAVA;
     for (let k = 0; k < fires.length && !lit; k++) { const f = fires[k], r = f[4] * .6 + .3; lit = (f[0] - x) ** 2 + (f[2] - z) ** 2 < r * r && Math.abs(f[1] - y - .8) < 2.2; }
-    if (lit) nP[o + 12] = 3.2;
+    if (lit) { if (nP[o + 12] <= 0) voice('zom_burn', .8, { x, y: y + 1.4, z }, .9 + Math.random() * .2, 3); nP[o + 12] = 3.2; }
   }
   const cc = clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1);
   for (let k = 0; k < 5; k++) {   // they do not walk through each other: the last one seen in this square or the next pushes this one off
@@ -286,7 +287,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   else if (Math.abs(uz) > .3 && free(x, z + sz, 0)) z += sz;
   else {   // shut in front: it claws at it
     nP[o + 13] = -1;
-    if (nP[o + 7] <= 0) { nP[o + 7] = .5 + Math.random() * .4; damageSphere(x + ux * .25, y + (crawl ? .2 + Math.random() * .5 : .4 + Math.random() * 1.1), z + uz * .25, .36, 30 + 38 * arms, ux, 0, uz, .5, true); }
+    if (nP[o + 7] <= 0) { nP[o + 7] = .5 + Math.random() * .4; damageSphere(x + ux * .25, y + (crawl ? .2 + Math.random() * .5 : .4 + Math.random() * 1.1), z + uz * .25, .36, 30 + 38 * arms, ux, 0, uz, .5, true); sample('zom_claw', .35, { x, y: y + 1, z }, .1, .9 + Math.random() * .2, 700); }
   }
   nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; return true;
 }
@@ -372,7 +373,7 @@ export function stepWaves(dt) {
   M.foe = foe;
   if (!foe) {
     if (M.wave >= WAVES.length) { missionEnd(true); return; }
-    M.rest = 14; M.cash += 50 + 10 * M.wave; hero.hp = Math.min(100, hero.hp + 50); M.score += 500; hooks.say('WAVE ' + M.wave + ' CLEARED', 2.4); tone('square', 520, 780, .4, .06); hooks.drawHud();
+    M.rest = 14; M.cash += 50 + 10 * M.wave; hero.hp = Math.min(100, hero.hp + 50); M.score += 500; hooks.say('WAVE ' + M.wave + ' CLEARED', 2.4); if (!sample('wave_clear', .45)) tone('square', 520, 780, .4, .06); hooks.drawHud();
   } else if (M.age > 80 && M.wave < WAVES.length && !M.q.length) waveStart();
 }
 
@@ -429,7 +430,7 @@ export function stepBuild(dt) {
 
 export function buildPlace() {
   const Bd = build; if (Bd.cd > 0) return; Bd.cd = .22;
-  if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { tone('square', 200, 150, .08, .05); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
+  if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { if (!sample('deny', .3)) tone('square', 200, 150, .08, .05); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
   hooks.drawBar();
 }
 
@@ -453,7 +454,7 @@ export function missionStart(C) {
 
 export function missionEnd(win, why) {
   const M = mission, C = M.c; if (M.over) return;
-  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
+  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); if (!sample(win ? 'win' : 'lose', .5)) tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
     S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
@@ -473,12 +474,13 @@ export function missionEnd(win, why) {
 export function hurt(d, sx, sz) {
   const M = mission; if (!M.on || !M.begun || M.over || !M.hull) return;
   hero.hp -= S.mode === 'brute' ? d * .15 : S.mode === 'tank' ? d * .35 : d; hero.hitT = .4; S.shake = Math.min(.1, S.shake + .03);
+  if (S.mode === 'foot') sample('hurt' + (1 + ((Math.random() * 2) | 0)), .4, null, 0, 1, 450);
   if (sx !== undefined) {
     const q = heroPos(hq), vx = sx - q.x, vz = sz - q.z, cs = Math.cos(pl.yaw), sn = Math.sin(pl.yaw);
     dirEl.style.transform = `rotate(${Math.atan2(cs * vx - sn * vz, -sn * vx - cs * vz)}rad)`; hero.dirT = 1;
   }
   if (hero.hp > 0) return;
-  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; missionEnd(false, mission.zom && !mission.c ? 'THEY GOT YOU' : undefined); }
+  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else { hero.hp = 0; sample('death', .5); missionEnd(false, mission.zom && !mission.c ? 'THEY GOT YOU' : undefined); }
 }
 
 export function blastHero(x, y, z, s) {
@@ -501,7 +503,7 @@ export function addVehicle(tank, path, k, parked, once) {
 }
 
 export function vehDie(V) {
-  const p = V.g.position; V.hp = 0; mission.wrecks++; if (mission.waves) mission.cash += 40; S.stopT = .08; scored(V.tank ? 'Tank' : V.parked ? 'Aircraft' : 'Truck', 200); voxBurst(V.g, V.tank ? 12 : 30, 11, .75); explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
+  const p = V.g.position; V.hp = 0; mission.wrecks++; if (mission.waves) { mission.cash += 40; sample('cash', .3); } S.stopT = .08; scored(V.tank ? 'Tank' : V.parked ? 'Aircraft' : 'Truck', 200); voxBurst(V.g, V.tank ? 12 : 30, 11, .75); explode(p.x, 1, p.z, 1.6); if (fires.length < 40) fires.push([p.x, .8, p.z, 14, 1.6]);
   V.g.traverse(o => { if (o.isMesh) o.material = WRECKM; }); V.g.rotation.z = .12; if (V.tur) { V.tur.rotation.z = .3; V.tur.position.x += .35; }
 }
 
@@ -617,13 +619,13 @@ export function bullet(x, y, z, q, dmg, acc) {
   if (t >= 0 && t < d - 1.5) return;
   tracer(x, y, z, dx / d, dy / d, dz / d, d, .05, 170, 9);
   if (Math.random() < .3 && !sample('rifle', Math.min(.45, 5 / (6 + d)), { x, y, z }, 0, 1, 80)) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
-  if (Math.random() < acc) hurt(dmg, x, z);
+  if (Math.random() < acc) hurt(dmg, x, z); else if (d > 6 && Math.random() < .5) later(d / 250, () => sample('whiz' + (1 + ((Math.random() * 2) | 0)), .3, null, 0, 1, 180));   // a miss goes past your ear
 }
 
 export function dropFlare() {
   if (S.mode !== 'jet' || !mission.on) return;
   if (hero.flares <= 0) { hooks.say('NO FLARES LEFT', 1); return; }
-  const J = jet, c = Math.cos(J.pitch); hero.flares--; tone('sine', 1200, 500, .25, .05);
+  const J = jet, c = Math.cos(J.pitch); hero.flares--; if (!sample('flare', .4)) tone('sine', 1200, 500, .25, .05);
   for (const s of [-1, 1]) flares.push({ p: J.pos.clone(), v: new THREE.Vector3(-Math.sin(J.yaw) * c * J.spd * .5 + Math.cos(J.yaw) * 14 * s, -6, -Math.cos(J.yaw) * c * J.spd * .5 - Math.sin(J.yaw) * 14 * s), t: 0 });
 }
 
@@ -680,7 +682,7 @@ export function stepMission(dt) {
       }
       if (b < 0) continue;
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
-      tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
+      tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample(sampled('turret_shot') ? 'turret_shot' : 'rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
       if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
       continue;
     }
@@ -737,7 +739,7 @@ export function stepMission(dt) {
     if (live) {
       const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) + .01, s = SQ[nP[o + 10]], see = !air && nP[o + 15] < .6; let pat = false;
       nP[o + 4] -= dt; nP[o + 7] -= dt; nP[o + 15] += dt; s.m++; s.ax += x; s.az += z;
-      if (M.zom) { if (!zomThink(i, q, dt, air)) { npcKill(i, 0, 0, 0, 4); continue; } x = nP[o]; y = nP[o + 1]; z = nP[o + 2]; yaw = nP[o + 3]; } else {
+      if (M.zom) { if (!zomThink(i, q, dt, air)) { npcKill(i, 0, 0, 0, 4); continue; } x = nP[o]; y = nP[o + 1]; z = nP[o + 2]; yaw = nP[o + 3]; zSum += 1 / (1 + ((x - q.x) ** 2 + (z - q.z) ** 2) / 200); } else {
       if (see && s.rout <= 0) {
         if (!s.alert) { s.alert = 1; tone('square', 760, 980, .07, .03); }
         s.seen = 0; for (const t of SQ) if (t.alert) { t.lx = q.x; t.lz = q.z; t.seen = Math.min(t.seen, 4.5); }
@@ -836,8 +838,9 @@ export function stepMission(dt) {
   }
   if (M.zom) {
     zomDraw(dt);
+    S.horde = zSum; zSum = 0;
     if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .9 + Math.random() * 2.2; let o = 0, bd = 1e9; for (let k = 0; k < 4; k++) { const c = ((Math.random() * npcN) | 0) * NS, d = (nP[c] - q.x) ** 2 + (nP[c + 2] - q.z) ** 2; if (d < bd) { bd = d; o = c; } }   // one of the nearer ones speaks, every second or three, and two at most at a time
-      const at = { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }; if (!voice('zom' + (1 + ((Math.random() * 3) | 0)), .7, at, .85 + Math.random() * .3)) tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, at, .05); }
+      const at = { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }; if (!voice('zom' + (1 + ((Math.random() * (sampled('zom6') ? 6 : 3)) | 0)), .7, at, .85 + Math.random() * .3)) tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, at, .05); }
   }
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }
