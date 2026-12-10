@@ -159,16 +159,13 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   updateJet(dt); updateSwing(dt); updateWeapons(dt); if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
   stepCine(rdt);
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
-  {   // the beds under everything, as the ear hears them: wind that rises with height and drops indoors, the nearest fire and lava, the hour, a drone while a wave is in, and your own heart when you are nearly done
-    const c = earP, out = 1 - .6 * earIn; let fv = 0, lv = 0;
-    for (const f of fires) { const g = f[4] * .2 / (1 + Math.hypot(f[0] - c.x, f[1] - c.y, f[2] - c.z) * .2); if (g > fv) fv = g; if (f[3] > 1e5 && g > lv) lv = g; }
-    loop('wind', (.06 + Math.min(.12, c.y * .004)) * out); loop('fire', Math.min(.4, fv), .5); loop('lava', Math.min(.3, lv), .5);
-    loop('night', (S.tod === 2 ? .12 : S.tod === 1 && R.env ? .05 : 0) * out, 2); loop('city', !R.env && S.tod !== 2 ? .09 * out : 0, 2);
+  {   // the beds under everything, as the ear hears them: wind that rises with height and drops indoors, the nearest fire, a drone while a wave is in
+    const c = earP; let fv = 0;
+    for (const f of fires) { const g = f[4] * .2 / (1 + Math.hypot(f[0] - c.x, f[1] - c.y, f[2] - c.z) * .2); if (g > fv) fv = g; }
+    loop('wind', (.06 + Math.min(.12, c.y * .004)) * (1 - .6 * earIn)); loop('fire', Math.min(.4, fv), .5);
     const wave = mission.on && mission.waves && mission.begun && !mission.over;
     loop('dread', wave ? (mission.rest > 0 ? .07 : .2) * (mission.zom && S.musicOn ? .4 : 1) : 0, 1.5);
-    loop('horde', wave && mission.zom ? Math.min(.3, S.horde * .02) : 0, .8);   // the crowd, as a murmur: more of them and nearer is louder
     loop('hose', S.mode === 'foot' && S.firing && S.weapon === 9 ? .22 : 0, .08); loop('tank_loop', S.mode === 'tank' ? .28 : 0, .3);
-    loop('heart', mission.on && mission.begun && !mission.over && mission.hull !== false && hero.hp < 40 ? (40 - hero.hp) / 40 * .55 : 0, .3);
   }
   acc += dt; let steps = 0;
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }

@@ -307,7 +307,7 @@ export function updateBrute(dt) {
   }
   B.amp += ((pl.ground ? Math.min(.75, sp * .07) : 0) - B.amp) * (1 - Math.exp(-8 * dt)); B.ph += sp * dt * .42;
   const sw = B.amp * Math.sin(B.ph), cw = Math.cos(B.ph), air = pl.ground ? 0 : 1, u = B.act ? Math.min(1, B.t) : 0;
-  if (pl.ground && sp > 2 && cw * B.pc < 0) { if (!sample('brute_step', .35, null, 0, 1, 200)) boom(.3, 120, .28); S.shake = Math.min(.06, S.shake + .012); puff(pl.x, pl.y + .3, pl.z, 4, 1.6, 2); }
+  if (pl.ground && sp > 2 && cw * B.pc < 0) { boom(.3, 120, .28); S.shake = Math.min(.06, S.shake + .012); puff(pl.x, pl.y + .3, pl.z, 4, 1.6, 2); }
   B.pc = cw;
   B.lean += ((B.dive ? 1.1 : Math.min(.3, sp * .02) + air * .25) - B.lean) * (1 - Math.exp(-9 * dt));
   B.cy += (pl.y - B.cy) * (1 - Math.exp(-14 * dt));
