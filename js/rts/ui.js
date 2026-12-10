@@ -23,7 +23,6 @@ export function makeThumbs() {
   const dl = new THREE.DirectionalLight(0xffeedd, 3.2); dl.position.set(3, 5, 4); sc.add(dl);
   const S = 96, dpr = renderer.getPixelRatio(), cv = renderer.domElement, sz = new THREE.Vector2(); renderer.getSize(sz);
   for (let t = 0; t < 2; t++) for (const type of ORDER) {
-    while (sc.children.length > 3) sc.remove(sc.children[3]);
     const g = new THREE.Group();
     if (TYPES[type].kind === 'inf') {
       const n = type === 'rifle' ? 2 : 1;
@@ -36,6 +35,7 @@ export function makeThumbs() {
     renderer.clear(); renderer.render(sc, cm);
     const c = document.createElement('canvas'); c.width = c.height = S; c.getContext('2d').drawImage(cv, 0, cv.height - S, S, S, 0, 0, S, S);
     thumbs[t + type] = c.toDataURL();
+    sc.remove(g);   // each portrait is its model alone
   }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, sz.x, sz.y);
 }

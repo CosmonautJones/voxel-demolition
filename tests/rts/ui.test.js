@@ -73,4 +73,24 @@ module.exports = async (page, t) => {
     return { want: dashes + a.route.length + b.route.length, got: RD.counts(), occ: a.occ };
   });
   t.ok(m.occ >= 0 && m.got.dashes + m.got.markers === m.want, `markersDrawn: ${JSON.stringify(m.got)}, expected ${m.want} instances`);
+
+  // thumbsMatchTeam: red's unit portraits show no blue uniforms, blue's no red ones (each portrait is its own model alone)
+  const th = await page.evaluate(async () => {
+    const tint = async (src) => {   // pixels of strong blue and strong red
+      const im = new Image(); im.src = src; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; let blue = 0, red = 0;
+      for (let i = 0; i < d.length; i += 4) { const r = d[i], gr = d[i + 1], b = d[i + 2]; if (b > 110 && b > r + 50 && b > gr + 20) blue++; if (r > 130 && r > b + 60 && r > gr + 50) red++; }
+      return { blue, red };
+    };
+    const out = {};
+    for (const team of [0, 1]) {
+      document.querySelector(`#sides button[data-team="${team}"]`).click();
+      for (const img of document.querySelectorAll('#cards .card img')) { const k = img.closest('.card').dataset.tool; if (k !== 'route') out[team + k] = await tint(img.src); }
+    }
+    document.querySelector('#sides button[data-team="0"]').click();
+    return out;
+  });
+  const wrong = Object.entries(th).filter(([k, v]) => k[0] === '1' ? v.blue > 15 : v.red > 15);
+  t.ok(Object.keys(th).length === 8 && !wrong.length, `thumbsMatchTeam: ${JSON.stringify(wrong.length ? wrong : th)}`);
 };
