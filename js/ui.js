@@ -10,7 +10,7 @@ import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
 import { SCENES, CAMP, stressAllowed } from './buildings.js';
-import { endCine, toggleReplay } from './cinema.js';
+import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
 import { titan, titanSpawn, eng, engineer } from './ai.js';
@@ -176,6 +176,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if (c === 'KeyC') { S.autoCine = !S.autoCine; say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') S.statsOn = !S.statsOn;
   else if (c === 'KeyL') { setTod(S.tod + 1); S.torch = S.tod === 2; save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }   // the torch comes on with the night
+  else if (c === 'KeyP' && on) { S.view = (S.view + 1) % VIEWS.length; say('VIEW: ' + VIEWS[S.view].toUpperCase(), 1.4); tone('square', 700, 900, .05, .03); drawBar(); }
   else if (c === 'KeyN' && on) { S.torch = !S.torch; say(S.torch ? 'TORCH ON' : 'TORCH OFF', 1); tone('square', S.torch ? 900 : 500, 700, .04, .03); }
   else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
   else if (/^Digit\d$/.test(c) || c === 'Minus') {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
@@ -229,10 +230,11 @@ const ICON = {
   mg: svg('M2 9h11v3.5H2zM13 10h9M13 11.6h7M4.5 12.5l-1.2 4.5M8.5 12.5v5.5h3.2v-5.5M17 11.6l-1.5 5M17 11.6l1.5 5'),
   hose: svg('M3 16c4 0 4-7 8-7h4M15 6.5v5h4v-5z', 'M20.5 14c1 1.4 1.5 2.3 1.5 3a1.5 1.5 0 0 1-3 0c0-.7.5-1.6 1.5-3z'),
   stress: svg('M4 18h16M5 14l4.5-4.5 4 3 5-6.5', 'M18.5 5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0-3z'),
+  view: svg('M3 8h3.5l1.8-2.5h7.4L17.5 8H21v11H3zM12 10.5a3 3 0 100 6 3 3 0 000-6z'),
   torch: svg('M3 9.5h9l5-3.5v12l-5-3.5H3zM19.5 9l2-1.5M19.5 12H22M19.5 15l2 1.5'),
   more: svg('M4 12h0', 'M5 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM12 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM19 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2z'),
 };
-tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
+tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 
@@ -251,9 +253,9 @@ export function drawBar() {
     : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[n]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
-    const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
+    const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'KeyP' ? S.view > 0 : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
     let hid = !!job && /^Key[EQTGFHZ]$/.test(k) && !job.can.includes(k[3]) || k === 'KeyQ' && !charges.length || k === 'KeyB' && !(mission.on && mission.waves) || k === 'KeyU' && !stressAllowed();
-    if (!hid && /^Key[UTGFHZVN]$/.test(k)) { tray++; hid = !open && (!on || k === 'KeyN'); }   // these wait behind More, unless one is switched on: that one stays out so it can be switched off
+    if (!hid && /^Key[UTGFHZVNP]$/.test(k)) { tray++; hid = !open && (!on || k === 'KeyN'); }   // these wait behind More, unless one is switched on: that one stays out so it can be switched off
     if (k === 'More') more = b; b.hidden = hid;
     if (k === 'KeyQ') b.lastChild.textContent = charges.length;
   }

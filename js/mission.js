@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene } from './render.js';
-import { tone, boom, sample } from './audio.js';
+import { tone, boom, sample, voice } from './audio.js';
 import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP } from './buildings.js';
@@ -110,7 +110,7 @@ const GIBN = 48, GIB_T = 7, bodies = [], limbs = [], nBody = [0, 0, 0, 0, 0, 0],
 const gibMesh = (g, n) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
 const gB = GBODY.map(g => gibMesh(g, GIBN)), gP = GPART.map((g, k) => gibMesh(g, k ? GIBN : GIBN * 2));
 const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _ga = new THREE.Vector3(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
-const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .06, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
+const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .12, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
 const blood = (x, y, z, vx, vy, vz, n) => { stain(x, y, z, vx, vz, n >> 1); for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
 
 function stain(x, y, z, dx, dz, n) {   // what a wound leaves behind: on the floor under it and down range, and on the first wall behind
@@ -836,7 +836,8 @@ export function stepMission(dt) {
   }
   if (M.zom) {
     zomDraw(dt);
-    if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .3 + Math.random() * 3 / Math.sqrt(npcN); const o = ((Math.random() * npcN) | 0) * NS, at = { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }; if (!sample('zom' + (1 + ((Math.random() * 3) | 0)), .5, at, .07, .85 + Math.random() * .3)) tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, at, .05); }
+    if (live && npcN && (zGroan -= dt) <= 0) { zGroan = .9 + Math.random() * 2.2; let o = 0, bd = 1e9; for (let k = 0; k < 4; k++) { const c = ((Math.random() * npcN) | 0) * NS, d = (nP[c] - q.x) ** 2 + (nP[c + 2] - q.z) ** 2; if (d < bd) { bd = d; o = c; } }   // one of the nearer ones speaks, every second or three, and two at most at a time
+      const at = { x: nP[o], y: nP[o + 1] + 1.4, z: nP[o + 2] }; if (!voice('zom' + (1 + ((Math.random() * 3) | 0)), .7, at, .85 + Math.random() * .3)) tone('sawtooth', 70 + Math.random() * 50, 42 + Math.random() * 20, .5 + Math.random() * .6, .05, at, .05); }
   }
   const hw = Math.max(0, hero.hp) + '%'; if (hullFillEl.style.width !== hw) { hullFillEl.style.width = hw; hullEl.classList.toggle('low', hero.hp < 35); }
 }

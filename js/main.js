@@ -21,7 +21,7 @@ import {
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
-import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay } from './cinema.js';
+import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
   hammer, gun, sgun, mgun, hands, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
   updateCharges, aimP, aim, shots, shoot, stepShots, flyby, fire,
@@ -193,13 +193,15 @@ function frame(now) {
   if (!paused) tick(dt);
   uploadLayers();
   if (S.peek) { const k = typeof S.peek === 'function' ? S.peek() : S.peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
+  const seen = !S.peek && viewCam(dt);   // the overhead view or the director has the camera for this frame
   const skip = LS.m.count > 300000 && (frameN & 1);
   if (S.shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
   S.shadowDirty = (S.shadowDirty && skip) || (!paused && (chunks.length > 0 || getPc() > 0));
   dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
-  if (R.post && S.glowOn) { R.postVm.enabled = S.mode === 'foot' && !S.cine; R.postGrade.uniforms.uT.value = frameN % 61; R.post.render(); }
-  else { renderer.clear(); renderer.render(scene, camera); if (S.mode === 'foot' && !S.cine) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
+  if (R.post && S.glowOn) { R.postVm.enabled = S.mode === 'foot' && !S.cine && !seen; R.postGrade.uniforms.uT.value = frameN % 61; R.post.render(); }
+  else { renderer.clear(); renderer.render(scene, camera); if (S.mode === 'foot' && !S.cine && !seen) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
   updateMarkers();
+  if (seen) viewDone();
   if (!paused) record(dt);
   fpsN++; if ((fpsT += dt) > .5) {
     S.fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;

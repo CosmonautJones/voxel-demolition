@@ -141,7 +141,21 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   const sp = spatialParams(pos, rolloff), v = vol * sp.gain; if (!Number.isFinite(v) || v < .004) return true;
   smpAt[n] = now;
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.4, v * m.k);
-  s.connect(g); g.connect(destFor(pos, sp.pan)); s.start(0, m.t0); return true;
+  let to = destFor(pos, sp.pan); if (pos && sp.dist > 8) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.max(900, 14000 / (1 + sp.dist * .05)); f.connect(to); to = f; }   // far off, a sound loses its top end
+  s.connect(g); g.connect(to); s.start(0, m.t0); return true;
+}
+// A voice out in the world. It falls away with distance far faster than a blast does and loses its top end as it goes,
+// and only so many may sound at once: a crowd is then a few voices near you and a murmur beyond, not a wall of them.
+const voices = [];
+export function voice(n, vol, pos, rate = 1, most = 2) {
+  const m = smp[n]; if (!AC || !m) return false;
+  ensureRunning();
+  const now = AC.currentTime; for (let i = voices.length - 1; i >= 0; i--) if (voices[i] <= now) voices.splice(i, 1);
+  const sp = spatialParams(pos, 0), d = sp.dist, v = vol / (1 + (d / 7) ** 2);
+  if (voices.length >= most || v < .012) return true;
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate;
+  f.type = 'lowpass'; f.frequency.value = Math.max(600, 9000 / (1 + d / 9)); g.gain.value = Math.min(1.2, v * m.k);
+  s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); s.start(0, m.t0); voices.push(now + (m.b.duration - m.t0) / rate * .8); return true;
 }
 
 // Automatic fire. Each round starts on the audio clock a steady `per` seconds after the one before, whatever the frames
@@ -310,6 +324,7 @@ export function getAudioInfo() {
     gain: masterG ? masterG.gain.value : null,
     lastPan,
     lastDist,
+    voices: voices.length,
     lastMat,
     samples: Object.fromEntries(Object.entries(smp).map(([n, m]) => [n, [+m.b.duration.toFixed(2), +m.t0.toFixed(3), +m.k.toFixed(2)]])),
     loops: Object.fromEntries(Object.entries(lp).map(([n, L]) => [n, [+L.v.toFixed(3), +L.k.toFixed(1), +L.q.toFixed(2)]])),

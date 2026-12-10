@@ -56,7 +56,7 @@
   #wbody .wi em{position:absolute;left:50%;top:92%;transform:translateX(-50%);font-size:12px;font-weight:700;font-style:normal}
   #wmid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:27%;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.8)} #wmid b{display:block;font-size:21px;font-weight:600;line-height:1.05} #wmid span{color:var(--steel);font-size:13px}
   #wdot{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--chalk);opacity:.85}
-  body.wheel canvas{filter:saturate(.5) brightness(.82)} body.wheel #cross{display:none}   /* the filter also lifts the canvas over the rest of the HUD, so the wheel has the screen to itself */
+  body.wheel canvas{filter:saturate(.5) brightness(.82)} body.wheel #cross,body.view #cross{display:none}   /* the filter also lifts the canvas over the rest of the HUD, so the wheel has the screen to itself */
   #feed{position:fixed;left:50%;top:calc(50% + 22px);transform:translateX(-50%);font-size:15px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.85);opacity:0;transition:opacity .25s;pointer-events:none}
   #dir{position:fixed;left:50%;top:50%;width:190px;height:190px;margin:-95px;border-radius:50%;opacity:0;pointer-events:none;background:conic-gradient(from -22deg,rgba(255,75,51,.95) 0 44deg,transparent 44deg);-webkit-mask:radial-gradient(circle,transparent 83px,#000 84px);mask:radial-gradient(circle,transparent 83px,#000 84px)}
   /* weapons: one row of icons, the selected one a solid hazard tile */
@@ -194,7 +194,7 @@
     <div><dt><kbd>Wheel</kbd></dt><dd>Next weapon</dd></div><div><dt><kbd>Tab</kbd></dt><dd>Tap: hammer power. Hold: weapon wheel</dd></div><div><dt><kbd>E</kbd></dt><dd>Plant a charge</dd></div><div><dt><kbd>Q</kbd></dt><dd>Detonate</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>AI engineer</dd></div><div><dt><kbd>G</kbd></dt><dd>Wake the titan</dd></div><div><dt><kbd>F</kbd></dt><dd>Fly the jet</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>Become the brute</dd></div><div><dt><kbd>Z</kbd></dt><dd>Drive a tank</dd></div><div><dt><kbd>B</kbd></dt><dd>Brute hand beams</dd></div><div><dt><kbd>V</kbd></dt><dd>Replay</dd></div>
-    <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>L</kbd></dt><dd>Time of day</dd></div><div><dt><kbd>N</kbd></dt><dd>Torch</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>L</kbd></dt><dd>Time of day</dd></div><div><dt><kbd>N</kbd></dt><dd>Torch</dd></div><div><dt><kbd>P</kbd></dt><dd>View: your eyes, overhead, director</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
     <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div><div><dt><kbd>U</kbd></dt><dd>Stress view</dd></div>
   </dl></details>
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
@@ -212,8 +212,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=15","./js/audio.js":"./js/audio.js?v=15","./js/buildings.js":"./js/buildings.js?v=15","./js/cinema.js":"./js/cinema.js?v=15","./js/constants.js":"./js/constants.js?v=15","./js/fx.js":"./js/fx.js?v=15","./js/matter.js":"./js/matter.js?v=15","./js/mission.js":"./js/mission.js?v=15","./js/physics.js":"./js/physics.js?v=15","./js/render.js":"./js/render.js?v=15","./js/state.js":"./js/state.js?v=15","./js/ui.js":"./js/ui.js?v=15","./js/vehicles.js":"./js/vehicles.js?v=15","./js/weapons.js":"./js/weapons.js?v=15","./js/world.js":"./js/world.js?v=15"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=16","./js/audio.js":"./js/audio.js?v=16","./js/buildings.js":"./js/buildings.js?v=16","./js/cinema.js":"./js/cinema.js?v=16","./js/constants.js":"./js/constants.js?v=16","./js/fx.js":"./js/fx.js?v=16","./js/matter.js":"./js/matter.js?v=16","./js/mission.js":"./js/mission.js?v=16","./js/physics.js":"./js/physics.js?v=16","./js/render.js":"./js/render.js?v=16","./js/state.js":"./js/state.js?v=16","./js/ui.js":"./js/ui.js?v=16","./js/vehicles.js":"./js/vehicles.js?v=16","./js/weapons.js":"./js/weapons.js?v=16","./js/world.js":"./js/world.js?v=16"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=15"></script>
+<script type="module" src="./js/main.js?v=16"></script>
 </body>
 </html>
