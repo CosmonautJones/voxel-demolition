@@ -112,8 +112,9 @@ export function bindBoard(el) {
   let down = null; const box = $('box');
   const boxOn = e => down && down[2] === 0 && !down[4] && e.pointerType !== 'touch' && Math.abs(e.clientX - down[0]) + Math.abs(e.clientY - down[1]) > 7;
   el.addEventListener('pointermove', e => {
-    if (A.phase() !== 'setup' || e.pointerType === 'touch') return;
-    if (boxOn(e)) {   // a left drag draws the selection box
+    if (A.phase() !== 'setup' || e.pointerType === 'touch') { box.hidden = true; return; }
+    if (!(e.buttons & 1)) { box.hidden = true; if (down && down[2] === 0) down = null; }   // let go somewhere else (over a panel)
+    else if (boxOn(e)) {   // a left drag draws the selection box
       const [x0, y0] = down; Object.assign(box.style, { left: Math.min(x0, e.clientX) + 'px', top: Math.min(y0, e.clientY) + 'px', width: Math.abs(e.clientX - x0) + 'px', height: Math.abs(e.clientY - y0) + 'px' }); box.hidden = false;
     }
     const was = shown(), p = groundPick(e.clientX, e.clientY); ui.hover = p ? [p.x, p.z] : null;
@@ -122,7 +123,7 @@ export function bindBoard(el) {
   el.addEventListener('pointerleave', () => { const was = shown(); ui.hover = null; if (shown() !== was) cards(); });
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.button, performance.now(), e.shiftKey]; });
   el.addEventListener('pointerup', e => {
-    if (!down || A.phase() !== 'setup') { down = null; return; }
+    if (!down || A.phase() !== 'setup') { down = null; box.hidden = true; return; }
     const drag = boxOn(e), [x0, y0, btn, t0, sh] = down; down = null; box.hidden = true;
     if (drag) {   // the squads in the box, of the side with more there
       ui.group = boxSelect(x0, y0, e.clientX, e.clientY);

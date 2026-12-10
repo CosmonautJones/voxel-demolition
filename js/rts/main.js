@@ -67,6 +67,7 @@ function snap(x, z, exact) {
   }
   return best;
 }
+function untie(p) { delete p.gid; delete p.g0; delete p.rank; }   // out of its group: its group points are gone
 function respawn() { ui.sel = null; clearUnits(); for (const p of G.placements) p.grp = canPlace(p.type, p.team, p.x, p.z) ? placeSquad(p.type, p.team, p.x, p.z) : -1; }
 function syncPlacements() {   // keep the list of placements in step with what is on the board (squads can be removed)
   const groups = new Set(units.map(u => u.grp)); G.placements = G.placements.filter(p => groups.has(p.grp));
@@ -81,7 +82,7 @@ function setPhase(p) {
 const actions = {
   phase: () => G.phase, map: () => G.map, speed: () => G.speed,
   setMap(i) {   // squads that fit stay; their routes and building orders were drawn for the old map
-    if (G.phase !== 'setup' || i === G.map) return; G.map = i; for (const p of G.placements) { p.route = []; p.occ = -1; }
+    if (G.phase !== 'setup' || i === G.map) return; G.map = i; for (const p of G.placements) { p.route = []; p.occ = -1; untie(p); }
     resetWorld(); respawn(); syncPlacements(); refresh(); say(MAPS[i].name + ': ' + MAPS[i].blurb, 3); },
   place(type, team, x, z) { const grp = placeSquad(type, team, x, z); G.placements.push({ type, team, x, z, grp }); },
   removed() { syncPlacements(); },
@@ -105,7 +106,7 @@ const actions = {
   addGroupPoint(gs, x, z, form = 'line') {
     let ps = gs.map(actions.placementOf).filter(p => p && (p.occ ?? -1) < 0);
     if (ps.length < 2) return ps.length ? actions.addPoint(ps[0].grp, x, z) : 'refused';
-    if (!ps.every(p => p.gid != null && p.gid === ps[0].gid)) { const gid = ++G.gidN; for (const p of ps) { p.gid = gid; p.g0 = (p.route || []).length; } }
+    if (!ps.every(p => p.gid != null && p.gid === ps[0].gid && (p.g0 || 0) <= (p.route || []).length)) { const gid = ++G.gidN; for (const p of ps) { p.gid = gid; p.g0 = (p.route || []).length; } }
     const from = p => p.route?.length ? p.route.at(-1) : [p.x, p.z];
     let occ = false, ok = false;
     const s = sites[siteAt(x, z)];
@@ -125,7 +126,7 @@ const actions = {
     }
     return occ ? 'occupy' : ok ? 'ok' : 'refused';
   },
-  undoPoint(g) { const p = actions.placementOf(g); if (!p || !p.route || !p.route.length) return false; p.route.pop(); p.occ = -1; return true; },
+  undoPoint(g) { const p = actions.placementOf(g); if (!p || !p.route || !p.route.length) return false; p.route.pop(); p.occ = -1; if (p.route.length <= (p.g0 || 0)) untie(p); return true; },
   togglePlans() { G.plansOn = !G.plansOn; say(G.plansOn ? 'Plans shown' : 'Plans hidden', 1); refresh(); },
   plansOn: () => G.plansOn,
   clearSide(t) { clearUnits(t); syncPlacements(); },

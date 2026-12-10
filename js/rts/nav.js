@@ -40,6 +40,7 @@ function readCell(cx, cz) {
   if (o !== doorOpen[k]) { doorOpen[k] = o; nav.ver++; }
   hgt[k] = pass ? hs / pass * VS : 0;
   if (dug.n) { const r = roughAt(cx, cz); if (Math.abs(r - rough[k]) > .05) { rough[k] = r; nav.ver++; } }
+  else if (rough[k]) { rough[k] = 0; nav.ver++; }   // the ground was levelled (a new battle, another map)
 }
 
 let row = 0;

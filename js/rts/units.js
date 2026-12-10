@@ -483,7 +483,7 @@ function perchDir(u, dt, out) {
   if (u.tgt) u.perchIdle = 0; else if ((u.perchIdle = (u.perchIdle || 0) + dt) > 40) { u.perch = null; return false; }
   const dx = u.perch.x - u.x, dz = u.perch.z - u.z, l = Math.hypot(dx, dz);
   if (l < .3) { out.x = out.z = 0; return true; }
-  if (!canWalk(u.perch.x, u.perch.z)) { u.perch = null; return false; }
+  if (!canWalk(u.perch.x, u.perch.z)) { u.perch = undefined; return false; }   // rubble on it: pick another
   out.x = dx / l; out.z = dz / l; return true;
 }
 function pickPerch(u) {
