@@ -1,5 +1,6 @@
-// Planning UI: the Route tool on the real canvas. Select a squad, click waypoints, right click to undo, click a
-// house to occupy it; points snap to walkable ground; routes survive Edit and Rematch; the route marks are drawn.
+// Setup UI on the real canvas, TABS-style: the zone a unit is dropped in decides its side; clicking a squad selects it
+// to route (click waypoints, right click to undo, click a house to occupy it); points snap to walkable ground; routes
+// survive Edit and Rematch; the route marks are drawn; the card portraits follow the zone under the pointer.
 module.exports = async (page, t) => {
   const at = async (x, z, y = 0) => {   // where a world point is on screen, with the camera held over the west of the village
     const p = await page.evaluate(([x, y, z]) => RTS.toScreen(x, y, z), [x, y, z]);
@@ -16,11 +17,11 @@ module.exports = async (page, t) => {
   });
   await page.waitForTimeout(400);
 
-  // selectAndAddPoints
-  await page.keyboard.press('Digit5');
-  let s = await st(); t.eq(s.tool, 'route', 'key 5 picks the Route tool');
+  // selectAndAddPoints: with a unit card active, clicking a squad selects it (it does not place another)
+  await page.keyboard.press('Digit1');
+  let s = await st(); t.eq(s.tool, 'rifle', 'key 1 picks the rifle card');
   await click(16, 38, 'left', .9);
-  s = await st(); t.eq(s.sel, s.grp, 'selectAndAddPoints: clicking the squad selects it');
+  s = await st(); t.ok(s.sel === s.grp && s.n === 2, `clickOnSquadDoesNotPlace: clicking the squad selects it (${s.sel}), placements still ${s.n}`);
   for (const [x, z] of [[20, 42], [24, 40], [22, 34]]) await click(x, z);
   s = await st(); t.eq(s.route.length, 3, `selectAndAddPoints: three points ${JSON.stringify(s.route)}`);
 
@@ -75,6 +76,7 @@ module.exports = async (page, t) => {
   t.ok(m.occ >= 0 && m.got.dashes + m.got.markers === m.want, `markersDrawn: ${JSON.stringify(m.got)}, expected ${m.want} instances`);
 
   // thumbsMatchTeam: red's unit portraits show no blue uniforms, blue's no red ones (each portrait is its own model alone)
+  await page.mouse.move(60, 300); await page.waitForTimeout(60);   // off the board, onto the panel: the cards show the chosen side
   const th = await page.evaluate(async () => {
     const tint = async (src) => {   // pixels of strong blue and strong red
       const im = new Image(); im.src = src; await im.decode();
@@ -86,11 +88,55 @@ module.exports = async (page, t) => {
     const out = {};
     for (const team of [0, 1]) {
       document.querySelector(`#sides button[data-team="${team}"]`).click();
-      for (const img of document.querySelectorAll('#cards .card img')) { const k = img.closest('.card').dataset.tool; if (k !== 'route') out[team + k] = await tint(img.src); }
+      for (const img of document.querySelectorAll('#cards .card img')) out[team + img.closest('.card').dataset.tool] = await tint(img.src);
     }
     document.querySelector('#sides button[data-team="0"]').click();
-    return out;
+    out.n = document.querySelectorAll('#cards .card').length; return out;
   });
   const wrong = Object.entries(th).filter(([k, v]) => k[0] === '1' ? v.blue > 15 : v.red > 15);
-  t.ok(Object.keys(th).length === 8 && !wrong.length, `thumbsMatchTeam: ${JSON.stringify(wrong.length ? wrong : th)}`);
+  t.ok(Object.keys(th).length - 1 === 2 * th.n && !wrong.length, `thumbsMatchTeam: ${JSON.stringify(wrong.length ? wrong : th)}`);
+
+  // the whole board in view for the drop cases
+  await page.evaluate(() => {
+    const A = RTS.actions; if (RTS.G.phase !== 'setup') A.edit(); A.clearSide(0); A.clearSide(1); RTS.ui.sel = null; RTS.ui.team = 0;
+    Object.assign(RTS.cam, { tx: 52, gx: 52, tz: 44, gz: 44, dist: 92, gdist: 92, yaw: 0, gyaw: 0, pitch: 1.2, gpitch: 1.2 });
+  });
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Digit1');
+
+  // dropDecidesSide: with blue's side chosen, a drop in each zone
+  await click(15, 30); await click(80, 30);
+  const dd = await page.evaluate(() => RTS.G.placements.map(p => [p.type, p.team]));
+  t.eq(JSON.stringify(dd), JSON.stringify([['rifle', 0], ['rifle', 1]]), 'dropDecidesSide: a blue squad in the west zone, a red one in the east');
+
+  // dropOutsideZones: in no man's land nothing is placed, and the message names both zones
+  await click(48, 30);
+  const dz = await page.evaluate(() => ({ n: RTS.G.placements.length, msg: document.getElementById('msg').textContent }));
+  t.ok(dz.n === 2 && /blue/i.test(dz.msg) && /red/i.test(dz.msg), `dropOutsideZones: ${dz.n} placements, "${dz.msg}"`);
+
+  // clickSelectsSquad: on the red squad; two map clicks add two points; clicking it again lets go; Esc lets go;
+  // a right click on empty ground with it selected undoes a point
+  await click(80, 30, 'left', .9);
+  let q = await page.evaluate(() => ({ sel: RTS.ui.sel, red: RTS.G.placements[1].grp }));
+  const red = q.red; t.eq(q.sel, red, 'clickSelectsSquad: clicking the red squad selects it');
+  await click(74, 36); await click(70, 42);
+  q = await page.evaluate(() => RTS.G.placements[1].route.length); t.eq(q, 2, 'clickSelectsSquad: two map clicks, two points');
+  await click(60, 50, 'right');
+  q = await page.evaluate(() => ({ n: RTS.G.placements[1].route.length, sel: RTS.ui.sel, all: RTS.G.placements.length })); t.ok(q.n === 1 && q.sel === red && q.all === 2, `clickSelectsSquad: a right click undid a point (${q.n} left), removed nothing`);
+  await click(80, 30, 'left', .9);
+  q = await page.evaluate(() => RTS.ui.sel); t.eq(q, null, 'clickSelectsSquad: clicking it again lets go');
+  await click(80, 30, 'left', .9); await page.keyboard.press('Escape');
+  q = await page.evaluate(() => RTS.ui.sel); t.eq(q, null, 'clickSelectsSquad: Esc lets go');
+
+  // portraitFollowsZone: with the pointer over the red zone the cards show red soldiers, over the blue zone blue ones
+  const tintOf = () => page.evaluate(async () => {
+    const im = new Image(); im.src = document.querySelector('#cards .card[data-tool="rifle"] img').src; await im.decode();
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data; let blue = 0, red = 0;
+    for (let i = 0; i < d.length; i += 4) { const r = d[i], gr = d[i + 1], b = d[i + 2]; if (b > 110 && b > r + 50 && b > gr + 20) blue++; if (r > 130 && r > b + 60 && r > gr + 50) red++; }
+    return { blue, red };
+  });
+  let pp = await at(82, 60); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overRed = await tintOf();
+  pp = await at(14, 60); await page.mouse.move(pp[0], pp[1]); await page.waitForTimeout(120); const overBlue = await tintOf();
+  t.ok(overRed.red > 15 && overRed.blue <= 15 && overBlue.blue > 15 && overBlue.red <= 15, `portraitFollowsZone: over red ${JSON.stringify(overRed)}, over blue ${JSON.stringify(overBlue)}`);
 };
