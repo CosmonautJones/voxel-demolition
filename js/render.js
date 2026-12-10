@@ -19,6 +19,18 @@ scene.fog = new THREE.Fog(0xcdd5d9, 70, 950);
 export const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 2200);
 camera.rotation.order = 'YXZ';
 
+// Ground mist. The fog step every material already has is given a second term that thickens toward the ground, worked
+// out per pixel from the eye's height and the surface's, so nothing is drawn for it and it cannot cut a line across a
+// wall. mistU = [density at the ground per metre, how fast it thins with height, the most it may hide, unused]; a site
+// that asks for mist sets the first. Every built-in material is handed the same four numbers. The mist is paler (mw)
+// when the material tone-maps for itself than when the glow pass will do it afterwards.
+export const mistU = new Float32Array([0, 1.4, .72, 0]);
+for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u && u.fogColor) u.uMist = { value: mistU }; }
+THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\nvarying float vFogY;\n#endif';
+THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\nvFogY=cameraPosition.y+dot(viewMatrix[1].xyz,mvPosition.xyz);\n#endif';
+THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\nvarying float vFogY;uniform vec4 uMist;\n#endif';
+THREE.ShaderChunk.fog_fragment += '\n#ifdef USE_FOG\nif(uMist.x>0.){float my=cameraPosition.y-vFogY,e0=exp(-uMist.y*max(cameraPosition.y,0.)),e1=exp(-uMist.y*max(vFogY,0.));float ma=abs(my)>.02?(e1-e0)/(uMist.y*my):e0;\n#ifdef TONE_MAPPING\nfloat mw=.4;\n#else\nfloat mw=.16;\n#endif\ngl_FragColor.rgb=mix(gl_FragColor.rgb,mix(fogColor,vec3(1.),mw),min(uMist.z,1.-exp(-uMist.x*ma*vFogDepth)));}\n#endif';
+
 // viewmodel: its own scene so it never clips into walls
 export const vmScene = new THREE.Scene();
 export const vmCam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .01, 10);

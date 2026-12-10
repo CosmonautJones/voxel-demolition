@@ -132,6 +132,18 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   s.connect(g); g.connect(destFor(pos, sp.pan)); s.start(0, m.t0); return true;
 }
 
+// Automatic fire. Each round starts on the audio clock a steady `per` seconds after the one before, whatever the frames
+// did, at one pitch, and turns the round before it down as it starts: the rounds stay apart and only the last rings out.
+let autoAt = 0, autoG = null;
+export function auto(n, vol, per) {
+  const m = smp[n]; if (!AC || !m) return false;
+  ensureRunning();
+  const now = AC.currentTime, due = autoAt + per, t = due > now - .03 && due < now + per ? Math.max(now, due) : now;
+  if (autoG) autoG.setTargetAtTime(vol * m.k * .3, t, .015);
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = .98 + Math.random() * .04; g.gain.value = vol * m.k;
+  s.connect(g); g.connect(OUT); s.start(t, m.t0); autoAt = t; autoG = g.gain; return true;
+}
+
 function matFamily(m) {
   if (m === GLASS) return 'glass';
   if (m === STEEL) return 'steel';

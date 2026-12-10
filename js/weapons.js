@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, build, cool, fuelQ, hole, later, hooks } from './state.js';
 import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
-import { tone, boom, setHumGain, playMatImpact, sample, sampled } from './audio.js';
+import { tone, boom, setHumGain, playMatImpact, sample, sampled, auto } from './audio.js';
 import {
   W, idx, seenHas, seenSet, seenClr, LS, LG, LW, LAYERS, NB, delVox, matter,
   raycast, rayLong, damageSphere,
@@ -194,17 +194,25 @@ sgun.add(new THREE.Mesh(voxGeo(.016, [0x3a3f46, 0x2b2f35, 0x7a4a24, 0x1c1e22, 0x
 sgun.visible = false; vmScene.add(sgun);
 
 export const mgun = new THREE.Group();
-mgun.add(new THREE.Mesh(voxGeo(.016, [0x2b2f35, 0x3a3f46, 0x1c1e22, 0x5a4a32, 0xf2c230, 0x6b7078], [
+const MGP = [0x2b2f35, 0x3a3f46, 0x1c1e22, 0x5a4a32, 0xf2c230, 0x6b7078, 0x4d5638, 0xb8902c];
+mgun.add(new THREE.Mesh(voxGeo(.016, MGP, [
   [-2, -2, -8, 4, 5, 26, 1],     // receiver
+  [-2, 3, -6, 4, 1, 16, 6],      // feed cover
+  [-2, 4, 9, 1, 2, 1, 3], [1, 4, 9, 1, 2, 1, 3],   // rear sight: two posts with a notch between
   [-1, -1, -40, 2, 2, 32, 3],    // barrel
-  [-2, -2, -30, 4, 4, 12, 2],    // barrel shroud
-  [-1, -1, -44, 2, 2, 4, 6],     // flash hider
+  [-2, -2, -30, 4, 4, 3, 2], [-2, -2, -25, 4, 4, 3, 2], [-2, -2, -20, 4, 4, 3, 2], [-2, -2, -15, 4, 4, 7, 2],   // cooling shroud, in rings
+  [-1, -1, -44, 2, 2, 4, 6], [-2, -1, -43, 4, 2, 2, 6],   // flash hider
+  [-1, 1, -31, 2, 4, 1, 3], [-1, 5, -31, 2, 1, 1, 5],     // front sight and its bead
+  [-2, -3, -38, 1, 1, 14, 6], [1, -3, -38, 1, 1, 14, 6],  // bipod, folded back
   [-1, -8, 8, 2, 7, 4, 4],       // pistol grip
-  [-2, -9, -4, 4, 8, 7, 2],      // box magazine
-  [-1, 3, -6, 2, 1, 14, 6],      // top rail
-  [-1, 4, -30, 2, 2, 1, 5],      // front sight
-  [-2, -1, 18, 4, 4, 14, 4],     // stock
+  [-1, -4, 2, 2, 2, 6, 3],       // trigger guard
+  [-2, -3, 18, 4, 4, 14, 4], [-2, -7, 28, 4, 4, 4, 4],    // stock, below the line of the sights
+  [-9, -8, -4, 7, 7, 9, 7], [-9, -1, -3, 7, 1, 7, 6],     // ammunition box on the left, and its lid
 ]), VOXM));
+const mgBelt = new THREE.Mesh(voxGeo(.016, MGP, [[-7, 0, -1, 1, 1, 4, 8], [-6, 1, -1, 1, 1, 4, 8], [-5, 1, -1, 1, 1, 4, 8], [-4, 2, -1, 1, 1, 4, 8], [-3, 2, -1, 1, 1, 4, 8]]), VOXM);   // the belt, up out of the box and into the feed
+const mgBolt = new THREE.Mesh(voxGeo(.016, MGP, [[2, 0, -4, 2, 1, 3, 6]]), VOXM);   // the cocking handle, which runs back and forward with every round
+const mgHot = new THREE.Mesh(new THREE.BoxGeometry(.042, .042, .23), new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));   // the barrel, glowing
+mgHot.position.set(0, 0, -.59); mgun.add(mgBelt, mgBolt, mgHot);
 mgun.visible = false; vmScene.add(mgun);
 
 // the flash at the muzzle of whatever was just fired, and the light it throws on the world for the same instant
@@ -230,7 +238,9 @@ export function updateSwing(dt) {
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
   hammer.visible = S.weapon === 0; gun.visible = S.weapon > 0 && S.weapon < 6 || S.weapon === 9; gun.position.set(.3, -.26 + bob, -.62 + S.recoil * .12); gun.rotation.x = S.recoil * .14;
   hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob, S.recoil * .1);
-  mgun.visible = S.weapon === 10; mgun.position.set(.22, -.2 + bob, -.4 + S.recoil * .05); mgun.rotation.x = S.recoil * .04;
+  const az = S.adsT, cyc = clampv(cool[10] / CD[10], 0, 1);   // az: how far up to the eye the gun is; cyc: 1 as a round goes, 0 when the next is due
+  mgun.visible = S.weapon === 10; mgun.position.set(.22 * (1 - az), lerp(-.2, -.088, az) + bob * (1 - az), lerp(-.4, -.52, az) + S.recoil * .05); mgun.rotation.set(S.recoil * .04, 0, Math.sin(performance.now() * .09) * .012 * S.recoil);
+  mgBolt.position.z = Math.sin(cyc * Math.PI) * .05; mgBelt.position.x = cyc * .016; mgHot.material.opacity = Math.max(0, S.heat - .35) * 1.3;
   const pump = cool[8] / CD[8]; sgun.visible = S.weapon === 8; sgun.position.set(.25, -.23 + bob, -.42 + S.recoil * .1); sgun.rotation.x = S.recoil * .16; sgunPump.position.z = pump > .2 && pump < .7 ? .07 * Math.sin((pump - .2) * 6.283) : 0; orb.visible = S.weapon === 6 && cool[6] <= 0 && !hole.on; orb.rotation.set(1.2, S.walkT, performance.now() * .004);
 }
 
@@ -335,7 +345,7 @@ beam.add(rayMesh(.28, 0xffffff, 1), rayMesh(.8, 0x58c8ff, .5), rayMesh(1.7, 0x2a
 
 export function fire() {
   if (cool[S.weapon] > 0 || S.weapon === 7 || S.weapon === 9) return;
-  cool[S.weapon] = CD[S.weapon];
+  cool[S.weapon] = CD[S.weapon] + (S.weapon === 10 ? Math.max(-.05, cool[10]) : 0);   // the machine gun carries what was left of the last wait, so its rate holds whatever the frames do
   const t = aim(500), d = aimD, o = camera.position;
   if (S.weapon === 1) {
     tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -390,7 +400,7 @@ export function shotgun() {
 export function machineGun() {
   const { nP, vehicles } = hooks.getCombat(), o = camera.position; camera.getWorldDirection(aimD);
   tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .011 * (1 + S.recoil), su = Math.cos(a) * r, sv = Math.sin(a) * r;
+  const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * .011 * (1 + S.recoil) * (1 - .6 * S.adsT), su = Math.cos(a) * r, sv = Math.sin(a) * r;
   let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
   let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 120); const wall = t >= 0; if (t < 0) t = 120;
   const f = foeRayT(o.x, o.y, o.z, dx, dy, dz, t), who = foeI, hx = o.x + dx * (f < 0 ? t : f), hy = o.y + dy * (f < 0 ? t : f), hz = o.z + dz * (f < 0 ? t : f);
@@ -403,12 +413,13 @@ export function machineGun() {
     fx(hx, hy, hz, (Math.random() - .5) * 5, 1 + Math.random() * 3, (Math.random() - .5) * 5, .22, .25, 1, -9);
     sample('ric', Math.min(.5, 4 / (4 + t)), { x: hx, y: hy, z: hz }, 0, 1, 130);
   }
-  const mx = o.x + aimD.x * .9 + tv.x * .2 - tv2.x * .15, my = o.y + aimD.y * .9 + tv.y * .2 - tv2.y * .15, mz = o.z + aimD.z * .9 + tv.z * .2 - tv2.z * .15, e = Math.hypot(hx - mx, hy - my, hz - mz) || 1;
+  const sx = .2 * (1 - S.adsT), sy = .15 - .07 * S.adsT, mx = o.x + aimD.x * .9 + tv.x * sx - tv2.x * sy, my = o.y + aimD.y * .9 + tv.y * sx - tv2.y * sy, mz = o.z + aimD.z * .9 + tv.z * sx - tv2.z * sy, e = Math.hypot(hx - mx, hy - my, hz - mz) || 1;
   tracer(mx, my, mz, (hx - mx) / e, (hy - my) / e, (hz - mz) / e, e, .04);
   emit(mx - aimD.x * .45, my, mz - aimD.z * .45, tv.x * 2.6 + Math.random() - .5, 2 + Math.random() * 1.5, tv.z * 2.6 + Math.random() - .5, .85, .62, .2, .16, false);   // the spent case
-  muzzle(.22, -.19, -1.12, 1);
-  if (!sample('mg', .55)) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
-  S.recoil = Math.min(1.2, S.recoil + .32); S.shake = Math.min(.03, S.shake + .006); pl.pitch = Math.min(1.5, pl.pitch + .0035); hooks.npcHear(pl.x, pl.z, 45);
+  muzzle(.22 * (1 - S.adsT), -.19 + .1 * S.adsT, -1.12, 1 - .35 * S.adsT);
+  if (!auto('mg', .3, CD[10])) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
+  S.heat = Math.min(1, S.heat + .04);
+  S.recoil = Math.min(1.2, S.recoil + .32 * (1 - .35 * S.adsT)); S.shake = Math.min(.03, S.shake + .006); pl.pitch = Math.min(1.5, pl.pitch + .0035); hooks.npcHear(pl.x, pl.z, 45);
 }
 
 export function airstrike(x, z, dx, dz) {
@@ -477,11 +488,20 @@ function hose() {   // the matter hose: sand, water or lava appears above whatev
   if (Math.random() < .12) boom(.05, 2600, .1);
 }
 
+const crossEl = document.getElementById('cross'); let crossS = 1, smokeT = 0;
 export function updateWeapons(dt) {
   torch.intensity = S.torch && S.mode === 'foot' ? 130 : 0;
   if (torch.intensity) { camera.getWorldDirection(tv); torch.position.copy(camera.position).addScaledVector(tv, .2); torch.target.position.copy(camera.position).addScaledVector(tv, 6); torch.target.updateMatrixWorld(); }
   for (let i = 0; i < cool.length; i++) if (cool[i] > 0) cool[i] -= dt;
   S.recoil *= Math.exp(-9 * dt);
+  const mg = S.weapon === 10 && S.mode === 'foot' && !build.on; if (!mg) S.ads = false;
+  if (S.heat > 0) {   // the barrel cools, quicker once the firing stops, and smokes while it is hot and quiet
+    S.heat = Math.max(0, S.heat - dt * (S.firing && mg ? .03 : .16));
+    if (mg && !S.firing && S.heat > .3 && (smokeT -= dt) <= 0) { smokeT = .09; camera.getWorldDirection(tv); tv2.set(1, 0, 0).applyQuaternion(camera.quaternion); const sx = .2 * (1 - S.adsT); puff(camera.position.x + tv.x * .95 + tv2.x * sx, camera.position.y + tv.y * .95 - .12, camera.position.z + tv.z * .95 + tv2.z * sx, 1, .03, .1 + .14 * S.heat); }
+  }
+  const at = S.ads ? 1 : 0;
+  if (S.adsT !== at && !S.cine) { S.adsT += (at - S.adsT) * Math.min(1, dt * 16); if (Math.abs(S.adsT - at) < .004) S.adsT = at; camera.fov = 72 - 26 * S.adsT; camera.updateProjectionMatrix(); }
+  const cs = mg ? (1 + S.recoil * 2.2) * (1 - .45 * S.adsT) : 1; if (Math.abs(cs - crossS) > .03) crossEl.style.scale = (crossS = cs).toFixed(2);   // the ring opens with the gun's scatter
   if (S.flashT > 0) S.flashT -= dt; mzFlash.visible = S.flashT > 0 && S.mode === 'foot'; muzzleLight.intensity = S.flashT > 0 ? 70 : 0;
   let on = false;
   if (S.tHold && S.weapon === 0 && S.mode === 'foot' && !S.cine && !build.on) hooks.press(0);

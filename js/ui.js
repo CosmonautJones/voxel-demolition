@@ -41,7 +41,7 @@ export function setStressView(on, silent = true) {
 // ───────────────────────── pause & input helpers
 export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
-export function clearInput() { for (const k in keys) keys[k] = false; S.firing = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); }
+export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); }
 export function onPause() { clearInput(); silenceLoops(); if (S.replay) toggleReplay(); }
 addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
@@ -61,7 +61,7 @@ document.addEventListener('pointerlockerror', () => { S.freeLook = true; startEl
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) S.freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else S.firing = false; });
 document.addEventListener('mousemove', e => {
   if (!active()) return;
-  const k = .0022 * settings.sens;
+  const k = .0022 * settings.sens * (1 - .45 * S.adsT);
   pl.yaw -= e.movementX * k;
   pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5);
 });
@@ -76,6 +76,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
     if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
     else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
   } else if (btn === 0) { S.firing = true; fire(); }
+  else if (btn === 2 && S.weapon === 10) S.ads = true;   // the machine gun comes up to the eye while the button is held
   else if (btn === 2 && S.weapon === 9) { S.hoseKind = (S.hoseKind + 1) % 4; say('HOSE: ' + matter.kinds[S.hoseKind].toUpperCase(), 1.1); tone('square', 700 + S.hoseKind * 120, 520, .05, .03); drawBar(); }
 }
 
@@ -85,7 +86,7 @@ document.addEventListener('mousedown', e => {
   if (S.cine) { endCine(); return; }
   press(e.button);
 });
-document.addEventListener('mouseup', () => { S.firing = false; });
+document.addEventListener('mouseup', e => { if (e.button === 2) S.ads = false; else S.firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 let wheelT = 0;
 document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)

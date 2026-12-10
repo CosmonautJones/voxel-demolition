@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { VS, HALF, G, GLASS, FUEL, SAND, hash3 } from './constants.js';
 import { fuelQ, hole, lamps } from './state.js';
-import { scene, camera, boxGeo, solidMat } from './render.js';
+import { scene, camera, boxGeo, solidMat, mistU } from './render.js';
 import { W, inst, LS, LG, layerOf, solidW, placeRubble } from './world.js';
 
 // ───────────────────────── shared FX primitives (used by weapons, vehicles, mission, ai)
@@ -225,30 +225,20 @@ export const fxCount = () => ({ tracers: tr.length, splats: spM.count });
 
 // ───────────────────────── lamp light and ground mist
 // A street lamp is a few blocks with a glass head; its light is a soft pool laid on the ground under it, there while
-// the glass is and the hour is dusk or night. Mist is two wide sheets of drifting cloud at knee and chest height, for
-// a site that asks for it.
-const blot = (n, a) => {   // a soft round texture: one blot for a lamp's pool, many for a sheet of mist
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  for (let k = 0; k < n; k++) {
-    const x = n > 1 ? Math.random() * 256 : 128, y = n > 1 ? Math.random() * 256 : 128, r = n > 1 ? 24 + Math.random() * 50 : 128;
-    for (const ox of n > 1 ? [-256, 0, 256] : [0]) for (const oy of n > 1 ? [-256, 0, 256] : [0]) { const q = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); q.addColorStop(0, `rgba(255,255,255,${a})`); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2); }
-  }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+// the glass is and the hour is dusk or night. Mist is fog that lies near the ground (render.js), for a site that asks.
+const blot = () => {   // a soft round texture, for a lamp's pool
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), q = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
 };
 const flat = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-const lampM = new THREE.InstancedMesh(flat(), new THREE.MeshBasicMaterial({ map: blot(1, 1), color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 16);
+const lampM = new THREE.InstancedMesh(flat(), new THREE.MeshBasicMaterial({ map: blot(), color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 16);
 lampM.count = 0; lampM.frustumCulled = false; lampM.renderOrder = 1; scene.add(lampM);
-const PALE = new THREE.Color(0xdfe6ee), mistTex = blot(46, .5), mist = [.4, 1].map((y, k) => {
-  const m = new THREE.Mesh(flat(), new THREE.MeshBasicMaterial({ map: k ? mistTex.clone() : mistTex, transparent: true, opacity: k ? .22 : .34, depthWrite: false }));
-  m.material.map.repeat.set(3, 3); m.scale.set(150, 1, 150); m.position.y = y; m.visible = false; m.renderOrder = 1; scene.add(m); return m;
-});
-export function setMist(on) { for (const m of mist) { m.visible = !!on; m.position.x = m.position.z = W.NX * VS / 2; } }
-export function stepAir(dt, night) {   // every frame: the mist drifts; once a second: which lamps still have their glass, and how dark it is
-  if (mist[0].visible) { mist[0].material.map.offset.x += dt * .006; mist[1].material.map.offset.y -= dt * .009; }
+export function setMist(on) { mistU[0] = on ? .085 : 0; }
+export function stepAir(dt, night) {   // once a second: which lamps still have their glass, and how dark it is
   if ((stepAir.t = (stepAir.t || 0) - dt) > 0) return; stepAir.t = 1; let n = 0;
   for (const L of lamps) if (W.mat[L[3]] === GLASS) lampM.setMatrixAt(n++, _trM.makeScale(12, 1, 12).setPosition(L[0], .04, L[2]));
   lampM.count = n; lampM.visible = n > 0 && night > 0; lampM.material.opacity = Math.min(.55, .45 * night); lampM.instanceMatrix.needsUpdate = true;
-  for (const m of mist) m.material.color.copy(scene.fog.color).lerp(PALE, .45);   // the haze's own colour, paler, so it shows against the ground at any hour
 }
 
 // ───────────────────────── block models
