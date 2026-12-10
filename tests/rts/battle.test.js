@@ -15,8 +15,7 @@ module.exports = async (page, t) => {
         const live = RTS.units.filter(u => u.alive);
         slotted = Math.max(slotted, live.filter(u => u.slot).length);
         cover = Math.max(cover, live.filter(u => u.inCover).length); for (const u of live) if (u.inCover) covered.add(u);
-        await new Promise(r => setTimeout(r, 0));
-      }
+      }   // no yield to the page inside the loop: its frame loop would advance the battle in real time and unseed it
       return { phase: A.phase(), time: RTS.G.time, win: RTS.G.win, occPlans, slotted, cover, covered: covered.size };
     }, m);
     t.ok(r.phase === 'over', `threeMapsPlay: map ${m} ended (${r.win === -2 ? 'stalemate' : r.win === -1 ? 'draw' : 'side ' + r.win + ' won'}) at ${r.time.toFixed(0)} s`);
