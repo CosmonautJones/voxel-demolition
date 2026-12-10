@@ -1,4 +1,5 @@
 // ───────────────────────── Voxel Front: a tilt-shift battle simulator on the demolition engine
+import * as THREE from 'three';
 import { STEP, TOD } from '../constants.js';
 import { S, hooks, fuelQ, timers, runTimers } from '../state.js';
 import { renderer, scene, camera, sun, setTod, placeSun, R } from '../render.js';
@@ -11,12 +12,15 @@ import { groundSetup, buildMap, zoneMeshes, MAPS } from './map.js';
 import { navAll, navRows } from './nav.js';
 import { scanSites } from './sites.js';
 import { startPlans } from './routes.js';
+import { sites, siteAt } from './sites.js';
+import { canWalk } from './nav.js';
+import { drawRoutes } from './routedraw.js';
 import { cam, stepCam, bindCam, frameMap, zoomK, shake, hotspot } from './camera.js';
 import { TS, initTilt, resizeTilt, renderFrame } from './post.js';
-import { units, combat, npcKill, placeSquad, canPlace, clearUnits, resetStats, stepBattle, afterPhysics, stepDead, draw, setRings, alive, strength, armyCost, stats } from './units.js';
+import { units, combat, npcKill, placeSquad, canPlace, groupAt, clearUnits, resetStats, stepBattle, afterPhysics, stepDead, draw, setRings, alive, strength, armyCost, stats } from './units.js';
 import { ui, makeThumbs, initUI, refresh, bindBoard, bindKeys, stepGhost, drawBattle, showEnd, hideEnd, say, stepMsg, budgetLeft } from './ui.js';
 
-const G = { phase: 'setup', map: 0, speed: 1, time: 0, endT: 0, blocks0: 0, slowT: 0, placements: [], battleMs: 0, battleN: 0 };   // battleMs/N: time spent in the battle step, read by the tests
+const G = { phase: 'setup', map: 0, speed: 1, time: 0, endT: 0, blocks0: 0, slowT: 0, placements: [], battleMs: 0, battleN: 0, plansOn: false };   // battleMs/N: time spent in the battle step, read by the tests
 
 // ───────────────────────── hooks the engine calls upward
 Object.assign(hooks, {
@@ -53,7 +57,7 @@ function resetWorld() {
   S.shadowDirty = true;
 }
 
-function respawn() { clearUnits(); for (const p of G.placements) p.grp = canPlace(p.type, p.team, p.x, p.z) ? placeSquad(p.type, p.team, p.x, p.z) : -1; }
+function respawn() { ui.sel = null; clearUnits(); for (const p of G.placements) p.grp = canPlace(p.type, p.team, p.x, p.z) ? placeSquad(p.type, p.team, p.x, p.z) : -1; }
 function syncPlacements() {   // keep the list of placements in step with what is on the board (squads can be removed)
   const groups = new Set(units.map(u => u.grp)); G.placements = G.placements.filter(p => groups.has(p.grp));
 }
@@ -69,11 +73,32 @@ const actions = {
   setMap(i) { if (G.phase !== 'setup' || i === G.map) return; G.map = i; resetWorld(); respawn(); syncPlacements(); refresh(); say(MAPS[i].name + ': ' + MAPS[i].blurb, 3); },
   place(type, team, x, z) { const grp = placeSquad(type, team, x, z); G.placements.push({ type, team, x, z, grp }); },
   removed() { syncPlacements(); },
+  // routes: a squad's waypoints, set in setup. A point on a building, for infantry, sends them in and ends the route.
+  groupAt: (x, z, t) => groupAt(x, z, t),
+  selectSquad(g) { ui.sel = g; refresh(); },
+  placementOf: g => G.placements.find(p => p.grp === g) || null,
+  addPoint(g, x, z) {
+    const p = actions.placementOf(g); if (!p || (p.occ ?? -1) >= 0) return 'refused';
+    const si = siteAt(x, z), s = sites[si];
+    if (s && TYPES[p.type].kind === 'inf') {
+      if (G.placements.some(q => q !== p && q.team === p.team && q.occ === si)) return 'refused';   // one squad of a side per building
+      (p.route ||= []).push([(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2]); p.occ = si; return 'occupy';
+    }
+    let best = null, bd = 3.01;   // the nearest walkable cell centre within 3 m
+    for (let cz = Math.floor(z - 3); cz <= z + 3; cz++) for (let cx = Math.floor(x - 3); cx <= x + 3; cx++) {
+      const d = Math.hypot(cx + .5 - x, cz + .5 - z); if (d < bd && canWalk(cx + .5, cz + .5)) { bd = d; best = [cx + .5, cz + .5]; }
+    }
+    if (!best) return 'refused';
+    (p.route ||= []).push(best); return 'ok';
+  },
+  undoPoint(g) { const p = actions.placementOf(g); if (!p || !p.route || !p.route.length) return false; p.route.pop(); p.occ = -1; return true; },
+  togglePlans() { G.plansOn = !G.plansOn; say(G.plansOn ? 'Plans shown' : 'Plans hidden', 1); refresh(); },
+  plansOn: () => G.plansOn,
   clearSide(t) { clearUnits(t); syncPlacements(); },
   autofill,
   fight() {
     if (G.phase !== 'setup' || !alive(0) || !alive(1)) { if (G.phase === 'setup') say('Both sides need an army: place units, or press Auto-fill for each side', 2.6); return; }
-    resetStats(); G.time = 0; G.endT = 0; startPlans(G.placements, units); setPhase('battle'); setSpeed(1);
+    resetStats(); G.time = 0; G.endT = 0; ui.sel = null; startPlans(G.placements, units); setPhase('battle'); setSpeed(1);
     say('Battle!', 1.4); hotspot(MAP_M / 2, MAP_M / 2, 1);
   },
   setSpeed,
@@ -136,6 +161,7 @@ function frame(now) {
   tick(rdt);
   stepCam(rdt * (G.slowT > 0 ? .6 : 1), rdt);
   stepGhost(); draw(); stepMsg(rdt);
+  drawRoutes(G.placements, ui.sel, G.phase === 'setup' ? 1 : G.plansOn ? .6 : G.phase === 'battle' ? Math.max(0, 1 - G.time / 2) : 0);   // routes fade out as the battle starts
   uploadLayers();
   const moving = G.phase === 'battle' || chunks.length > 0 || getPc() > 0;
   if (S.shadowDirty || (moving && frameN % (fps < 40 ? 3 : 1) === 0)) { renderer.shadowMap.needsUpdate = true; S.shadowDirty = false; }
@@ -169,7 +195,8 @@ document.getElementById('boot').classList.add('gone');
 
 // ───────────────────────── console and test hooks
 window.RTS = {
-  G, units, stats, actions, cam, TS, S,
+  G, units, stats, actions, cam, TS, S, ui,
+  toScreen: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; },
   place: (type, team, x, z) => { if (!canPlace(type, team, x, z)) return false; actions.place(type, team, x, z); refresh(); return true; },
   autofill: t => autofill(t),
   tick: (dt, n = 1) => { for (let i = 0; i < n; i++) tick(dt); draw(); },

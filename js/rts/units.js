@@ -90,6 +90,11 @@ function spawn(type, team, x, z, grp) {
   if (u.kind === 'gun') { u.model = makeGun(team); scene.add(u.model.g); u.V = { g: u.model.g, hp: 20, hitT: 0, parked: false, u }; vehicles.push(u.V); }
   units.push(u); syncModel(u); return u;
 }
+export function groupAt(x, z, team) {   // the squad with a man under the point, or null
+  let best = null, bd = 1e9;
+  for (const u of units) if (u.team === team && u.alive) { const d = Math.hypot(u.x - x, u.z - z) - u.T.r; if (d < bd) { bd = d; best = u; } }
+  return best && bd <= 1.2 ? best.grp : null;
+}
 export function removeGroupAt(x, z, team) {   // the squad nearest the point, if the point is on one of its men
   let best = null, bd = 1e9;
   for (const u of units) if (u.team === team && u.alive) { const d = Math.hypot(u.x - x, u.z - z) - u.T.r; if (d < bd) { bd = d; best = u; } }

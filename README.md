@@ -45,6 +45,8 @@ first version is the battle simulator. Orders, economy and base building come la
 | Tab | Switch sides |
 | Space | Fight; during the battle, pause |
 | Mouse wheel, right drag, shift or middle drag | Zoom, turn, pan (WASD pans, Q/E turn, R/F tilt) |
+| 5 | Route tool: click a squad, then the map; click a building to hold it; right click undoes |
+| P | Show plans in battle |
 | C | Director camera, which follows the fighting |
 | T, L | Tilt-shift on or off; time of day |
 
