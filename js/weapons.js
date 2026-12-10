@@ -651,7 +651,7 @@ export function nukeDetonate(x, y, z) {
   for (let k = 0; k < 14 && fires.length < 40; k++) { const a = Math.random() * 6.28, r = 8 + Math.random() * 26; fires.push([x + Math.cos(a) * r, .5, z + Math.sin(a) * r, 14 + Math.random() * 16, 2.5]); }
   nkBall.visible = nkRing.visible = true; nkRing.position.set(x, .35, z);
   const pos = { x, y, z };
-  S.shake = .14; boom(1, 3000, .6, pos, 0.01); boom(1, 140, 8, pos, 0.01); later(.5, () => boom(1, 70, 9, pos, 0.01));
+  S.shake = .14; if (!sample('nuke', 1, pos, .003)) { boom(1, 3000, .6, pos, 0.01); boom(1, 140, 8, pos, 0.01); later(.5, () => boom(1, 70, 9, pos, 0.01)); }
   tv2.set(x, 22, z); shot(tv2.clone(), 150, 34, 6.5, .5);
 }
 

@@ -10,7 +10,7 @@ import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
   placeSun, setTod, setEnv, initPost, stressU, nightU, R,
 } from './render.js';
-import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo } from './audio.js';
+import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo, loop } from './audio.js';
 import {
   W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, setGrid,
   resizeLayer, anyDirty, bakeAO, uploadLayers, damageSphere, matter,
@@ -152,12 +152,16 @@ Object.assign(hooks, {
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, frameN = 0, slowN = 0, pxr = Math.min(devicePixelRatio, 2);
 
 function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
-  const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1); if (S.stopT > 0) S.stopT -= rdt;
+  const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1); if (S.stopT > 0) S.stopT -= rdt;
   runTimers(dt);
   if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
   updateJet(dt); updateSwing(dt); updateWeapons(dt); if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
   stepCine(rdt);
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
+  {   // the beds under everything: wind that rises with height, the nearest fire, and a drone while a wave is in
+    const c = camera.position; let fv = 0; for (const f of fires) fv = Math.max(fv, f[4] * .2 / (1 + Math.hypot(f[0] - c.x, f[1] - c.y, f[2] - c.z) * .2));
+    loop('wind', .06 + Math.min(.12, c.y * .004)); loop('fire', Math.min(.4, fv), .5); loop('dread', mission.on && mission.waves && mission.begun && !mission.over ? (mission.rest > 0 ? .07 : .2) : 0, 1.5);
+  }
   acc += dt; let steps = 0;
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
   if (steps === 4) acc = 0;

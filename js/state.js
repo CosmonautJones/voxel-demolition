@@ -68,6 +68,7 @@ export const S = {
   mode: 'foot',
   beamT: 0,
   recoil: 0,
+  wheel: false,  // the weapon wheel is open: the game crawls and the pointer steers the wheel
   heat: 0,       // how hot the machine gun's barrel is, 0 to 1
   ads: false,    // the machine gun is held up to the eye (right mouse button); adsT eases toward it
   adsT: 0,

@@ -355,7 +355,7 @@ export function waveStart() {
     const side = (first + k) & 3, sx = WSP[side][0] * nav.FX, sz = WSP[side][1] * nav.FZ, l = Math.hypot(M.hq.cx - sx, M.hq.cz - sz), off = ((k >> 2) + 1) * (k & 4 ? -4 : 4) * (k > 3 ? 1 : 0);
     addVehicle(true, [[sx, sz], [M.hq.cx - (M.hq.cx - sx) / l * 13 + (M.hq.cz - sz) / l * off, M.hq.cz - (M.hq.cz - sz) / l * 13 - (M.hq.cx - sx) / l * off]], 0, false, true);
   }
-  hooks.say('WAVE ' + M.wave + (M.wave === WAVES.length ? '. THE LAST ONE' : ''), 2.6); tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); hooks.drawHud();
+  hooks.say('WAVE ' + M.wave + (M.wave === WAVES.length ? '. THE LAST ONE' : ''), 2.6); if (!sample('horn', .45)) { tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); } hooks.drawHud();
 }
 
 export function stepWaves(dt) {
@@ -410,9 +410,10 @@ export function buildDo(item, vx, vz, ax) {
   } else if (item === 4) {   // a tray of lava: whatever walks through it burns
     B.paint = [.2, .2, .22]; for (let z = vz - 6; z <= vz + 6; z++) for (let x = vx - 6; x <= vx + 6; x++) if (Math.max(Math.abs(x - vx), Math.abs(z - vz)) === 6) put(x, 0, z, CONC);
     matter.fill(2, vx - 5, vx + 5, 0, 0, vz - 5, vz + 5);
+    if (fires.length < 40) fires.push([(vx + .5) * VS, .35, (vz + .5) * VS, 1e6, 1.3]);   // flames over it, and the sound of them, for as long as the site lasts
   } else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
   const bpos = { x: (vx + .5) * VS, y: .4, z: (vz + .5) * VS };
-  S.structDirty = true; nav.fhT = nav.fldT = 0; boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
+  S.structDirty = true; nav.fhT = nav.fldT = 0; if (!sample('place', .5, bpos, .05)) boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
 }
 
 export function stepBuild(dt) {

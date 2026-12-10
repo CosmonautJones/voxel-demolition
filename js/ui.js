@@ -41,7 +41,7 @@ export function setStressView(on, silent = true) {
 // ───────────────────────── pause & input helpers
 export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
-export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); }
+export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); wheelClose(false); }
 export function onPause() { clearInput(); silenceLoops(); if (S.replay) toggleReplay(); }
 addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
@@ -61,6 +61,7 @@ document.addEventListener('pointerlockerror', () => { S.freeLook = true; startEl
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) S.freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else S.firing = false; });
 document.addEventListener('mousemove', e => {
   if (!active()) return;
+  if (S.wheel) { wheelAim(wh.x + e.movementX, wh.y + e.movementY); return; }
   const k = .0022 * settings.sens * (1 - .45 * S.adsT);
   pl.yaw -= e.movementX * k;
   pl.pitch = clampv(pl.pitch - e.movementY * k * (settings.invY ? -1 : 1), -1.5, 1.5);
@@ -84,11 +85,13 @@ document.addEventListener('mousedown', e => {
   if (!active() || e.target !== cv) return;
   if (S.replay) { toggleReplay(); return; }
   if (S.cine) { endCine(); return; }
+  if (e.button === 1) { e.preventDefault(); wheelOpen(); return; }
+  if (S.wheel) return;
   press(e.button);
 });
-document.addEventListener('mouseup', e => { if (e.button === 2) S.ads = false; else S.firing = false; });
+document.addEventListener('mouseup', e => { if (e.button === 1) wheelClose(true); else if (e.button === 2) S.ads = false; else S.firing = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
-let wheelT = 0;
+let wheelT = 0, tabT = 0;
 document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)
   if (!active() || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
   const now = performance.now(); if (now - wheelT < 70) return; wheelT = now;   // one step a notch, however fast the wheel spins
@@ -105,9 +108,62 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
+  if (e.code === 'Tab') { if (!tabT) tabT = setTimeout(() => { tabT = -1; wheelOpen(); }, 170); return; }   // a tap is the hammer's strength, a hold is the weapon wheel
   command(e.code);
 });
-document.addEventListener('keyup', e => { keys[e.code] = false; });
+document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab') { if (tabT > 0) { clearTimeout(tabT); command('Tab'); } else wheelClose(true); tabT = 0; } });
+
+// ───────────────────────── weapon wheel
+// Held open (Tab, the middle mouse button, or a finger kept on the swap button) the game slows to a crawl and the
+// pointer steers a ring instead of the view; letting go takes whatever is lit. The heavy weapons share two places on
+// the ring, and pushing on out through one of those fans its weapons out to choose from. In build mode the ring holds
+// the things you can build.
+const wheelEl = hudQ('wheel'), wbodyEl = hudQ('wbody'), wdotEl = hudQ('wdot');
+const WSLOT = [0, 8, 10, 1, [2, 3, 4], [5, 6], 7, 9], wsub = {}, wh = { on: false, x: 0, y: 0, slot: 0, list: WSLOT, n: 8, span: .7854 };
+const arc = (r0, r1, a0, a1) => { const p = (r, a) => (r * Math.cos(a)).toFixed(1) + ' ' + (r * Math.sin(a)).toFixed(1); return `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`; };
+const wAt = (r, a) => `left:${(50 + r * Math.cos(a) / 4).toFixed(2)}%;top:${(50 + r * Math.sin(a) / 4).toFixed(2)}%`;
+const wOff = it => build.on ? mission.cash < BUILDS[it].cost : !!(mission.on && mission.c) && !mission.c.w.includes(it);
+function wheelDraw() {
+  const n = wh.n, sp = wh.span, far = Math.hypot(wh.x, wh.y) > 134; let h = '<svg viewBox="-200 -200 400 400">', ic = '', name = '', note = '';
+  for (let k = 0; k < n; k++) {
+    const s = wh.list[k], grp = s.length, a = -1.5708 + k * sp, it = grp ? s[wsub[k] || 0] : s, on = k === wh.slot, off = wOff(it), cd = build.on ? 0 : cool[it];
+    h += `<path class="seg${on ? ' on' : ''}${off ? ' off' : ''}" d="${arc(60, 130, a - sp / 2 + .025, a + sp / 2 - .025)}"/>`;
+    ic += `<span class="wi${on ? ' on' : ''}${off ? ' off' : ''}" style="${wAt(96, a)}">${ICON[build.on ? BUILDS[it].icon : WICON[it]]}${grp ? `<u>${grp}</u>` : ''}${cd > .5 ? `<em>${Math.ceil(cd)}</em>` : build.on ? `<em>${BUILDS[it].cost}</em>` : ''}</span>`;
+    if (on) {
+      name = build.on ? BUILDS[it].name : WNAME[it];
+      note = off ? (build.on ? 'Not enough cash' : 'Not on this job') : cd > .5 ? 'Ready in ' + Math.ceil(cd) + ' s' : grp && !far ? 'Push out for more' : build.on ? 'Costs ' + BUILDS[it].cost : it > 9 ? 'Key -' : 'Key ' + (it + 1) % 10;
+      if (grp) s.forEach((w, j) => {
+        const b = a + (j - (grp - 1) / 2) * .46, o2 = w === it;
+        h += `<path class="seg${o2 ? ' on' : ''}${wOff(w) ? ' off' : ''}" d="${arc(136, 196, b - .215, b + .215)}"/>`; ic += `<span class="wi${o2 ? ' on' : ''}${wOff(w) ? ' off' : ''}" style="${wAt(166, b)}">${ICON[WICON[w]]}${cool[w] > .5 ? `<em>${Math.ceil(cool[w])}</em>` : ''}</span>`;
+      });
+    }
+  }
+  wbodyEl.innerHTML = h + '</svg>' + ic + `<div id="wmid"><b>${name}</b><span>${note}</span></div>`;
+}
+function wheelOpen() {
+  if (wh.on || !active() || S.mode !== 'foot' || S.cine || S.replay) return;
+  const cur = build.on ? build.item : S.weapon;
+  wh.list = build.on ? BUILDS.map((b, i) => i) : WSLOT; wh.n = wh.list.length; wh.span = 6.2832 / wh.n; wh.x = wh.y = 0; wh.slot = 0;
+  wh.list.forEach((s, k) => { if (s === cur) wh.slot = k; else if (s.length && s.includes(cur)) { wh.slot = k; wsub[k] = s.indexOf(cur); } });
+  wh.on = S.wheel = true; S.firing = S.ads = false; wdotEl.style.transform = ''; wheelDraw(); wheelEl.hidden = false; document.body.classList.add('wheel'); tone('sine', 520, 260, .12, .03);
+}
+function wheelAim(x, y) {   // where the pointer is, in the wheel's own units (it is 400 across)
+  let m = Math.hypot(x, y); if (m > 185) { x *= 185 / m; y *= 185 / m; m = 185; }
+  const far0 = Math.hypot(wh.x, wh.y) > 134; wh.x = x; wh.y = y; const k = wheelEl.clientWidth / 400; wdotEl.style.transform = `translate(${(x * k).toFixed(1)}px,${(y * k).toFixed(1)}px)`;
+  if (m < 30) return;
+  const a = Math.atan2(y, x), cur = wh.list[wh.slot]; let slot = wh.slot, sub = wsub[slot] || 0;
+  if (m > 134 && cur.length) { const d = a + 1.5708 - slot * wh.span; sub = clampv(Math.round(Math.atan2(Math.sin(d), Math.cos(d)) / .46 + (cur.length - 1) / 2), 0, cur.length - 1); }   // out in the fan: which of its weapons
+  else { slot = Math.floor((((a + 1.5708 + wh.span / 2) / 6.2832) % 1 + 1) % 1 * wh.n); sub = wsub[slot] || 0; }
+  if (slot === wh.slot && sub === (wsub[slot] || 0) && far0 === m > 134) return;
+  if (slot !== wh.slot || sub !== (wsub[slot] || 0)) tone('square', 1200, 1000, .02, .015);
+  wh.slot = slot; if (wh.list[slot].length) wsub[slot] = sub; wheelDraw();
+}
+function wheelClose(take) {
+  if (!wh.on) return;
+  wh.on = S.wheel = false; wheelEl.hidden = true; document.body.classList.remove('wheel');
+  const s = wh.list[wh.slot], it = s.length ? s[wsub[wh.slot] || 0] : s;
+  if (take && it !== (build.on ? build.item : S.weapon)) command(build.on ? 'Digit' + (it + 1) : it > 9 ? 'Minus' : 'Digit' + (it + 1) % 10);
+}
 
 export function command(c) {   // one key press, from the keyboard or a touch button
   if (S.replay) { toggleReplay(); return; }
@@ -438,10 +494,14 @@ if (touchUI) {
     if (b === fireEl || b.tagName !== 'BUTTON') return;
     e.preventDefault();
     const k = b.dataset.k;
-    if (k === 'Swap') cycle(1); else if (k === 'More') { tactEl.classList.toggle('open'); drawBar(); }
+    if (k === 'Swap') { const t = e.changedTouches[0]; swId = t.identifier; swX = t.clientX; swY = t.clientY; swT = setTimeout(() => { swT = 0; wheelOpen(); }, 230); } else if (k === 'More') { tactEl.classList.toggle('open'); drawBar(); }
     else if (k) { command(k); if (tactEl.classList.contains('open') && k !== 'KeyE' && k !== 'KeyQ') { tactEl.classList.remove('open'); drawBar(); } }   // the tray shuts once something is picked from it
     else if (b.dataset.h) keys[b.dataset.h] = true; else press(2);
   }, { passive: false });
+  let swId = null, swX = 0, swY = 0, swT = 0;   // the swap button: a tap is the next weapon, a hold opens the wheel and the finger then steers it
+  document.addEventListener('touchmove', e => { if (swId !== null && wh.on) for (const t of e.changedTouches) if (t.identifier === swId) { const k = 680 / wheelEl.clientWidth; wheelAim((t.clientX - swX) * k, (t.clientY - swY) * k); } }, { passive: true });
+  const swUp = e => { for (const t of e.changedTouches) if (t.identifier === swId) { swId = null; if (swT) { clearTimeout(swT); swT = 0; cycle(1); } else wheelClose(e.type === 'touchend'); } };
+  document.addEventListener('touchend', swUp); document.addEventListener('touchcancel', swUp);
   let barK = '';
   const barPick = e => {   // the slot under the finger is chosen, on a tap or as the finger slides along the row
     e.preventDefault(); const x = e.changedTouches[0].clientX;

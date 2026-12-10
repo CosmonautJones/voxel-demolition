@@ -4,8 +4,8 @@ import {
   VS, INV, NY, GLASS, WATER, G, PW, PH, BRP, clampv, wrapA, ease, lerp,
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, later, hooks } from './state.js';
-import { scene, camera, skyHit } from './render.js';
-import { tone, boom } from './audio.js';
+import { scene, camera, skyHit, R } from './render.js';
+import { tone, boom, sample } from './audio.js';
 import { W, delVox, solidW, raycast, damageSphere } from './world.js';
 import { shed, puff, fx, fires, voxGeo, vox, voxBurst, hotMat } from './fx.js';
 import { SCENES } from './buildings.js';
@@ -38,6 +38,7 @@ export function move(dx, dz) {
   return false;
 }
 
+let stride = 0, foot = 0;
 export function updatePlayer(dt) {
   let t = 0; while (blocked(pl.x, pl.y, pl.z) && t++ < 60) pl.y += VS;
   pl.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
@@ -49,11 +50,15 @@ export function updatePlayer(dt) {
   if (keys.Space && pl.ground) { pl.vy = 6.2; pl.ground = false; }
   if (!move(pl.vx * dt, 0)) pl.vx = 0;
   if (!move(0, pl.vz * dt)) pl.vz = 0;
-  pl.vy -= 19 * dt; const ny = pl.y + pl.vy * dt;
+  pl.vy -= 19 * dt; const ny = pl.y + pl.vy * dt, fell = pl.ground ? 0 : -pl.vy;
   if (ny <= 0) { pl.y = 0; pl.vy = 0; pl.ground = true; }
   else if (blocked(pl.x, ny, pl.z)) { if (pl.vy < 0) { pl.y = (Math.floor(ny * INV) + 1) * VS; pl.ground = true; } pl.vy = 0; }
   else { pl.y = ny; pl.ground = false; }
-  if (pl.ground) S.walkT += dt * Math.hypot(pl.vx, pl.vz) / 4.3;
+  if (pl.ground) {   // a footfall every stride, on sand or on something hard, and a thud after a drop
+    const v = Math.hypot(pl.vx, pl.vz); S.walkT += dt * v / 4.3;
+    if (fell > 5) { sample('land', Math.min(.6, fell * .045)); stride = 0; }
+    else if ((stride += dt * v) > 1.7) { stride = 0; sample('step_' + (pl.y > .1 || !R.env ? 'c' : 'd') + (1 + (foot ^= 1)), .2); }
+  }
   pl.x = clampv(pl.x, -14, W.NX * VS + 14); pl.z = clampv(pl.z, -14, W.NZ * VS + 14);
   pl.camY += (pl.y + 1.6 - pl.camY) * (1 - Math.exp(-18 * dt));
   S.shake *= Math.exp(-9 * dt);

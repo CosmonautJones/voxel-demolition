@@ -112,14 +112,26 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'ric'];
-const smp = {}, smpAt = {};
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
+const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
+const smp = {}, smpAt = {}, lp = {};
 function loadSamples() {
   for (const n of SND) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
     const d = b.getChannelData(0); let pk = 0, i0 = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     while (i0 < d.length && Math.abs(d[i0]) < pk * .03) i0++;   // the silence in front is skipped, and every clip is brought to the same peak
     smp[n] = { b, t0: Math.max(0, i0 / b.sampleRate - .004), k: pk > .01 ? .9 / pk : 1 };
   }).catch(() => {});
+  for (const n of LOOP) fetch(new URL(`../snd/${n}.mp3`, import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(b => AC.decodeAudioData(b)).then(b => {
+    const d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
+    const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(OUT); s.start();
+    lp[n] = { g: g.gain, r: s.playbackRate, k: pk > .002 ? .9 / pk : 1, v: 0, q: 1 };
+  }).catch(() => {});
+}
+export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1) and speed; false until its recording has arrived
+  const L = lp[n]; if (!AC || !L) return false;
+  if (Math.abs(v - L.v) > .004 || (!v && L.v)) L.g.setTargetAtTime((L.v = v) * L.k, AC.currentTime, tc);
+  if (Math.abs(rate - L.q) > .01) L.r.setTargetAtTime(L.q = rate, AC.currentTime, .2);
+  return true;
 }
 export const sampled = n => !!smp[n];
 export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0) {   // gap: milliseconds before the same clip may start again
@@ -276,18 +288,19 @@ export function silenceLoops() {
   const t = AC.currentTime;
   engG.setTargetAtTime(0, t, .05);
   humG.setTargetAtTime(0, t, .05);
+  for (const n in lp) loop(n, 0, .05);
   if (groanG) {
     groanG.gain.cancelScheduledValues(t);
     groanG.gain.setTargetAtTime(0, t, .04);
   }
 }
 
-export function setEngGain(v, tc = .15) {
-  if (AC && engG) engG.setTargetAtTime(v, AC.currentTime, tc);
+export function setEngGain(v, tc = .15) {   // the jet: its recording, turning faster with the speed, or the noise bed until that has arrived
+  if (AC && engG) engG.setTargetAtTime(loop('jet', Math.min(.8, v), tc, .8 + v * .45) ? 0 : v, AC.currentTime, tc);
 }
 
 export function setHumGain(v, tc = .05) {
-  if (AC && humG) humG.setTargetAtTime(v, AC.currentTime, tc);
+  if (AC && humG) humG.setTargetAtTime(loop('beam', v * .7, tc) ? 0 : v, AC.currentTime, tc);
 }
 
 export function getAudioInfo() {
@@ -299,6 +312,7 @@ export function getAudioInfo() {
     lastDist,
     lastMat,
     samples: Object.fromEntries(Object.entries(smp).map(([n, m]) => [n, [+m.b.duration.toFixed(2), +m.t0.toFixed(3), +m.k.toFixed(2)]])),
+    loops: Object.fromEntries(Object.entries(lp).map(([n, L]) => [n, [+L.v.toFixed(3), +L.k.toFixed(1), +L.q.toFixed(2)]])),
     matEvents: { ...matEvents },
     groanCount,
     groanPos: { load: S.peakLoad, x: S.groanX, y: S.groanY, z: S.groanZ },
