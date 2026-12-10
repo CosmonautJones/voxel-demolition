@@ -3,17 +3,17 @@ import { CONC, BRICK, WOOD, GLASS, RUB, STEEL, clampv } from './constants.js';
 import { S, settings, hooks } from './state.js';
 import { camera } from './render.js';
 
-let AC = null, OUT = null, masterG = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null, groanG = null;
+let AC = null, OUT = null, masterG = null, noiseBuf = null, lastBoom = 0, engG = null, humG = null, groanG = null, revIn = null, roomG = null, echoG = null;
 
 // ───────────────────────── the ear
 // Everything placed in the world is heard from here: where the picture is being taken from (half way out to it when
 // that is not your own eyes), facing the way it faces. `in` is how closed in that spot is, from 0 on open ground to 1
-// in a room.
+// in a room: indoors a sound gets a short room behind it, outdoors a slap that comes back off whatever is out there.
 const ear = { on: false, x: 0, y: 0, z: 0, rx: 1, ry: 0, rz: 0, in: 0 };
 export function setEar(p, q, indoor) {
   ear.on = true; ear.x = p.x; ear.y = p.y; ear.z = p.z;
   ear.rx = 1 - 2 * (q.y * q.y + q.z * q.z); ear.ry = 2 * (q.x * q.y + q.z * q.w); ear.rz = 2 * (q.x * q.z - q.y * q.w);
-  ear.in = indoor;
+  if (AC && roomG && Math.abs(indoor - ear.in) > .02) { ear.in = indoor; roomG.gain.setTargetAtTime(indoor * .55, AC.currentTime, .3); echoG.gain.setTargetAtTime((1 - indoor) * .2, AC.currentTime, .3); }
 }
 function hidden(pos, dist) {   // is something solid between the ear and this place?
   return !!hooks.rayLong && dist > 3 && dist < 90 && hooks.rayLong(ear.x, ear.y, ear.z, (pos.x - ear.x) / dist, (pos.y - ear.y) / dist, (pos.z - ear.z) / dist, dist - 1.2) >= 0;
@@ -44,10 +44,18 @@ export function audioInit() {
     applyVolume();
     OUT.connect(masterG); masterG.connect(AC.destination);
     groanG = AC.createGain(); groanG.gain.value = 1; groanG.connect(OUT);
+    revIn = AC.createGain(); roomG = AC.createGain(); roomG.gain.value = 0; echoG = AC.createGain(); echoG.gain.value = .2;
+    {   // the room: half a second of dying noise to convolve with. The open ground: one delay that feeds itself, dulled each time round
+      const cv = AC.createConvolver(), ir = AC.createBuffer(2, AC.sampleRate >> 1, AC.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-7 * i / d.length); }
+      cv.buffer = ir; revIn.connect(roomG); roomG.connect(cv); cv.connect(OUT);
+      const dl = AC.createDelay(1), fb = AC.createGain(), lpf = AC.createBiquadFilter(); dl.delayTime.value = .27; fb.gain.value = .36; lpf.type = 'lowpass'; lpf.frequency.value = 1500;
+      revIn.connect(echoG); echoG.connect(dl); dl.connect(lpf); lpf.connect(fb); fb.connect(dl); lpf.connect(OUT);
+    }
     engG = noiseLoop(240, .6); humG = noiseLoop(1500, 8);
     loadSamples();
     if (AC.state === 'suspended') AC.resume().catch(() => {});
-  } catch (e) { AC = OUT = masterG = engG = humG = groanG = null; }
+  } catch (e) { AC = OUT = masterG = engG = humG = groanG = revIn = roomG = echoG = null; }
 }
 
 function spatialParams(pos, rolloff = 0.06) {
@@ -118,7 +126,7 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
 const LATE = new Set(['flyby', 'bomb_whistle', 'meteor', 'orbital_charge', 'hole_open', 'charge_plant', 'tank_shot', 'fuel_boom', 'death', 'wave_clear', 'win', 'lose', 'brute_punch', 'titan_roar', 'missile', 'flare', 'nuke_siren']);   // these are fetched the first time each is asked for; until one arrives, whatever played before it does
 const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
 const smp = {}, smpAt = {}, lp = {}, asked = {};
@@ -158,7 +166,7 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   smpAt[n] = now;
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.4, v * m.k);
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
-  s.connect(g); g.connect(to);
+  s.connect(g); g.connect(to); g.connect(revIn);
   s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0); return true;   // a blast a long way off arrives after the sight of it
 }
 // A voice out in the world. It falls away with distance far faster than a blast does and loses its top end as it goes,
@@ -172,19 +180,21 @@ export function voice(n, vol, pos, rate = 1, most = 2) {
   if (voices.length >= most || v < .012) return true;
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate;
   f.type = 'lowpass'; f.frequency.value = Math.min(wall ? 900 : 20000, Math.max(600, 9000 / (1 + d / 9))); g.gain.value = Math.min(1.2, v * m.k);
-  s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); s.start(0, m.t0); voices.push(now + (m.b.duration - m.t0) / rate * .8); return true;
+  s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); g.connect(revIn); s.start(0, m.t0); voices.push(now + (m.b.duration - m.t0) / rate * .8); return true;
 }
 
 // Automatic fire. Each round starts on the audio clock a steady `per` seconds after the one before, whatever the frames
-// did, at one pitch, and turns the round before it down as it starts: the rounds stay apart and only the last rings out.
+// did, at one pitch. The beat is counted from the burst's first round, so a late frame makes one round late and not
+// every round after it. The round before is eased down a little as the next starts, never cut off.
 let autoAt = 0, autoG = null;
 export function auto(n, vol, per) {
   const m = smp[n]; if (!AC || !m) return false;
   ensureRunning();
-  const now = AC.currentTime, due = autoAt + per, t = due > now - .03 && due < now + per ? Math.max(now, due) : now;
-  if (autoG) autoG.setTargetAtTime(vol * m.k * .3, t, .015);
-  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = .98 + Math.random() * .04; g.gain.value = vol * m.k;
-  s.connect(g); g.connect(OUT); s.start(t, m.t0); autoAt = t; autoG = g.gain; return true;
+  const now = AC.currentTime; let due = autoAt + per; if (due < now - per || due > now + per) due = now;   // too far off the beat: a new burst begins
+  const t = Math.max(now, due);
+  if (autoG) autoG.setTargetAtTime(vol * m.k * .6, t, .04);
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = .985 + Math.random() * .03; g.gain.value = vol * m.k;
+  s.connect(g); g.connect(OUT); g.connect(revIn); s.start(t, m.t0); autoAt = due; autoG = g.gain; return true;
 }
 
 // ───────────────────────── music

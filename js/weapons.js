@@ -417,7 +417,7 @@ export function machineGun() {
   tracer(mx, my, mz, (hx - mx) / e, (hy - my) / e, (hz - mz) / e, e, .04);
   emit(mx - aimD.x * .45, my, mz - aimD.z * .45, tv.x * 2.6 + Math.random() - .5, 2 + Math.random() * 1.5, tv.z * 2.6 + Math.random() - .5, .85, .62, .2, .16, false);   // the spent case
   muzzle(.22 * (1 - S.adsT), -.19 + .1 * S.adsT, -1.12, 1 - .35 * S.adsT);
-  if (!auto('mg', .3, CD[10])) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
+  if (!auto('mg2', .3, CD[10]) && !auto('mg', .3, CD[10])) { boom(.5, 1400, .08); tone('square', 110, 50, .06, .06); }
   S.heat = Math.min(1, S.heat + .04);
   S.recoil = Math.min(1.2, S.recoil + .32 * (1 - .35 * S.adsT)); S.shake = Math.min(.03, S.shake + .006); pl.pitch = Math.min(1.5, pl.pitch + .0035); hooks.npcHear(pl.x, pl.z, 45);
 }
