@@ -20,7 +20,7 @@ import {
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
-import { B, tower, highrise, track, SCENES, CAMP, stressAllowed } from './buildings.js';
+import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
   hammer, gun, sgun, mgun, hands, radio, uplink, cosmic, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
@@ -97,7 +97,7 @@ function reset() {
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
-  const C = S.camp >= 0 ? CAMP[S.camp] : null;
+  const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : null;
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
   bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
   for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
@@ -108,6 +108,7 @@ function reset() {
 
 function setLevel(i) { S.camp = -1; S.level = i; reset(); drawMenu(); }
 function setMission(k) { S.camp = k; S.level = CAMP[k].site; reset(); drawMenu(); }
+function setSkirmish() { S.camp = -1; S.skC = skSetup(S.sk); S.skKey = `sk${S.sk.mode}.${S.sk.site}.${S.sk.diff}`; S.level = SKI; S.todSite = -1; reset(); drawMenu(); }
 
 // ───────────────────────── wire upward hooks before any runtime code runs
 Object.assign(hooks, {
@@ -149,6 +150,7 @@ Object.assign(hooks, {
   reset,
   setLevel,
   setMission,
+  setSkirmish,
 });
 
 // ───────────────────────── main loop
@@ -237,7 +239,7 @@ addEventListener('resize', resize);
 resize();
 if (S.glowOn) initPost();
 setTod(S.tod); S.torch = S.tod === 2;
-if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else setLevel(0);
+if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else setLevel(0);
 requestAnimationFrame(frame);
 
 // ───────────────────────── console / test hooks (100% backward-compatible window.DEMO)
@@ -252,7 +254,7 @@ window.DEMO = {
   npc: getNpcArray,
   mates, squad, squadOrder,
   gibs: getGibs,
-  setMission, setTod, CAMP,
+  setMission, setTod, CAMP, setSkirmish: o => { Object.assign(S.sk, o); setSkirmish(); }, sk: () => S.sk,
   camp: () => S.camp,
   stars: () => S.stars,
   engineer, toggleReplay, aim, aimP, camera, highrise, tower,

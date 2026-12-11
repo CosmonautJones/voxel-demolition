@@ -9,7 +9,7 @@ import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
-import { SCENES, CAMP, stressAllowed } from './buildings.js';
+import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE } from './buildings.js';
 import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
@@ -180,7 +180,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if (c === 'KeyL') { setTod(S.tod + 1); S.torch = S.tod === 2; save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }   // the torch comes on with the night
   else if (c === 'KeyP' && on) { S.view = (S.view + 1) % VIEWS.length; say('VIEW: ' + VIEWS[S.view].toUpperCase(), 1.4); tone('square', 700, 900, .05, .03); drawBar(); }
   else if (c === 'KeyN' && on) { S.torch = !S.torch; say(S.torch ? 'TORCH ON' : 'TORCH OFF', 1); tone('square', S.torch ? 900 : 500, 700, .04, .03); }
-  else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level + (c === 'BracketRight' ? 1 : SCENES.length - 1)) % SCENES.length);
+  else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level % SKI + (c === 'BracketRight' ? 1 : SKI - 1)) % SKI);
   else if (/^Digit\d$/.test(c) || c === 'Minus') {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
     const d = c === 'Minus' ? 10 : (+c[5] + 9) % 10;
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
@@ -441,13 +441,23 @@ export function drawMenu() {
   const free = S.menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
   scenesEl.classList.toggle('free', free);
-  scenesEl.innerHTML = free ? SCENES.map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
+  if (S.menuTab === 'sk') {
+    const k = S.sk, m = SKMODES[k.mode], mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`;
+    const seg = (label, key, names, vals) => `<div class="seg"><span>${label}</span>${names.map((n, i) => { const v = vals ? vals[i] : i; return `<button data-o="${key}:${v}"${k[key] === v ? ' class="on"' : ''}>${n}</button>`; }).join('')}</div>`;
+    scenesEl.innerHTML = '<h3>Rules</h3>' + SKMODES.map((o, i) => `<button class="col${i === k.mode ? ' on' : ''}" data-m="${i}"><b>${o.name}</b><span>${o.note}</span></button>`).join('')
+      + '<h3>Site</h3>' + m.sites.map(i => { const b = S.best[(m.timed ? 't' : '') + `sk${k.mode}.${i}.${k.diff}`]; return `<button class="col${i === k.site ? ' on' : ''}" data-s="${i}"><b>${SCENES[i].name}</b><span>${b ? 'Best ' + (m.timed ? mmss(b) : b.toLocaleString('en-US')) : SITE_NOTE[i]}</span></button>`; }).join('')
+      + seg('Difficulty', 'diff', SKDIFF) + (m.opts.includes('squad') && k.site !== 11 ? seg('Squad', 'squad', ['None', 'Three', 'Six'], [0, 3, 6]) : '') + (m.opts.includes('ride') ? seg('Start', 'ride', SKRIDE) : '') + (m.opts.includes('boss') ? seg('Last wave', 'boss', ['No titan', 'Titan'], [0, 1]) : '');
+    ledeEl.textContent = m.brief; storyEl.hidden = true; return;
+  }
+  scenesEl.innerHTML = free ? SCENES.slice(0, SKI).map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
     : CAMP.map((c, i) => { const act = ACTS.find(a => a.from === i), open = !i || S.stars[i - 1] > 0 || S.stars[i] > 0 || c.open, n = S.stars[i] || 0; return (act ? `<h3>${act.name}</h3>` : '') + `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
   ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Twelve jobs in four acts. Each one opens the next.';
   const tale = !free && S.camp >= 0 && CAMP[S.camp].story; storyEl.hidden = !tale; storyEl.textContent = tale || '';
 }
-scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (S.menuTab === 'free') hooks.setLevel(+b.dataset.i); else hooks.setMission(+b.dataset.i); });
-tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); drawMenu(); } });
+scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+  if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
+  else if (S.menuTab === 'free') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
+tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else drawMenu(); } });
 
 // ───────────────────────── touch controls
 if (touchUI) {

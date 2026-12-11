@@ -3,7 +3,7 @@ import { TALE } from './story.js';
 import * as THREE from 'three';
 import {
   VS, H, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
-  HP0, BRICKS, LOT, CARS, DWAVES, hash3,
+  HP0, BRICKS, LOT, CARS, DWAVES, ZWAVES, hash3,
 } from './constants.js';
 import { mission, lamps, hooks } from './state.js';
 import { W, idx, addVox, delVox, solidW, matter } from './world.js';
@@ -540,5 +540,33 @@ export const CAMP = [
   { name: 'Daybreak', site: 11, brief: 'Take the frame north. Break the three sirens, then kill what answers them.', w: [], can: '', start: 'brute', hull: true, par: [240, 420] },
 ];
 for (const c of CAMP) Object.assign(c, TALE[c.name]);   // the story each job carries: briefing, radio lines, what it leaves behind
+
+// ───────────────────────── skirmish: one of five sets of rules, on a site of your choosing
+export const SKI = SCENES.length;   // the slot a skirmish writes its site into. Never listed
+SCENES.push({ ...SCENES[4], hidden: true });
+export const SKDIFF = ['Easy', 'Normal', 'Hard'], SKRIDE = ['On foot', 'Jet', 'Brute', 'Tank'];
+export const SKMODES = [
+  { name: 'Survival', note: 'Waves of the dead', brief: 'The dead come in waves. Outlive the last one. Build traps between them.', sites: [4, 5, 10, 11, 0, 1, 3], opts: ['squad', 'boss'] },
+  { name: 'Titan hunt', note: 'Kill it on the clock', brief: 'A titan is loose. Kill it before the clock runs out. Every weapon and machine is yours.', sites: [4, 5, 2, 0], opts: [], timed: true },
+  { name: 'Assault', note: 'Destroy every target', brief: 'Destroy every marked target, on foot or in the machine you pick.', sites: [6, 7], opts: ['ride'], timed: true },
+  { name: 'Hold the line', note: 'Soldiers and tanks', brief: 'Eight waves of soldiers and tanks are coming for the headquarters. Build, fight, keep it standing.', sites: [8], opts: ['squad'] },
+  { name: 'Wrecking race', note: 'Flatten it fast', brief: 'Bring the site down against the clock with the hammer, charges, rockets and guns.', sites: [1, 0, 2, 3], opts: [], timed: true },
+];
+export function skSetup(k) {   // write the chosen site into the skirmish slot under the chosen rules; returns the job that goes with it, or null where the site's own waves are the whole game
+  k.mode = SKMODES[k.mode] ? k.mode | 0 : 0; const m = SKMODES[k.mode];
+  if (!m.sites.includes(k.site)) k.site = m.sites[0]; k.diff = k.diff === 0 || k.diff === 2 ? k.diff : 1; k.squad = k.squad === 0 || k.squad === 6 ? k.squad : 3; k.ride = k.ride > 0 && k.ride < 4 ? k.ride | 0 : 0; k.boss = k.boss ? 1 : 0;
+  const base = SCENES[k.site], d = k.diff, sc = { ...base, hidden: true, dmg: [.6, 1, 1.6][d] }, job = { name: m.name, brief: m.brief, w: [0, 1, 2, 3, 4, 5, 6, 8, 10], can: 'EQTGFHZ', hull: true, sk: true };
+  const squad = () => {   // the squad forms up a few steps behind where you start. The dead city brings its own
+    if (k.site === 11 || !m.opts.includes('squad')) return;
+    const s = base.spawn, l = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1, bx = (s[0] - s[2]) / l, bz = (s[1] - s[3]) / l, lim = v => Math.max(6, Math.min(W.NX - 6, v));
+    for (let i = 0; i < k.squad; i++) { const side = (i % 3 - 1) * 7, back = 5 + (i / 3 | 0) * 6; hooks.addMate(lim(s[0] + bx * back + bz * side) * VS, lim(s[1] + bz * back - bx * side) * VS, false); }
+  };
+  SCENES[SKI] = sc; sc.build = () => { base.build(); squad(); };
+  if (k.mode === 0) { Object.assign(sc, { mission: true, waves: true, zom: true, zw: (base.zw || ZWAVES).map(n => Math.round(n * [.6, 1, 1.5][d])), boss: !!k.boss, near: (base.grid || 320) > 320, rest: base.rest || 20, mist: true, tod: base.tod ?? 1 }); return null; }
+  if (k.mode === 1) return Object.assign(job, { titan: true, limit: [330, 240, 160][d] });
+  if (k.mode === 2) return Object.assign(job, { start: ['foot', 'jet', 'brute', 'tank'][k.ride] });
+  if (k.mode === 3) return null;
+  return Object.assign(job, { w: [0, 1, 8, 10], can: 'EQ', hull: false, stress: true, limit: [300, 200, 130][d], whole: [base.name, [.5, .6, .7][d], 0] });
+}
 
 export function stressAllowed() { return Boolean(mission.on && mission.c && mission.c.stress); }

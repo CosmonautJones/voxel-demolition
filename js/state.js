@@ -36,6 +36,7 @@ export const S = {
   stars: [],
   glowOn: !touchUI,
   musicOn: true,
+  sk: { mode: 0, site: 4, diff: 1, squad: 3, ride: 0, boss: 0 }, skKey: '', skC: null,   // the skirmish you last set up, the name its best is kept under, and its job
   best: {},      // the best score on each wave site, by its number
 
   structDirty: false,
@@ -144,6 +145,7 @@ export const hooks = {
   reset: () => {},
   setLevel: () => {},
   setMission: () => {},
+  setSkirmish: () => {},
 };
 
 // Timers
@@ -158,7 +160,8 @@ try {
   const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
   if (sv && typeof sv === 'object') {
     if (Array.isArray(sv.stars)) { S.stars = sv.stars; if (sv.cv !== 2) { const o = sv.stars, n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs
-    if (sv.tab === 'free') S.menuTab = 'free';
+    if (sv.tab === 'free' || sv.tab === 'sk') S.menuTab = sv.tab;
+    if (sv.sk && typeof sv.sk === 'object') for (const key of Object.keys(S.sk)) if (Number.isFinite(sv.sk[key])) S.sk[key] = sv.sk[key];
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
     if (typeof sv.music === 'boolean') S.musicOn = sv.music;
     if (sv.best && typeof sv.best === 'object' && !Array.isArray(sv.best)) S.best = sv.best;
@@ -173,7 +176,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, cv: 2, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
+      stars: S.stars, cv: 2, tab: S.menuTab, sk: S.sk, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

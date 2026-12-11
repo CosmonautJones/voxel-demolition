@@ -113,6 +113,20 @@ Act four, the long night
 
 The four new jobs (3, 9, 10 and 12) and every radio line were checked by script only: each job starts, says its lines and can be won. Their clocks and par times have not been tuned by play.
 
+## Skirmish
+
+The Skirmish tab sets up a game of your own: pick the rules, a site they work on, and the options that go with them. The choice is remembered.
+
+- **Survival:** waves of the dead on the city, the metropolis, the outbreak outpost, the dead city, the office block, the tower or the house. Dusk and mist come with it. Options: a squad of none, three or six, and a titan on the last wave.
+- **Titan hunt:** kill a titan against a clock (5:30, 4:00 or 2:40 by difficulty) on the city, the metropolis, the domino row or the office block, with every weapon and machine.
+- **Assault:** destroy every target on the enemy base or the stronghold, starting on foot, in the jet, as the brute or in a tank.
+- **Hold the line:** the wave defence of Last stand, with an optional squad.
+- **Wrecking race:** bring half, six tenths or seven tenths of a building down against a clock with the hammer, charges, rockets and guns.
+
+Difficulty (easy, normal, hard) scales the damage you take to 0.6, 1 or 1.6 times, the size of the zombie waves to 0.6, 1 or 1.5 times, and the clocks and shares above. Each combination of rules, site and difficulty keeps its own best: a score for the wave games, a time for the others. A skirmish is built by writing the chosen site, with the rules laid over it, into one hidden slot at the end of the site list, so the rest of the game runs it like any other site.
+
+Checked by script only: each of the five starts, runs and ends with its result and best. None of the numbers has been tuned by play, and a squad on Hold the line is not shot at by soldiers, so it is stronger there than it should be.
+
 ## The stronghold
 
 The largest site: a walled fortress 112 m across on a 128 × 128 m map, four times the area of every other site and about 411,000 blocks. A stepped citadel 36 m high stands in a keep at the middle. Round it are an airfield with three hangars, a control tower and aircraft parked on the apron, a depot of six fuel tanks, a radar, six barracks, a town quarter and a glass ministry tower, with low walls to fight from across the open ground. It is held by 140 soldiers in sixteen squads, eight gun towers, five missile launchers, four trucks and three tanks. The citadel, the hangars, the fuel depot and the radar are the targets; the parked aircraft burn like any other vehicle. It is also in Free play.

@@ -91,6 +91,10 @@
   #story{margin:-4px 0 12px;padding-left:11px;border-left:2px solid var(--line);color:var(--chalk);font-size:15px;line-height:1.4;max-width:62ch}
   #scenes h3{grid-column:1/-1;margin:6px 0 -2px;color:var(--steel);font-size:13.5px;font-weight:600}
   #scenes h3:first-child{margin-top:0}
+  #scenes button.col{flex-direction:column;align-items:flex-start;gap:1px}
+  .seg{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
+  .seg span{min-width:84px;color:var(--steel);font-size:14px;font-weight:600}
+  #scenes .seg button{padding:6px 13px;font-size:15.5px;font-weight:600}
   #radio{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(150px + env(safe-area-inset-bottom));max-width:min(400px,60vw);padding:7px 12px 8px;border-radius:10px;border-left:3px solid var(--haz);background:var(--glass);font-size:15.5px;line-height:1.35;opacity:0;transition:opacity .25s;pointer-events:none}
   #radio.on{opacity:1}
   #radio b{display:block;color:var(--haz);font-size:12.5px;font-weight:600;letter-spacing:.03em}
@@ -186,7 +190,7 @@
 <div id="start"><div id="card">
   <p id="res" hidden></p>
   <h1>Demolition</h1>
-  <div id="tabs"><button data-t="camp">Campaign</button><button data-t="free">Free play</button></div>
+  <div id="tabs"><button data-t="camp">Campaign</button><button data-t="sk">Skirmish</button><button data-t="free">Free play</button></div>
   <p id="lede"></p>
   <p id="story" hidden></p>
   <div id="scenes"></div>
@@ -222,8 +226,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=25","./js/audio.js":"./js/audio.js?v=25","./js/buildings.js":"./js/buildings.js?v=25","./js/cinema.js":"./js/cinema.js?v=25","./js/constants.js":"./js/constants.js?v=25","./js/fx.js":"./js/fx.js?v=25","./js/matter.js":"./js/matter.js?v=25","./js/mission.js":"./js/mission.js?v=25","./js/physics.js":"./js/physics.js?v=25","./js/render.js":"./js/render.js?v=25","./js/state.js":"./js/state.js?v=25","./js/story.js":"./js/story.js?v=25","./js/ui.js":"./js/ui.js?v=25","./js/vehicles.js":"./js/vehicles.js?v=25","./js/weapons.js":"./js/weapons.js?v=25","./js/world.js":"./js/world.js?v=25"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=26","./js/audio.js":"./js/audio.js?v=26","./js/buildings.js":"./js/buildings.js?v=26","./js/cinema.js":"./js/cinema.js?v=26","./js/constants.js":"./js/constants.js?v=26","./js/fx.js":"./js/fx.js?v=26","./js/matter.js":"./js/matter.js?v=26","./js/mission.js":"./js/mission.js?v=26","./js/physics.js":"./js/physics.js?v=26","./js/render.js":"./js/render.js?v=26","./js/state.js":"./js/state.js?v=26","./js/story.js":"./js/story.js?v=26","./js/ui.js":"./js/ui.js?v=26","./js/vehicles.js":"./js/vehicles.js?v=26","./js/weapons.js":"./js/weapons.js?v=26","./js/world.js":"./js/world.js?v=26"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=25"></script>
+<script type="module" src="./js/main.js?v=26"></script>
 </body>
 </html>
