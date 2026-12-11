@@ -8,7 +8,7 @@ import { camera, cv, setTod, initPost, stressU, R } from './render.js';
 import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
-import { chunks } from './physics.js';
+import { chunks, shadeNow } from './physics.js';
 import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV } from './buildings.js';
 import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
@@ -31,8 +31,8 @@ const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'),
 export function say(s, t = 2.6) { msgEl.textContent = s; msgEl.style.opacity = 1; S.msgT = t; }
 
 export function setStressView(on, silent = true) {
-  const next = !!(on && stressAllowed());
-  S.stressView = next;
+  const next = !!(on && stressAllowed()), was = S.stressView;
+  S.stressView = next; if (next && !was) shadeNow();
   stressU.value = next ? 1 : 0;
   if (!silent) say('STRESS VIEW ' + (next ? 'ON' : 'OFF'), 1.4);
   drawHud();

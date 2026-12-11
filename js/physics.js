@@ -80,8 +80,10 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
     grow(i0);
   } };
   seed(x0, x1, z0, z1); if (more) for (let k = 0; k < more.length; k += 4) seed(more[k], more[k + 1], more[k + 2], more[k + 3]);
-  // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel
-  if (cn) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
+  // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel.
+  //    The shading is only kept up while the stress view shows it: it was a third of the cost of a look, for colours nobody saw
+  const shade = S.stressView;
+  if (cn && shade) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
   // 3. Each one's sections, from the top down
   for (let ci = 0, c0 = 0; ci < cEnd.length; c0 = cEnd[ci++]) {
     const c1 = cEnd[ci]; if (c1 - c0 < 60) continue;
@@ -104,7 +106,7 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
       const cx = SX / M, cz = SZ / M;
       for (let k = 0; k < KD; k++) { const p = cx * DCX[k] + cz * DCZ[k]; if (p > lvMax[o + k] + TIP_TOL || p < lvMin[o + k] - TIP_TOL) { fail = s; break; } }
       const r = sectionStress(bi, hi, M, cx, cz);
-      for (let j = bi; j < hi; j++) {
+      if (shade) for (let j = bi; j < hi; j++) {
         const bv = bearV[j];
         if (layerOf(mat[bv]) !== LS) continue;
         const q = inst(bv), val = bearS[j] > 0 ? bearS[j] : 0;
@@ -222,6 +224,7 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
   return true;
 }
 
+export function shadeNow() { const pk = S.peakLoad; LS.stress.fill(0); LS.blk.fill(1); LS.dirty = true; solve(true); S.peakLoad = pk; }   // the stress view has just come on: every structure is looked at afresh for its colours, and nothing else is to change
 export function solveAll() { solve(true); const pk = S.peakLoad; for (let n = 0; n < 32 && solve(); n++); S.peakLoad = pk; }
 
 // ───────────────────────── rigid bodies (falling chunks)
