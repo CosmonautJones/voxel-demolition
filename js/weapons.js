@@ -9,7 +9,7 @@ import { scene, camera, vmScene, hemi, skyHit, R } from './render.js';
 import { tone, boom, setHumGain, playMatImpact, sample, sampled, auto } from './audio.js';
 import {
   W, idx, seenHas, seenSet, seenClr, LS, LG, LW, LAYERS, NB, delVox, matter,
-  raycast, rayLong, damageSphere,
+  raycast, rayLong, damageSphere, scorch,
 } from './world.js';
 import {
   PA, STR, getPc, emit, shed, puff, fx, burst, fires, VOXM, voxGeo, tracer,
@@ -78,6 +78,7 @@ export function detonate() { detQueue.push(...charges.splice(0)); }
 export function explode(x, y, z, s = 1) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(s) || s <= 0) return;
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
+  if (s >= .7) scorch(x, y, z, 1.5 * s, 1.5 * s + Math.min(2.2, 1.1 * s));
   const combat = hooks.getCombat();
   if (combat.npcN || combat.vehicles.length) hooks.npcBlast(x, y, z, 2.2 * s + .6);
   if (mission.on) hooks.blastHero(x, y, z, s);

@@ -283,6 +283,25 @@ export function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays th
 
 const matCnt = new Int32Array(8), hitCnt = new Int32Array(8);
 
+// Soot on what a blast left standing just outside its reach: darker toward the blast and patchy, and only on blocks
+// with a face open to the air, so a solid mass does not have its inside re-coloured (and re-uploaded) for nothing.
+export function scorch(px, py, pz, R0, R1) {
+  const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat, C = LS.m.instanceColor.array, blk = LS.blk, seed = S.hitSeed, R12 = R1 * R1, r0 = R0 * .8, R02 = r0 * r0;
+  const x0 = Math.max(1, Math.floor((px - R1) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R1) * INV));
+  const y0 = Math.max(1, Math.floor((py - R1) * INV)), y1 = Math.min(NY - 2, W.yUse - 1, Math.floor((py + R1) * INV));
+  const z0 = Math.max(1, Math.floor((pz - R1) * INV)), z1 = Math.min(NZ - 2, Math.floor((pz + R1) * INV));
+  let n = 0;
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    const i = (y * NZ + z) * NX + x, m = mat[i]; if (!m || m === GLASS || m === FUEL || m > SAND) continue;
+    const ex = (x + .5) * VS - px, ey = (y + .5) * VS - py, ez = (z + .5) * VS - pz, d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 >= R12 || d2 < R02) continue;
+    if (mat[i - 1] && mat[i + 1] && mat[i - NX] && mat[i + NX] && mat[i - NXZ] && mat[i + NXZ]) continue;
+    const g = 1 - (Math.sqrt(d2) - r0) / (R1 - r0), f = 1 - .62 * g * g * (.3 + .7 * hash3(x + seed, y, z)), q = inst(i), c = q * 3;
+    C[c] *= f; C[c + 1] *= f * .97; C[c + 2] *= f * .94; blk[q >> 10] = 1; n++;
+  }
+  if (n) LS.dirty = true;
+}
+
 export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { // smooth-kernel radial damage with per-voxel noise
   const combat = hooks.getCombat();
   if (!quiet && (combat.npcN || combat.vehicles.length)) hooks.npcBlast(px, py, pz, R * .75 + .3);   // quiet: the blocks alone, for hands that claw at a wall
