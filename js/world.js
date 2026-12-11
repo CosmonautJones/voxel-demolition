@@ -20,48 +20,47 @@ export const W = {
   yUse: 0,
   rec: null,
   ihB: 16,
-  ihK: new Int32Array(1 << 16).fill(-1),
-  ihV: new Int32Array(1 << 16),
+  ihK: new Int32Array(2 << 16).fill(-1),   // cell → instance, key and value side by side: a lookup is one fetch from memory, where two arrays made it two
   ihN: 0,
   TN: NX0 / TILE,
   TT: (NX0 / TILE) * (NX0 / TILE),
   tNext: 0,
 };
 
-export function ihSlot(i) {
-  const K = W.ihK, m = K.length - 1, sh = 32 - W.ihB;
+export function ihSlot(i) {   // the slot a cell has, or would have: its key is at twice the slot and its instance right after
+  const K = W.ihK, m = (K.length >> 1) - 1, sh = 32 - W.ihB;
   let s = Math.imul(i, -1640531535) >>> sh;
-  while (K[s] !== i && K[s] !== -1) s = (s + 1) & m;
+  while (K[s << 1] !== i && K[s << 1] !== -1) s = (s + 1) & m;
   return s;
 }
-export const inst = i => W.ihV[ihSlot(i)];
+export const inst = i => W.ihK[(ihSlot(i) << 1) + 1];
 
 export function ihSet(i, c) {
   let s = ihSlot(i);
-  if (W.ihK[s] === -1) {
-    if (++W.ihN * 2 > W.ihK.length) {   // half full: double it
-      const K = W.ihK, V = W.ihV;
-      W.ihB++; W.ihK = new Int32Array(1 << W.ihB).fill(-1); W.ihV = new Int32Array(1 << W.ihB);
-      for (let j = 0; j < K.length; j++) if (K[j] !== -1) { const t = ihSlot(K[j]); W.ihK[t] = K[j]; W.ihV[t] = V[j]; }
+  if (W.ihK[s << 1] === -1) {
+    if (++W.ihN * 4 > W.ihK.length) {   // half full: double it
+      const K = W.ihK;
+      W.ihB++; W.ihK = new Int32Array(2 << W.ihB).fill(-1);
+      for (let j = 0; j < K.length; j += 2) if (K[j] !== -1) { const t = ihSlot(K[j]) << 1; W.ihK[t] = K[j]; W.ihK[t + 1] = K[j + 1]; }
       s = ihSlot(i);
     }
-    W.ihK[s] = i;
+    W.ihK[s << 1] = i;
   }
-  W.ihV[s] = c;
+  W.ihK[(s << 1) + 1] = c;
 }
 
 export function ihDel(i) {   // linear probing with backward-shift deletion, so no tombstones build up
-  const K = W.ihK, V = W.ihV, m = K.length - 1, sh = 32 - W.ihB;
-  let s = ihSlot(i); if (K[s] !== i) return;
-  for (let j = (s + 1) & m; K[j] !== -1; j = (j + 1) & m) {
-    const h = Math.imul(K[j], -1640531535) >>> sh;
-    if (((j - h) & m) >= ((j - s) & m)) { K[s] = K[j]; V[s] = V[j]; s = j; }
+  const K = W.ihK, m = (K.length >> 1) - 1, sh = 32 - W.ihB;
+  let s = ihSlot(i); if (K[s << 1] !== i) return;
+  for (let j = (s + 1) & m; K[j << 1] !== -1; j = (j + 1) & m) {
+    const h = Math.imul(K[j << 1], -1640531535) >>> sh;
+    if (((j - h) & m) >= ((j - s) & m)) { K[s << 1] = K[j << 1]; K[(s << 1) + 1] = K[(j << 1) + 1]; s = j; }
   }
-  K[s] = -1; W.ihN--;
+  K[s << 1] = -1; W.ihN--;
 }
 
 export function ihReset() {
-  W.ihB = 16; W.ihK = new Int32Array(1 << 16).fill(-1); W.ihV = new Int32Array(1 << 16); W.ihN = 0;
+  W.ihB = 16; W.ihK = new Int32Array(2 << 16).fill(-1); W.ihN = 0;
 }
 
 export const idx = (x, y, z) => (y * W.NZ + z) * W.NX + x;
@@ -307,7 +306,7 @@ export function scorch(px, py, pz, R0, R1) {
 
 export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { // smooth-kernel radial damage with per-voxel noise
   const combat = hooks.getCombat();
-  if (!quiet && (combat.npcN || combat.vehicles.length)) hooks.npcBlast(px, py, pz, R * .75 + .3);   // quiet: the blocks alone, for hands that claw at a wall
+  if (!quiet && combat.any) hooks.npcBlast(px, py, pz, R * .75 + .3);   // quiet: the blocks alone, for hands that claw at a wall
   const NX = W.NX, NZ = W.NZ, mat = W.mat, hp = W.hp;
   const R2 = R * R, seed = ++S.hitSeed;
   const x0 = Math.max(1, Math.floor((px - R) * INV)), x1 = Math.min(NX - 2, Math.floor((px + R) * INV));

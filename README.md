@@ -221,6 +221,23 @@ standing still was down to 58 health after twelve seconds; killing the rest by s
 result line, and Start and R both went back to building. How hard or how fair such a fight is has not been judged
 by anyone.
 
+## Friendly fire
+
+Nobody is safe from anybody (added 2026-12-11, asked for by the player).
+
+- **Your guns:** a machine gun round or a shotgun pellet stops in one of your own side if he is in the way. Three
+  rounds, or one close blast, put him down. In a squad job he can be helped back up; in a war he is dead.
+- **Everyone else's:** a soldier's or a gun post's round is a straight line to its mark, and one of the shooter's own
+  side standing in that line (you, for your squad and your gun posts) is as likely to stop it as anyone at that range
+  would be: 16% within 10 m, 7% to 22 m, 3.5% beyond, or the shot's own chance if that is higher. Theirs shoot each
+  other the same way, and those deaths are not scored as yours. The dead do not shoot, so this does not apply to them.
+- **Blasts:** already hurt you and your own. They now do so on a site with no enemy left on it as well.
+
+Checked by script only: three machine gun rounds took 100 from an ally 1.1 m off in a war and from one 1.8 m off in a
+squad job (he went down, not dead); one shotgun blast at 2.4 m took 100; a blast 1.5 m from your own feet took 20 from
+you. In a war of thirty a side left to run for forty seconds, 34 rounds stopped in the shooter's own side and 21 of
+your 29 were still standing. Nobody has played it, so whether the odds feel right is not known.
+
 ## The stronghold
 
 The largest site: a walled fortress 112 m across on a 128 × 128 m map, four times the area of every other site and about 411,000 blocks. A stepped citadel 36 m high stands in a keep at the middle. Round it are an airfield with three hangars, a control tower and aircraft parked on the apron, a depot of six fuel tanks, a radar, six barracks, a town quarter and a glass ministry tower, with low walls to fight from across the open ground. It is held by 140 soldiers in sixteen squads, eight gun towers, five missile launchers, four trucks and three tanks. The citadel, the hangars, the fuel depot and the radar are the targets; the parked aircraft burn like any other vehicle. It is also in Free play.
@@ -358,6 +375,18 @@ There is no network model and no API key. Both run in the page, against the same
 - **Music:** four scores, generated with ElevenLabs Music from one line each: one for the menu, a calm one for Free play, a driving one for jobs and Last stand, and a slow dark one for Outbreak. Only one is held at a time: it is fetched when it is first wanted and let go when another takes over. Each plays in passes that begin under the last three seconds of the pass before, so there is no seam. Music bypasses the limiter, so explosions do not pump it. The Music switch in the menu turns it off, and the choice is kept.
 - **Where you hear from:** every placed sound is heard from the camera, or from half way out to it in the overhead and director views. Something solid between you and a sound halves it and dulls it. A blast more than 60 m off arrives late, at the speed of sound. Under a roof (more so with walls close by) every recorded sound gets a short room behind it and the wind drops; on open ground it gets a slap that comes back instead.
 - **Distance:** a zombie's voice falls away with the square of its distance and loses its top end as it goes; one of the nearer ones speaks every two to five seconds, quietly, and two at most sound at once. They make no other sound but a bite and the hits they take. Every other placed sound is muffled a little more the further off it is.
+- **Enemy fire, gun posts and the jet's rockets (changed 2026-12-11, after the player called them silly):** soldiers
+  of both sides and gun posts used the `rifle` recording. Measured, it is a thin note: a quarter of its energy sits in
+  one band near 600 Hz from start to finish, 3.6% of it is below 200 Hz, and each soldier played it at his own stepped
+  pitch, so a firefight was a run of notes. Soldiers now fire the machine gun's first recording (`mg`: 30% below
+  200 Hz, no steady note) close to its own pitch (4% under to 8% over), and gun posts the second (`mg2`) a tenth lower. The jet's rocket
+  recording rings on the same 600 Hz note in its tail, and five launches a second, each at a random pitch, stacked
+  those tails; each launch now plays its first 0.32 s only, at one of two fixed pitches. `rifle.mp3` is no longer
+  loaded. Checked by measurement and by the clips starting without error; the result has not been listened to.
+- **Dust up close (changed 2026-12-11):** a blast's dust is 36 soft discs that grow to several metres across. Seen
+  from a few metres they covered the whole view and laid one flat grey over everything for a second or two. A disc of
+  dust or smoke now thins out as its width passes 0.6 of its distance from the eye and is gone at 1.3, so a cloud
+  across the street looks as it did and one you are standing in no longer greys the screen. Flame is left alone.
 - **Sound:** fifty-six recordings in `snd/`, generated with ElevenLabs sound effects from one-line prompts. Forty-seven are single sounds. Thirty-seven of those are the everyday ones and load when the audio starts: explosions, the nuke, shotgun, machine gun, rocket, rifle, a bullet striking, hammer on concrete, steel and timber, glass, rubble, a collapse, a steel creak, three zombie voices, a bite, flesh, footsteps, a landing, the siren that starts a wave, a trap set down, and eight for a falling piece coming down (added 2026-12-11): two takes each of a slab slamming down, a block landing and a clatter of fragments, played turn about and chosen by how heavy the blow is, a steel girder ringing, and a crunch for two big pieces meeting in the air. The bigger the piece the lower the clip is played, and no more than one starts every 150 ms. Before these a landing was a synthesised thud and the one hammer-on-concrete clip every time; the thud is still under them. Nobody has listened to them: each was decoded and has its blow at the front and a decay after, and each is set to the level of the other single sounds by its measured loudness. Seventeen more belong to rare, big moments and are fetched the first time each happens: a jet passing and its bombs, meteors, the orbital beam charging, the black hole opening, a charge clamped on, the tank's gun, a fuel drum, the brute's fist, the Titan's roar, a missile, a flare, the nuke's siren, your own death, and a sting for a wave won and a job won or lost. Seven are loops: wind, fire, the jet, the beams, a drone during waves, the hose and the tank. `js/audio.js` skips the silence in front of each single sound and brings them all to one level. Everything else is Web Audio synthesis, and so is any clip that has not arrived.
 - **Loose matter:** `js/matter.js` steps sand, water and lava as a cellular automaton, forty times a second, over only the cells that are awake. A grain is awake while it moves; it sleeps when it cannot and wakes when a cell beside or below it opens, so a settled heap costs nothing. A grain that moves keeps its instance and only its position changes. The solver treats loose matter as it treats rubble: it props up what sits on it and carries nothing sideways. Eleven thousand grains poured at once on the City cost 1.3 ms a frame on average while about nine thousand were moving.
 - **Hand beams:** two beams, one from each hand, meet where the crosshair lands and drill along the line of sight. The brute has its own, wider pair; while it fires, the camera slides out to the side so the beams are not seen end-on.
@@ -483,6 +512,11 @@ were. What was compared is where things end up: on Metropolis the voxels standin
 activities ended close (11,264 old and 10,477 new on the Office block, 204,659 and 204,537 on the Volcano), though how
 far two runs of the same code differ there was not measured; and on every one of them no voxel was left hanging
 without support. None of this was measured in a visible window, and nobody has played it.
+
+One more, for that frame: the table that finds a block's drawn instance now keeps each key and its value side by side
+in one array, where two arrays made every lookup two fetches from memory. Removing 62,000 blocks took 17 to 20 ms
+before and 12 to 13 after (three runs each; the first run on the new code took 19). The frame as a whole was not
+measurably shorter in the two runs timed (44 and 55 ms), so the hitch when a tower lets go is still there.
 
 ## Known limits
 

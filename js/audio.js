@@ -126,7 +126,7 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place', 'slam_a', 'slam_b', 'chunk_a', 'chunk_b', 'clatter_a', 'clatter_b', 'clang', 'crunch'];
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place', 'slam_a', 'slam_b', 'chunk_a', 'chunk_b', 'clatter_a', 'clatter_b', 'clang', 'crunch'];
 // One gain per clip, measured, not guessed: the loudness an ear would report (K-weighted, as in ITU-R BS.1770) of a
 // single sound's loudest eighth of a second, or of a bed's or a track's whole length, brought to one figure for each of
 // the three kinds and held back where that would push the clip past full scale. A clip not listed is matched by its peak.
@@ -160,18 +160,20 @@ export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1)
   return true;
 }
 export const sampled = n => { if (AC && !smp[n]) want(n); return !!smp[n]; };
-export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0, steady = false) {   // gap: milliseconds before the same clip may start again. steady: at exactly this rate, as the rounds of one burst are
+export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0, steady = false, len = 0) {   // gap: milliseconds before the same clip may start again. steady: at exactly this rate, as the rounds of one burst are. len: seconds of the clip to play, fading out over the second half
   const m = smp[n]; if (!AC) return false; if (!m) { want(n); return false; }
   const now = performance.now(); if (now - (smpAt[n] || 0) < gap) return true;
   ensureRunning();
   const sp = spatialParams(pos, rolloff); let v = vol * sp.gain, cut = pos && sp.dist > 8 ? Math.max(900, 14000 / (1 + sp.dist * .05)) : 0;   // far off, a sound loses its top end
   if (!Number.isFinite(v) || v < .004) return true;
-  if (pos && hidden(pos, sp.dist)) { const shot = n === 'rifle'; v *= shot ? .7 : .5; cut = Math.min(cut || 20000, shot ? 2800 : 1100); }   // and behind a wall it is dull and half as loud, though a rifle carries round a corner better than a voice does
+  if (pos && hidden(pos, sp.dist)) { const shot = n === 'mg' || n === 'mg2'; v *= shot ? .7 : .5; cut = Math.min(cut || 20000, shot ? 2800 : 1100); }   // and behind a wall it is dull and half as loud, though a gunshot carries round a corner better than a voice does
   smpAt[n] = now;
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = steady ? rate : rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
   s.connect(g); g.connect(to); g.connect(revIn);
-  s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0); return true;   // a blast a long way off arrives after the sight of it
+  s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0);   // a blast a long way off arrives after the sight of it
+  if (len) { const t = AC.currentTime; g.gain.setValueAtTime(g.gain.value, t + len * .5); g.gain.linearRampToValueAtTime(0, t + len); s.stop(t + len + .02); }
+  return true;
 }
 // A voice out in the world. It falls away with distance far faster than a blast does and loses its top end as it goes,
 // and only so many may sound at once: a crowd is then a few voices near you and a murmur beyond, not a wall of them.

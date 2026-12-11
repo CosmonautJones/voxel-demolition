@@ -10,7 +10,7 @@ import { tone, boom, sample, voice } from './audio.js';
 import { W, LS, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, GARR, SBOX, sandDo, sandFits, sandKeep } from './buildings.js';
-import { explode, aimP, aimD, aim, shots, shoot, charges, detQueue } from './weapons.js';
+import { explode, aimP, aimD, aim, shots, shoot, charges, detQueue, manRay } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts, blocked } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
 
@@ -394,6 +394,40 @@ const warBlast = f => 40 + 160 * (1 - f);                   // a blast, by how f
 const WAR_SEE = () => .4 + Math.random() * .6;                  // how long anyone takes to fire on someone just seen
 const WAR_CD = () => 1.4 + Math.random() * 1.4;                  // and between one burst and the next
 let warSnd = .3, byMate = false;
+
+// ───────────────────────── friendly fire: a round stops in whoever stands in its way, whichever side they are on
+let ffM = null, own = false; const ownQ = [];
+export function mateRay(ox, oy, oz, dx, dy, dz, maxT) {   // a round of yours against your own side: how far along it one of them stands, or -1
+  let t = -1; ffM = null;
+  for (const m of mates) if (!m.st) { const u = manRay(m.x, m.y, m.z, 0, ox, oy, oz, dx, dy, dz, t < 0 ? maxT : t); if (u > .05) { t = u; ffM = m; } }   // u > .05: not one you are standing inside
+  return t;
+}
+export function mateShot(d, dx, dz) { const m = ffM; if (!m) return; if (!mission.war) blood(m.x, m.y + 1.1, m.z, dx, 1, dz, 5); wet('flesh', m.x, m.y, m.z); mateHurt(m, d); }
+// A soldier's or a gun post's round, on its way to its mark. One of the shooter's own side standing in the line is as
+// likely to stop it as anyone at that range would be. side 0: one of theirs fired it; 1: one of yours, and you count as
+// one of yours. True when it stopped in somebody. One of theirs who is hit goes down once every soldier has had his
+// turn (ownSettle), because a death moves another soldier into the dead one's place in the list.
+function ownHit(side, x, y, z, dx, dy, dz, len, acc) {
+  let t = len - .8, hit = -2; if (t < .7) return false;
+  if (!side) { if (mission.zom) return false; for (let i = 0; i < npcN; i++) { const o = i * NS, u = manRay(nP[o], nP[o + 1], nP[o + 2], nK[i], x, y, z, dx, dy, dz, t); if (u > .6) { t = u; hit = i; } } }   // u > .6: not the one firing, whom the round starts inside
+  else {
+    for (let k = 0; k < mates.length; k++) { const m = mates[k]; if (m.st) continue; const u = manRay(m.x, m.y, m.z, 0, x, y, z, dx, dy, dz, t); if (u > .6) { t = u; hit = k; } }
+    if (S.mode !== 'jet' && !mission.dc) { const u = manRay(pl.x, pl.y, pl.z, 0, x, y, z, dx, dy, dz, t); if (u > .6) { t = u; hit = -1; } }
+  }
+  if (hit === -2 || Math.random() >= Math.max(acc, warAcc(t))) return false;
+  mission.ff = (mission.ff || 0) + 1;   // how many rounds have stopped in the shooter's own side (read by the tests)
+  if (!side) ownQ.push(nP[hit * NS], nP[hit * NS + 2], dx, dz);
+  else if (hit < 0) hurt(mission.war ? warDmg() : 3, x, z);
+  else { const m = mates[hit]; if (!mission.war) blood(m.x, m.y + 1.1, m.z, dx, 1, dz, 5); mateHurt(m, mission.war ? warDmg() : 25); }
+  return true;
+}
+function ownSettle() {
+  for (let k = 0; k < ownQ.length; k += 4) {
+    let b = -1, bd = .5; for (let i = 0; i < npcN; i++) { const o = i * NS, d2 = (nP[o] - ownQ[k]) ** 2 + (nP[o + 2] - ownQ[k + 1]) ** 2; if (d2 < bd) { bd = d2; b = i; } }
+    if (b >= 0) { own = true; npcKill(b, ownQ[k + 2], ownQ[k + 3], 1, 3, 0, .85 + Math.random() * .5, 0); own = false; }
+  }
+  ownQ.length = 0;
+}
 function warSpot(P) { for (let t = 0; t < 8; t++) { const p = P[(Math.random() * P.length) | 0]; if (p && !solidW(p[0], .5, p[1]) && !solidW(p[0], 1.3, p[1])) return p; } return null; }   // somewhere at a side's own end that is still open ground
 
 function warField() {   // where each side is headed: the one of the other side nearest its own middle
@@ -422,8 +456,8 @@ function warFoe(i, dt) {   // one of theirs: it shoots the nearest of yours it c
     if (nP[o + 7] <= 0) {
       tracer(x, y + 1.3, z, ex / a, ey / a, ez / a, a, .05, 170, 9);
       const far = Math.hypot(x - pl.x, z - pl.z); if (!nP[o + 14] && Math.random() < warSnd) nP[o + 14] = .5;   // a burst is heard whole or not at all, and always from a rifle close by
-      if (far < 15 || nP[o + 14] % 1) { if (!sample('rifle', Math.min(.3, 4 / (8 + far)), { x, y: y + 1.3, z }, 0, .94 + (i % 6) * .02, 80, true)) boom(Math.min(.18, 3 / (6 + far)), 2600, .05, { x, y: y + 1.3, z }, 0); }
-      if (Math.random() < warAcc(a)) { if (t === 1) hurt(warDmg(), x, z); else mateHurt(T, warDmg()); }
+      if (far < 15 || nP[o + 14] % 1) { if (!sample('mg', Math.min(.3, 4 / (8 + far)), { x, y: y + 1.3, z }, 0, .96 + (i % 6) * .012, 80, true)) boom(Math.min(.18, 3 / (6 + far)), 2600, .05, { x, y: y + 1.3, z }, 0); }
+      if (!ownHit(0, x, y + 1.3, z, ex / a, ey / a, ez / a, a, 0) && Math.random() < warAcc(a)) { if (t === 1) hurt(warDmg(), x, z); else mateHurt(T, warDmg()); }
       if (++nP[o + 14] >= 3 + (i & 1)) { nP[o + 14] = 0; nP[o + 7] = WAR_CD(); nP[o + 4] = 0; } else nP[o + 7] = .13;
     }
     if (a < 20) return -1;
@@ -528,8 +562,9 @@ function stepMates(dt, live, q, air) {
               const o = b * NS, ax = nP[o] - m.x, ay = nP[o + 1] + 1 - m.y - 1.3, az = nP[o + 2] - m.z, a = Math.hypot(ax, ay, az) + .01, far = Math.hypot(m.x - q.x, m.z - q.z);
               m.tx = nP[o]; m.tz = nP[o + 2]; tracer(m.x, m.y + 1.3, m.z, ax / a, ay / a, az / a, a, .05, 170, 9);
               if (mission.war && !m.n) m.loud = Math.random() < warSnd;
-              if ((mission.war ? far < 15 || m.loud : Math.random() < .4) && !sample('rifle', Math.min(.3, 4 / (8 + far)), { x: m.x, y: m.y + 1.3, z: m.z }, 0, mission.war ? 1.03 + (k % 6) * .02 : 1.08, 80, mission.war)) boom(Math.min(.18, 3 / (6 + far)), 2400, .05, m, 0);
-              if (Math.random() < (mission.war ? warAcc(a) : a < 10 ? .32 : .2)) { const r = Math.random(); byMate = true; npcKill(b, ax, az, 1, 3, (Math.random() - .5) * .3, r < .1 ? 1.5 : r < .32 ? .5 : .85 + Math.random() * .5, (Math.random() - .5) * .3); byMate = false; }
+              if ((mission.war ? far < 15 || m.loud : Math.random() < .4) && !sample('mg', Math.min(.3, 4 / (8 + far)), { x: m.x, y: m.y + 1.3, z: m.z }, 0, mission.war ? 1.02 + (k % 6) * .012 : 1.05, 80, mission.war)) boom(Math.min(.18, 3 / (6 + far)), 2400, .05, m, 0);
+              const acc = mission.war ? warAcc(a) : a < 10 ? .32 : .2;
+              if (!ownHit(1, m.x, m.y + 1.3, m.z, ax / a, ay / a, az / a, a, acc) && Math.random() < acc) { const r = Math.random(); byMate = true; npcKill(b, ax, az, 1, 3, (Math.random() - .5) * .3, r < .1 ? 1.5 : r < .32 ? .5 : .85 + Math.random() * .5, (Math.random() - .5) * .3); byMate = false; }
               if (++m.n >= 3 + (k & 1)) { m.n = 0; m.cd = mission.war ? WAR_CD() : 1 + Math.random() * .8; m.scan = 0; } else m.cd = .13;
             }
           }
@@ -582,6 +617,7 @@ function stepMates(dt, live, q, air) {
 }
 
 export function resetMissionEntities() {
+  ownQ.length = 0;
   for (const t of turrets) scene.remove(t.g);
   for (const V of vehicles) scene.remove(V.g);
   for (const m of sapM) scene.remove(m); sapM.length = 0;
@@ -962,7 +998,7 @@ export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) { 
   }
   if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; nK[i] = nK[last]; }
   if (mission.war && mission.resR > 0) { mission.resR--; mission.redQ++; mission.rq.push(6); }   // one of their reserves is on the way: six seconds, the same as yours
-  if (!byMate || !mission.war) { mission.kills++; if (mission.on) scored(mission.zom ? 'Zombie' : 'Soldier', 10); } if (mission.waves) mission.cash += 5;   // in a war the ones your side shot are not yours
+  if (!own && (!byMate || !mission.war)) { mission.kills++; if (mission.on) scored(mission.zom ? 'Zombie' : 'Soldier', 10); } if (mission.waves) mission.cash += 5;   // in a war the ones your side shot are not yours
 }
 
 export function npcBlast(x, y, z, Rr) {
@@ -979,8 +1015,8 @@ export function bullet(x, y, z, q, dmg, acc) {
   const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), t = raycast(x, y, z, dx / d, dy / d, dz / d, d);
   if (t >= 0 && t < d - 1.5) return;
   tracer(x, y, z, dx / d, dy / d, dz / d, d, .05, 170, 9);
-  if (Math.random() < .3 && !sample('rifle', Math.min(.45, 5 / (6 + d)), { x, y, z }, 0, 1, 80)) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);
-  if (Math.random() < acc) hurt(dmg, x, z);
+  if (Math.random() < .3 && !sample(dmg > 2 ? 'mg2' : 'mg', Math.min(.45, 5 / (6 + d)), { x, y, z }, 0, dmg > 2 ? .9 : 1, 80)) boom(Math.min(.2, 3 / (4 + d)), 2600, .05, { x, y, z }, 0);   // a gun post is the heavier gun
+  if (!ownHit(0, x, y, z, dx / d, dy / d, dz / d, d, acc) && Math.random() < acc) hurt(dmg, x, z);
 }
 
 export function dropFlare() {
@@ -991,6 +1027,7 @@ export function dropFlare() {
 }
 
 export function stepMission(dt) {
+  ownSettle();
   const M = mission, FX = nav.FX, FZ = nav.FZ, fld = nav.fld, fldH = nav.fldH;
   for (let i = flares.length - 1; i >= 0; i--) { const f = flares[i]; f.v.y -= 9 * dt; f.p.addScaledVector(f.v, dt); fx(f.p.x, f.p.y, f.p.z, 0, 1, 0, 1.6, .22, 1, 0); if ((f.t += dt) > 3.5 || f.p.y < 0) flares.splice(i, 1); }
   if (hero.dirT > 0) { hero.dirT -= dt * 1.3; dirEl.style.opacity = Math.max(0, hero.dirT); }
@@ -1055,8 +1092,8 @@ export function stepMission(dt) {
         continue;
       }
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
-      tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
-      if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
+      tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample('mg2', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .9, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
+      if (!(t.mine && ownHit(1, p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .12)) && Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
       continue;
     }
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);

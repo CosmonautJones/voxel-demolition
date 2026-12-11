@@ -80,7 +80,7 @@ export function explode(x, y, z, s = 1) {
   damageSphere(x, y, z, 1.5 * s, 900 * s, 0, .3, 0, 3);
   if (s >= .7) scorch(x, y, z, 1.5 * s, 1.5 * s + Math.min(2.2, 1.1 * s));
   const combat = hooks.getCombat();
-  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(x, y, z, 2.2 * s + .6);
+  if (combat.any) hooks.npcBlast(x, y, z, 2.2 * s + .6);
   if (mission.on) hooks.blastHero(x, y, z, s);
   hooks.titanHit(x, y, z, 1.8 * s);
   puff(x, y, z, 36, 2.4 * s, 3.2 * s); burst(x, y, z, s);
@@ -300,7 +300,7 @@ let foeI = -1, foeY = 0;   // who the last ray met, and for a soldier the height
 // little fuller than it is drawn. One who is kneeling sits a third of a metre lower on folded legs. Gives how far along
 // the ray it lands, or -1, and leaves in manY the height from his feet that the wound logic should take it at.
 export let manY = 0;
-function manRay(px, py, pz, kn, ox, oy, oz, dx, dy, dz, maxT) {
+export function manRay(px, py, pz, kn, ox, oy, oz, dx, dy, dz, maxT) {
   const lx = ox - px, lz = oz - pz, a = dx * dx + dz * dz, b = lx * dx + lz * dz, c0 = lx * lx + lz * lz, drop = kn ? .32 : 0; let best = -1;
   const cyl = (lo, hi, r, zone) => {
     const c = c0 - r * r, disc = b * b - a * c; if (disc < 0) return;
@@ -452,6 +452,7 @@ export function shotgun() {
       const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
       if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (mission.zom && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
     }
+    const fm = hooks.mateRay(o.x, o.y, o.z, dx, dy, dz, t); if (fm >= 0) { t = fm; who = -1; wall = ground = false; hooks.mateShot(t < 20 ? 28 : 14, dx, dz); }   // one of your own in the way stops the pellet
     if (who >= 0) { const h = hits.get(who) || [0, 0, 0, 0, 0]; h[0] += t < 20 ? 2 : 1; h[1]++; h[2] += hx; h[3] += hy; h[4] += hz; hits.set(who, h); }   // weight, pellets, and where they landed on him
     else if (wall) { const x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t; if (k % 3 === 0) { const m = matAt(x + dx * HALF, y + dy * HALF, z + dz * HALF); damageSphere(x, y, z, .38, 260, dx, dy, dz, 1.2); puff(x, y, z, 2, .2, .7); landed(m, x, y, z, t); } fx(x, y, z, (Math.random() - .5) * 4, 1 + Math.random() * 3, (Math.random() - .5) * 4, .22, .3, 1, -9); }
     else if (ground && who < 0 && k % 2 === 0) dirt(o.x + dx * t, o.z + dz * t, t);
@@ -477,8 +478,10 @@ export function machineGun() {
   let dx = aimD.x + tv.x * su + tv2.x * sv, dy = aimD.y + tv.y * su + tv2.y * sv, dz = aimD.z + tv.z * su + tv2.z * sv; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
   let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 120), wall = t >= 0; if (t < 0) t = 120;
   const tg = dy < -.001 ? (.02 - o.y) / dy : 1e9, ground = tg < t; if (ground) { t = tg; wall = false; }   // the ground stops a round too
-  const f = foeRayT(o.x, o.y, o.z, dx, dy, dz, t), who = foeI, hx = o.x + dx * (f < 0 ? t : f), hy = o.y + dy * (f < 0 ? t : f), hz = o.z + dz * (f < 0 ? t : f);
-  if (f >= 0) {
+  let f = foeRayT(o.x, o.y, o.z, dx, dy, dz, t); const who = foeI, fm = hooks.mateRay(o.x, o.y, o.z, dx, dy, dz, f < 0 ? t : f); if (fm >= 0) f = fm;   // one of your own in the way stops the round
+  const hx = o.x + dx * (f < 0 ? t : f), hy = o.y + dy * (f < 0 ? t : f), hz = o.z + dz * (f < 0 ? t : f);
+  if (fm >= 0) { t = f; hooks.mateShot(34, dx, dz); hitTick(); }
+  else if (f >= 0) {
     t = f;
     if (who >= 0) { const q = who * NS; hooks.npcKill(who, dx, dz, .7, 3, hx - nP[q], mission.zom ? hy - nP[q + 1] : foeY, hz - nP[q + 2]); hitTick(); }
     else for (const V of vehicles) if (V.hp > 0 && !V.tank && (V.g.position.x - hx) ** 2 + (V.g.position.y + 1 - hy) ** 2 + (V.g.position.z - hz) ** 2 < 9) { fx(hx, hy, hz, (Math.random() - .5) * 5, 2 + Math.random() * 3, (Math.random() - .5) * 5, .25, .25, 1, -9); if ((V.hp -= .12) <= 0) hooks.vehDie(V); break; }
@@ -766,7 +769,7 @@ export function stepNuke(dt, rdt) {
   K.t += dt; K.rt += rdt;
   const r = NKR + 42 * K.t, b1 = Math.min(NKB, ((r - NKR) * 2) | 0);
   const combat = hooks.getCombat();
-  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(K.p.x, K.p.y, K.p.z, r);
+  if (combat.any) hooks.npcBlast(K.p.x, K.p.y, K.p.z, r);
   if (K.b < NKB) {
     S.blast = K.p;
     for (let b = K.b; b < b1; b++) {

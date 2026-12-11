@@ -172,7 +172,7 @@ export function updateJet(dt) {
     J.gunT = .2; J.side = -J.side; aim(1200);
     tv.set(J.side * 2.9, -.5, 0).applyEuler(J.g.rotation);
     shoot(0, p.x + tv.x, p.y + tv.y, p.z + tv.z, fX * (J.spd + 100), fY * (J.spd + 100), fZ * (J.spd + 100), 2.1, aimP.clone());
-    if (!sample('missile', .5)) boom(.35, 1500, .35);
+    if (!sample('missile', .5, null, .05, J.side > 0 ? 1 : 1.04, 0, true, .32)) boom(.35, 1500, .35);   // only the launch: the recording's tail rings on one note, and five of those a second made a chord
   }
   const vy = fY * J.spd, tf = (vy + Math.sqrt(vy * vy + 2 * G * p.y)) / G;
   const rg = mission.on ? J.spd * c * tf : J.spd * (1 - Math.exp(-1.1 * tf)) / 1.1; ccip.position.set(p.x + fX * rg, .4, p.z + fZ * rg); ccip.visible = true; ccip.material.opacity = J.nukeT <= 0 ? .85 : .2;
@@ -267,7 +267,7 @@ export function updateBrute(dt) {
   const sp = Math.hypot(pl.vx, pl.vz), ux = sp > .5 ? pl.vx / sp : -sn, uz = sp > .5 ? pl.vz / sp : -cs;
   const smashed = bruteCarve(pl.x, pl.y, pl.z, ux, uz);
   const combat = hooks.getCombat();
-  if (combat.npcN || combat.vehicles.length) hooks.npcBlast(pl.x, pl.y + 2, pl.z, 2.4);
+  if (combat.any) hooks.npcBlast(pl.x, pl.y + 2, pl.z, 2.4);
   if (smashed > 40) { S.shake = Math.min(.08, S.shake + .01); if (Math.random() < .25) boom(.35, 700, .2); }
   pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
   if (pl.vy <= 0) for (let yy = pl.y; ; yy = Math.max(ny, yy - VS)) {
@@ -378,7 +378,7 @@ export function updateTank(dt) {
   pl.x = clampv(pl.x + fx0 * K.spd * dt, 2, W.NX * VS - 2); pl.z = clampv(pl.z + fz0 * K.spd * dt, 2, W.NZ * VS - 2);
   if (bruteCarve(pl.x, pl.y, pl.z, fx0 * Math.sign(K.spd || 1), fz0 * Math.sign(K.spd || 1), true) > 30) { S.shake = Math.min(.06, S.shake + .01); K.spd *= .96; if (Math.random() < .2) boom(.35, 500, .2); }
   const combat = hooks.getCombat();
-  if ((combat.npcN || combat.vehicles.length) && Math.abs(K.spd) > 1.5) hooks.npcBlast(pl.x, pl.y + .8, pl.z, 1.9);
+  if (combat.any && Math.abs(K.spd) > 1.5) hooks.npcBlast(pl.x, pl.y + .8, pl.z, 1.9);
   pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
   if (pl.vy <= 0) for (let yy = pl.y; ; yy = Math.max(ny, yy - VS)) {
     if (yy <= 0) { ny = 0; land = true; break; }

@@ -41,7 +41,7 @@ import {
   getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
   buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
   blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
-  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder, nK, deathCam, sandMark,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder, nK, deathCam, sandMark, mateRay, mateShot,
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
@@ -132,7 +132,9 @@ Object.assign(hooks, {
   hurt,
   blastHero,
   heroPos,
-  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom, nK }),
+  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom, nK, any: getNpcN() || vehicles.length || mates.length }),   // any: somebody a blast could hurt
+  mateRay,
+  mateShot,
   bigFall,
   addTurret,
   addSoldier,
@@ -303,7 +305,7 @@ window.DEMO = {
   },
   stats: () => ({
     scene: SCENES[S.level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
-    mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length, shots: shots.length, nuke: !!S.nuke,
+    mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length >> 1, shots: shots.length, nuke: !!S.nuke,
     mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
     hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,
   }),
