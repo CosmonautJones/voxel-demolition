@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
-import { boom, boomThrottled, playMatImpact, playMatBatch, sample } from './audio.js';
+import { boom, boomThrottled, playMatImpact, playMatBatch, playSlam, sample } from './audio.js';
 import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
@@ -434,6 +434,7 @@ function collide(a, b, x, y, z) {   // two falling bodies overlap around (x, y, 
   const d = tP.distanceTo(camera.position), e2 = Math.min(1, j / 3000);
   S.shake = Math.min(.05, S.shake + e2 * .05 / (1 + d * .15));
   boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70, tP, 0);
+  playSlam(a.M[0], e2, tP, Math.min(a.mass, b.mass), e2 > .5);
   if (Math.random() < .5) puff(x, y, z, 2 + (e2 * 8 | 0), .8 + e2 * 2, 1 + e2 * 2);
   if (vn > -FRACT_V) return;
   for (let s = 0; s < 2; s++) { const c = s ? b : a; if (!c.dead && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && c.dv > .8) fracture(c, tP.set(x, y, z), -vn); }
@@ -575,7 +576,8 @@ export function stepChunk(c, dt) {
         const d = tP.distanceTo(camera.position), e2 = Math.min(1, c.mass * -vn / 3000);
         S.shake = Math.min(.05, S.shake + e2 * .05 / (1 + d * .15));
         boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70, tP, 0);
-        if (broke || nk) playMatBatch(chunkMatCnt, tP, clampv(e2, 0.3, 1));
+        if (playSlam(c.M[cK[0]], e2, tP, c.mass, false)) { if (chunkMatCnt[GLASS]) playMatImpact(GLASS, chunkMatCnt[GLASS], tP, clampv(e2, 0.3, 1)); }   // the recording of a piece that size landing, and its windows going
+        else if (broke || nk) playMatBatch(chunkMatCnt, tP, clampv(e2, 0.3, 1));
         else if (cn) playMatImpact(c.M[cK[0]], Math.min(cn, 6), tP, clampv(e2 * 0.7, 0.25, 0.85));
         if (Math.random() < .5) puff(tP.x, tP.y + .1, tP.z, 2 + (e2 * 8 | 0), .8 + e2 * 2, 1 + e2 * 2);
       }

@@ -126,11 +126,11 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place'];
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'rifle', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place', 'slam_a', 'slam_b', 'chunk_a', 'chunk_b', 'clatter_a', 'clatter_b', 'clang', 'crunch'];
 // One gain per clip, measured, not guessed: the loudness an ear would report (K-weighted, as in ITU-R BS.1770) of a
 // single sound's loudest eighth of a second, or of a bed's or a track's whole length, brought to one figure for each of
 // the three kinds and held back where that would push the clip past full scale. A clip not listed is matched by its peak.
-const GAIN = { beam: 1.28, blast: 2.81, bomb_whistle: 1.08, boom1: 1.45, boom2: 1.96, brute_punch: 1.49, charge_plant: 1.19, collapse: .89, creak: 7.93, death: .51, dread: 1.39, fire: 4.9, flare: 7.61, flesh: .88, flyby: 1.42, fuel_boom: .84, glass: .96, gore: 1.89, hit_conc: 4.77, hit_steel: 1.29, hit_wood: .75, hole_open: 1.17, horn: 2.65, hose: 6.69, jet: 13.01, land: 1.48, lose: 1.35, meteor: .86, mg: 7.1, mg2: 10.91, missile: .61, music: .72, music_calm: .79, music_fight: .93, music_menu: .79, nuke: .89, nuke_siren: .44, orbital_charge: 1.83, place: .91, ric: 1.21, rifle: 13.57, rocket: .67, rubble: .89, shotgun: 3.06, step_c1: 3.72, step_c2: 2.82, step_d1: 3.23, step_d2: 4.94, tank_loop: .67, tank_shot: 2.02, titan_roar: .7, wave_clear: 1.49, win: .86, wind: 27.08, zom1: .61, zom2: .84, zom3: .64, zom_bite: .57 };
+const GAIN = { slam_a: .91, slam_b: .65, chunk_a: .84, chunk_b: .74, clatter_a: 1.95, clatter_b: .82, clang: .48, crunch: .54, beam: 1.28, blast: 2.81, bomb_whistle: 1.08, boom1: 1.45, boom2: 1.96, brute_punch: 1.49, charge_plant: 1.19, collapse: .89, creak: 7.93, death: .51, dread: 1.39, fire: 4.9, flare: 7.61, flesh: .88, flyby: 1.42, fuel_boom: .84, glass: .96, gore: 1.89, hit_conc: 4.77, hit_steel: 1.29, hit_wood: .75, hole_open: 1.17, horn: 2.65, hose: 6.69, jet: 13.01, land: 1.48, lose: 1.35, meteor: .86, mg: 7.1, mg2: 10.91, missile: .61, music: .72, music_calm: .79, music_fight: .93, music_menu: .79, nuke: .89, nuke_siren: .44, orbital_charge: 1.83, place: .91, ric: 1.21, rifle: 13.57, rocket: .67, rubble: .89, shotgun: 3.06, step_c1: 3.72, step_c2: 2.82, step_d1: 3.23, step_d2: 4.94, tank_loop: .67, tank_shot: 2.02, titan_roar: .7, wave_clear: 1.49, win: .86, wind: 27.08, zom1: .61, zom2: .84, zom3: .64, zom_bite: .57 };
 const LATE = new Set(['flyby', 'bomb_whistle', 'meteor', 'orbital_charge', 'hole_open', 'charge_plant', 'tank_shot', 'fuel_boom', 'death', 'wave_clear', 'win', 'lose', 'brute_punch', 'titan_roar', 'missile', 'flare', 'nuke_siren']);   // these are fetched the first time each is asked for; until one arrives, whatever played before it does
 const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
 const smp = {}, smpAt = {}, lp = {}, asked = {};
@@ -310,6 +310,21 @@ export function playMatImpact(matId, count = 1, pos = null, intensity = 1) {
     og.gain.setValueAtTime(0.14 * scale, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     o.connect(og); og.connect(dest); o.start(t); o.stop(t + 0.11);
   }
+}
+
+// A falling piece coming down on the ground, on what stands or on another piece. e is how heavy the blow is (0 to 1):
+// a clatter of fragments, a block, or a slab, two takes of each played turn about; steel rings; and two big pieces
+// meeting in the air crunch. The more there is of it the lower it sounds. False if there is no recording for it (glass,
+// wood, or the clip has not arrived), when the caller plays what it did before.
+let slamAt = 0, slamAB = 0;
+export function playSlam(matId, e, pos, mass, crunch) {
+  if (!AC) return false;
+  const fam = matFamily(matId); if (fam !== 'masonry' && fam !== 'steel') return false;
+  const ab = (slamAB ^= 1) ? '_a' : '_b', n = crunch ? 'crunch' : fam === 'steel' ? 'clang' : e > .55 ? 'slam' + ab : e > .2 ? 'chunk' + ab : 'clatter' + ab;
+  if (!smp[n]) return false;
+  const now = performance.now(); if (now - slamAt < 150) return true;   // a building coming down is a run of these, not all of them at once
+  slamAt = now;
+  return sample(n, .3 + .6 * e, pos, .04, clampv(1.3 - .11 * Math.log10(mass + 10), .78, 1.1), crunch ? 900 : e > .55 ? 400 : 0);
 }
 
 export function playMatBatch(counts, pos = null, intensity = 1) {
