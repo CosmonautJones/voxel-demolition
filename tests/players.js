@@ -19,7 +19,7 @@ import * as V from 'three';
 const yieldMsg = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); }), wait = async ms => { const t0 = performance.now(); do { await yieldMsg(); } while (performance.now() - t0 < ms); },   /* no timers: a hidden page's chained timers are slowed to one a second and then one a minute; messages are not */
   wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), S = ST.S, keys = ST.keys, dt = 1 / 60, v = new V.Vector3(), v2 = new V.Vector3();
 const partPos = (P, o) => { o.set(0, P.cy, 0); return P.g.localToWorld(o); };
-const parts = T => 'h' + T.head.n + ' t' + T.torso.n + ' l' + T.legL.n + '/' + T.legR.n;
+const parts = T => T.head ? 'h' + T.head.n + ' t' + T.torso.n + ' l' + T.legL.n + '/' + T.legR.n : 'not built';   // on a page where no titan has risen yet it has no parts
 async function open(mi) { DEMO.set({ cine: false }); DEMO.setMission(mi); await wait(900); document.querySelector('#go').click(); await wait(300); }
 
 // Titan (job 8), on foot with one weapon aimed at one part

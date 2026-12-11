@@ -309,10 +309,12 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   const v = (crawl ? (arms ? 1.1 : .55) : 1.7) * nP[o + 17] * (nP[o + 12] > 0 ? 1.4 : 1), sx = ux * v * dt, sz = uz * v * dt;
   const free = (ax, az, up) => !solidW(ax, y + lo + up, az) && !solidW(ax, y + hi + up, az);
   nP[o + 3] += wrapA(Math.atan2(-ux, -uz) - nP[o + 3]) * Math.min(1, 6 * dt); nP[o + 13] = v;
+  if (!((nP[o + 5] -= dt) > 0 && nP[o + 5] <= 2)) { nP[o + 6] = nP[o + 5] <= 0 && (x - nP[o + 8]) ** 2 + (z - nP[o + 9]) ** 2 < .09 ? 1 : 0; nP[o + 5] = 2; nP[o + 8] = x; nP[o + 9] = z; }   // every two seconds of walking: one that has got nowhere stops sliding along what is in its way and claws through it
+  const dig = nP[o + 6] === 1;
   if (free(x + sx, z + sz, 0)) { x += sx; z += sz; if (crawl && Math.random() < v * dt * 2.4) { if (y < .05) splat(x, z, 1, .12); else red(x, y - .05, z); } }   // one that drags itself leaves a trail
   else if (free(x + sx, z + sz, .4)) { x += sx; z += sz; y += .4; }
-  else if (Math.abs(ux) > .3 && free(x + sx, z, 0)) x += sx;   // it slides along what it cannot pass
-  else if (Math.abs(uz) > .3 && free(x, z + sz, 0)) z += sz;
+  else if (!dig && Math.abs(ux) > .3 && free(x + sx, z, 0)) x += sx;   // it slides along what it cannot pass
+  else if (!dig && Math.abs(uz) > .3 && free(x, z + sz, 0)) z += sz;
   else {   // shut in front: it claws at it
     nP[o + 13] = -1;
     if (nP[o + 7] <= 0) { nP[o + 7] = .5 + Math.random() * .4; damageSphere(x + ux * .25, y + (crawl ? .2 + Math.random() * .5 : .4 + Math.random() * 1.1), z + uz * .25, .36, 30 + 38 * arms, ux, 0, uz, .5, true); }
