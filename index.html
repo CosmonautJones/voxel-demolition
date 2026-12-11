@@ -87,6 +87,14 @@
   #tabs button.on{background:var(--chalk);color:#14181d}
   #lede{margin:8px 0 12px;color:var(--steel);font-size:18px}
   #scenes button:disabled{opacity:.42;cursor:default}
+  #go{position:sticky;bottom:10px;z-index:2;box-shadow:0 8px 26px rgba(0,0,0,.55)}   /* the list above it is long now: Start stays in reach */
+  #story{margin:-4px 0 12px;padding-left:11px;border-left:2px solid var(--line);color:var(--chalk);font-size:15px;line-height:1.4;max-width:62ch}
+  #scenes h3{grid-column:1/-1;margin:6px 0 -2px;color:var(--steel);font-size:13.5px;font-weight:600}
+  #scenes h3:first-child{margin-top:0}
+  #radio{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(150px + env(safe-area-inset-bottom));max-width:min(400px,60vw);padding:7px 12px 8px;border-radius:10px;border-left:3px solid var(--haz);background:var(--glass);font-size:15.5px;line-height:1.35;opacity:0;transition:opacity .25s;pointer-events:none}
+  #radio.on{opacity:1}
+  #radio b{display:block;color:var(--haz);font-size:12.5px;font-weight:600;letter-spacing:.03em}
+  body.touch #radio{left:max(8px,env(safe-area-inset-left));bottom:auto;top:34%;max-width:46vw;padding:5px 9px 6px;font-size:13px}
   #scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   #scenes button{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:10px 12px;border-radius:10px;background:rgba(243,241,234,.07);border:1px solid var(--line);cursor:pointer;text-align:left}
   #scenes button b{font-weight:600;font-size:18px} #scenes button span{color:var(--steel);font-size:13.5px;white-space:nowrap}
@@ -118,7 +126,7 @@
   html:has(body.touch),body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   body.touch #touch,body.touch #start details.tc{display:block}
   body.touch #start details.kb{display:none}
-  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#dock,#touch,#cross,#lock,#dir,#feed,#markers){visibility:hidden}   /* the menu has the screen to itself */
+  body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#radio,#dock,#touch,#cross,#lock,#dir,#feed,#markers){visibility:hidden}   /* the menu has the screen to itself */
   body.touch #start h1{font-size:40px} body.touch #lede{margin:4px 0 10px;font-size:16px}
   body.touch #pill,body.touch #bar{pointer-events:auto} body.touch #bar .slot{width:44px;height:44px;pointer-events:none}   /* the row itself takes the finger, so a slide along it keeps working while the slots are redrawn */
   body.touch #bar .slot u{display:none}
@@ -145,7 +153,7 @@
   body.jet #touch #troll{display:grid}
   #tstick{position:fixed;display:none;width:104px;height:104px;margin:-52px 0 0 -52px;box-sizing:border-box;border:1.5px solid rgba(243,241,234,.4);border-radius:50%;pointer-events:none}
   #tknob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(243,241,234,.42)}
-  @media (orientation:landscape) and (max-height:480px){ #scenes{grid-template-columns:repeat(4,1fr)} #scenes button{padding:9px 9px} #scenes button b{font-size:15.5px} #scenes.free{grid-template-columns:repeat(5,1fr)} #scenes.free button span{display:none} }   /* eight sites in two rows on a phone held sideways */
+  @media (orientation:landscape) and (max-height:480px){ #scenes{grid-template-columns:repeat(4,1fr)} #scenes button{padding:9px 9px} #scenes button b{font-size:15.5px} #scenes.free{grid-template-columns:repeat(5,1fr)} #scenes.free button span{display:none} #scenes h3{display:none} #story{font-size:13.5px;margin-bottom:8px} }   /* eight sites in two rows on a phone held sideways */
   @media (orientation:portrait){
     body.touch #hud{top:calc(64px + env(safe-area-inset-top))} body.touch #boss{top:calc(104px + env(safe-area-inset-top))}   /* under the one row of buttons */
     #scenes{grid-template-columns:repeat(2,1fr)} #start dl{grid-template-columns:repeat(2,1fr)}
@@ -172,7 +180,7 @@
 <body>
 <div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hStress" hidden><b>Stress</b><i></i><span>U</span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
 <div id="vig"></div><div id="markers"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
-<div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div>
+<div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div><div id="radio"></div>
 <div id="cross"></div><div id="wheel" hidden><div id="wbody"></div><i id="wdot"></i></div><div id="dock"><div id="wname"></div><div id="bar"></div></div>
 <div id="lbox"></div><canvas id="rep"></canvas><div id="replab">Replay</div><div id="flash"></div><div id="msg"></div>
 <div id="start"><div id="card">
@@ -180,6 +188,7 @@
   <h1>Demolition</h1>
   <div id="tabs"><button data-t="camp">Campaign</button><button data-t="free">Free play</button></div>
   <p id="lede"></p>
+  <p id="story" hidden></p>
   <div id="scenes"></div>
   <button id="go">Start</button>
   <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oMusic" class="on">Music</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
@@ -189,7 +198,7 @@
     <label class="set-sl set-vol"><span>Volume</span><input id="sVol" type="range" min="0" max="1" step="0.05" value="1"><b id="sVolV">100%</b></label>
     <button id="sMute" type="button">Mute</button>
   </div>
-  <details id="help" class="kb" open><summary>Controls</summary><dl>
+  <details id="help" class="kb"><summary>Controls</summary><dl>
     <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div><div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div><div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
     <div><dt><kbd>1</kbd>–<kbd>0</kbd> <kbd>-</kbd></dt><dd>Weapons</dd></div><div><dt><kbd>LMB</kbd></dt><dd>Fire</dd></div><div><dt><kbd>RMB</kbd></dt><dd>Heavy smash; with any other weapon, aim</dd></div>
     <div><dt><kbd>Wheel</kbd></dt><dd>Next weapon</dd></div><div><dt><kbd>Tab</kbd></dt><dd>Tap: hammer power. Hold: weapon wheel</dd></div><div><dt><kbd>E</kbd></dt><dd>Plant a charge</dd></div><div><dt><kbd>Q</kbd></dt><dd>Detonate</dd></div>
@@ -213,8 +222,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=24","./js/audio.js":"./js/audio.js?v=24","./js/buildings.js":"./js/buildings.js?v=24","./js/cinema.js":"./js/cinema.js?v=24","./js/constants.js":"./js/constants.js?v=24","./js/fx.js":"./js/fx.js?v=24","./js/matter.js":"./js/matter.js?v=24","./js/mission.js":"./js/mission.js?v=24","./js/physics.js":"./js/physics.js?v=24","./js/render.js":"./js/render.js?v=24","./js/state.js":"./js/state.js?v=24","./js/ui.js":"./js/ui.js?v=24","./js/vehicles.js":"./js/vehicles.js?v=24","./js/weapons.js":"./js/weapons.js?v=24","./js/world.js":"./js/world.js?v=24"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=25","./js/audio.js":"./js/audio.js?v=25","./js/buildings.js":"./js/buildings.js?v=25","./js/cinema.js":"./js/cinema.js?v=25","./js/constants.js":"./js/constants.js?v=25","./js/fx.js":"./js/fx.js?v=25","./js/matter.js":"./js/matter.js?v=25","./js/mission.js":"./js/mission.js?v=25","./js/physics.js":"./js/physics.js?v=25","./js/render.js":"./js/render.js?v=25","./js/state.js":"./js/state.js?v=25","./js/story.js":"./js/story.js?v=25","./js/ui.js":"./js/ui.js?v=25","./js/vehicles.js":"./js/vehicles.js?v=25","./js/weapons.js":"./js/weapons.js?v=25","./js/world.js":"./js/world.js?v=25"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=24"></script>
+<script type="module" src="./js/main.js?v=25"></script>
 </body>
 </html>

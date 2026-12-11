@@ -87,16 +87,31 @@ Touch support has been played on one recent iPhone, where the City scene ran at 
 
 ## The campaign
 
-Eight jobs built from the same pieces. Each limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage.
+Twelve jobs in four acts, with a story. You are Reyes, half of a two-person demolition firm; Mara Voss runs the radio. The first three jobs are for the Meridian Group, the next four are for the army against it, and the last five deal with what Meridian kept under the city. Each job has a short briefing in the menu, lines from Voss, Colonel Hale or Sergeant Ruiz on the radio while you work (start, half time, each target, each wave, the titan arriving, being badly hurt, the result), and a line about what it leaves behind. The text lives in `js/story.js`.
 
+Each job limits what you may use, some run against a clock, and finishing under the par time earns up to three stars. Progress is kept in the browser's local storage. A save from the eight-job campaign carries its stars over to the same jobs in the new order.
+
+Act one, honest work
 1. **First contract:** bring the tower down with the hammer and charges.
-2. **Clean drop:** drop the middle tower of three and keep both neighbours standing.
-3. **Strike:** the base mission below, flown in the jet.
-4. **Titan:** kill the titan before half the city is gone.
-5. **Rampage:** flatten the base as the brute before the clock runs out.
-6. **Stronghold:** the whole fortress, described below. Jet, tank, brute, charges, rockets, airstrikes, hand beams and the shotgun are all allowed.
-7. **Last stand:** wave defence, described below. Hammer, rockets, airstrikes, hand beams, the shotgun and charges.
-8. **The long night:** ten waves in the dead city with a squad, described below. Hammer, rockets, airstrikes, the shotgun and the machine gun, and charges. It is open from the start.
+2. **Clean drop:** drop the middle tower of three and leave its neighbours standing.
+3. **Rush job:** flatten the office block against the clock.
+
+Act two, the Meridian contract
+4. **Strike:** fly in and destroy the bunker, the radar and the fuel depot.
+5. **Rampage:** you are the brute. Flatten the base before the clock runs out.
+6. **Stronghold:** take the fortress apart from the air and on the ground.
+7. **Last stand:** eight waves are coming for the headquarters. Build, fight, keep it standing.
+
+Act three, what they kept below
+8. **Titan:** kill the titan before half the city is gone.
+9. **Quarantine:** eight waves of the dead at the sealed outpost.
+10. **Skyline:** a second titan in the metropolis. Kill it from the jet inside four minutes.
+
+Act four, the long night
+11. **The long night:** ten waves in the dead city with a squad, described below. It is open from the start.
+12. **Daybreak:** walk the brute into the fortress, break the three sirens and kill the titan that answers.
+
+The four new jobs (3, 9, 10 and 12) and every radio line were checked by script only: each job starts, says its lines and can be won. Their clocks and par times have not been tuned by play.
 
 ## The stronghold
 

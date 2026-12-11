@@ -1,4 +1,5 @@
 // ───────────────────────── procedural buildings, SCENES, and CAMP definitions
+import { TALE } from './story.js';
 import * as THREE from 'three';
 import {
   VS, H, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
@@ -527,12 +528,17 @@ export const CAMP = [
   { name: 'First contract', site: 1, brief: 'Bring the tower down. Hammer and charges only.', w: [0], can: 'EQ', stress: true, limit: 150, par: [40, 80], whole: ['Tower', .5, 0] },
   { name: 'Clean drop', site: 2, brief: 'Drop the middle tower and leave its neighbours standing.', w: [0], can: 'EQ', stress: true, limit: 180, par: [50, 100],
     build: () => [40, 85, 130].forEach((ox, k) => track(k === 1 ? 'Middle tower' : k ? 'East tower' : 'West tower', k === 1 ? .5 : 0, k === 1 ? 0 : .3, () => tower(OX + ox, OZ + 48, 13, 24, 6))) },
+  { name: 'Rush job', site: 0, brief: 'Flatten the office block before the inspectors arrive.', w: [0], can: 'EQ', stress: true, limit: 240, par: [100, 170], whole: ['Office block', .5, 0] },
   { name: 'Strike', site: 6, brief: 'Fly in and destroy the bunker, the radar and the fuel depot.', w: [0, 1, 7, 8, 10], can: 'EQFZ', start: 'jet', hull: true, par: [100, 200] },
-  { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [60, 120], whole: ['City', 0, .5], titan: true },
   { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [70, 110] },
   { name: 'Stronghold', site: 7, brief: 'Take the fortress apart: citadel, hangars, fuel depot and radar.', w: [0, 1, 2, 7, 8, 10], can: 'EQFZH', start: 'jet', hull: true, par: [300, 480] },
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
+  { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [60, 120], whole: ['City', 0, .5], titan: true },
+  { name: 'Quarantine', site: 10, brief: 'The outpost is sealed with you inside. Eight waves of the dead. Build traps and hold out.', w: [0, 1, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
+  { name: 'Skyline', site: 5, brief: 'A second titan is loose in the metropolis. Kill it from the jet before the clock runs out.', w: [1, 2, 3, 4, 7], can: 'F', start: 'jet', hull: true, limit: 240, par: [90, 160], titan: true },   // no share of the city to keep: one tower falling is a sixth of it
   { name: 'The long night', site: 11, brief: 'Ten waves in a dead city. Hold out with your squad, or go north and silence the three sirens.', w: [0, 1, 2, 8, 10], can: 'EQ', hull: true, par: [600, 900], open: true },   // open: there from the start
+  { name: 'Daybreak', site: 11, brief: 'Take the frame north. Break the three sirens, then kill what answers them.', w: [], can: '', start: 'brute', hull: true, par: [240, 420] },
 ];
+for (const c of CAMP) Object.assign(c, TALE[c.name]);   // the story each job carries: briefing, radio lines, what it leaves behind
 
 export function stressAllowed() { return Boolean(mission.on && mission.c && mission.c.stress); }

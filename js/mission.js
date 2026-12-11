@@ -16,6 +16,15 @@ import { titan, titanSpawn } from './ai.js';
 
 const crossEl = document.getElementById('cross');
 const feedEl = document.getElementById('feed');
+const radioEl = document.getElementById('radio'), RQ = []; let radT = 0;
+export function radio(ev) { const C = mission.c; if (C && C.radio) for (const r of C.radio) if (r[0] === ev && !r.done) { r.done = true; RQ.push(r); } }   // the story's line for something that has just happened, said once
+function stepRadio(dt) {
+  const M = mission, C = M.c;
+  if (C && C.radio && M.begun && !M.over) { for (const r of C.radio) if (typeof r[0] === 'number' && !r.done && r[0] <= M.t) { r.done = true; RQ.push(r); } if (M.limit && M.t > M.limit / 2) radio('half'); if (M.hull && hero.hp < 30) radio('low'); }
+  if ((radT -= dt) > 0) return;
+  const r = RQ.shift(); if (!r) { radioEl.classList.remove('on'); return; }
+  radioEl.innerHTML = '<b>' + r[1] + '</b>' + r[2]; radioEl.classList.add('on'); radT = 2.4 + r[2].length * .05;   // long enough to read
+}
 const dirEl = document.getElementById('dir');
 const resEl = document.getElementById('res');
 const lockEl = document.getElementById('lock');
@@ -466,14 +475,14 @@ export function heroPos(out) {
 
 // ───────────────────────── waves & tower defence
 export function waveStart() {
-  const M = mission, ZW = SCENES[S.level].zw || ZWAVES, Wv = M.zom ? [Math.round(ZW[M.wave++] * (1 - .2 * M.thin)), 0] : WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1;
+  const M = mission, ZW = SCENES[S.level].zw || ZWAVES, Wv = M.zom ? [Math.round(ZW[M.wave++] * (1 - .2 * M.thin)), 0] : WAVES[M.wave++], sides = Math.min(4, 1 + (M.wave >> 1)), first = (M.wave * 3) & 3; M.age = 0; M.spT = 1; radio('W' + M.wave);
   for (let k = 0; k < sides; k++) { const s = SQ[((first + k) & 3) + 4 * (M.wave & 3)]; s.n0 = s.n; s.alert = s.rout = 0; s.seen = 99; }
   for (let k = 0; k < Wv[0]; k++) { const side = (first + k % sides) & 3; M.q.push({ side, sq: side + 4 * (M.wave & 3), sap: !M.zom && k % 5 > 2 }); }
   for (let k = 0; k < Wv[1]; k++) {
     const side = (first + k) & 3, sx = WSP[side][0] * nav.FX, sz = WSP[side][1] * nav.FZ, l = Math.hypot(M.hq.cx - sx, M.hq.cz - sz), off = ((k >> 2) + 1) * (k & 4 ? -4 : 4) * (k > 3 ? 1 : 0);
     addVehicle(true, [[sx, sz], [M.hq.cx - (M.hq.cx - sx) / l * 13 + (M.hq.cz - sz) / l * off, M.hq.cz - (M.hq.cz - sz) / l * 13 - (M.hq.cx - sx) / l * off]], 0, false, true);
   }
-  if (M.wave === M.wn && SCENES[S.level].boss) { M.boss = 1; later(6, () => { if (M.on && !M.over) { M.boss = 2; if (!titan.on) titanSpawn(); } }); }
+  if (M.wave === M.wn && SCENES[S.level].boss) { M.boss = 1; later(6, () => { if (M.on && !M.over) { M.boss = 2; radio('titan'); if (!titan.on) titanSpawn(); } }); }
   hooks.say('WAVE ' + M.wave + (M.wave === M.wn ? '. THE LAST ONE' : ''), 2.6); if (!sample('horn', .45)) { tone('sawtooth', 196, 98, .9, .09); later(.25, () => tone('sawtooth', 147, 73, 1.1, .08)); } hooks.drawHud();
 }
 
@@ -575,6 +584,7 @@ export function stepMines() {
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
+  RQ.length = 0; radT = 0; if (C && C.radio) for (const r of C.radio) r.done = false;
   M.wn = M.zom ? (SCENES[S.level].zw || ZWAVES).length : WAVES.length; M.thin = M.boss = 0; M.broke = false; if (M.zom) for (let i = 0; i < npcN; i++) zomBorn(i);
   if (M.waves && !M.zom && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
   for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; nav.fldT = nav.callT = 0; nav.fldC = -1;
@@ -583,14 +593,14 @@ export function missionStart(C) {
 
 export function missionEnd(win, why) {
   const M = mission, C = M.c; if (M.over) return;
-  M.over = true; M.win = win; hooks.say(win ? (C ? 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); if (!sample(win ? 'win' : 'lose', .5)) tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
+  M.over = true; M.win = win; radio(win ? 'win' : 'lose'); hooks.say(win ? (C ? 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); if (!sample(win ? 'win' : 'lose', .5)) tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
     S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
     if (C) {
       if (win) {
         const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1, next = CAMP[S.camp + 1]; S.stars[S.camp] = Math.max(S.stars[S.camp] || 0, st); save();
-        resEl.textContent = `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s. ${next ? 'Next: ' + next.name + '.' : 'That was the last job.'}`;
+        resEl.textContent = `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s. ${next ? 'Next: ' + next.name + '.' : 'That was the last job.'}${C.after ? ' ' + C.after : ''}`;
         if (next) { S.camp++; S.level = next.site; }
       } else resEl.textContent = `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`;
       hooks.drawMenu(); return;
@@ -767,11 +777,11 @@ export function stepMission(dt) {
   if (hero.dirT > 0) { hero.dirT -= dt * 1.3; dirEl.style.opacity = Math.max(0, hero.dirT); }
   if (hero.markT > 0 && (hero.markT -= dt) <= 0) crossEl.classList.remove('hit');
   if (S.feedT > 0 && (S.feedT -= dt) <= 0) feedEl.style.opacity = 0;
-  stepGibs(dt);
+  stepGibs(dt); stepRadio(dt);
   if (!M.on) return;
   const act = hooks.active();
   if (!M.begun && act) {
-    const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true;
+    const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true; radio('start');
     if (S.mode === 'foot') { if (st === 'jet') boardJet(); else if (st === 'brute') bruteToggle(); }
     if (C && C.titan) titanSpawn();
     if (mates.length && !touchUI) later(4.5, () => hooks.say('Y ORDERS THE SQUAD. B BUILDS', 3));
@@ -792,7 +802,7 @@ export function stepMission(dt) {
       let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = W.mat[c[k]]; if (m && m !== RUB) n++; }
       T.pct = 1 - n / c.length;
       if (T.lose) { if (T.pct >= T.lose) lost = T; }
-      else if (T.pct >= T.need) { T.done = true; S.stopT = .16; M.score += 1000; if (M.zom) { M.thin++; M.cash += 150; } hooks.say(T.name.toUpperCase() + (M.zom ? ' SILENCED. FEWER WILL COME' : ' DESTROYED'), 2.4); tone('square', 520, 780, .5, .07); } else left++;
+      else if (T.pct >= T.need) { T.done = true; radio('T' + M.targets.filter(t => t.done).length); S.stopT = .16; M.score += 1000; if (M.zom) { M.thin++; M.cash += 150; } hooks.say(T.name.toUpperCase() + (M.zom ? ' SILENCED. FEWER WILL COME' : ' DESTROYED'), 2.4); tone('square', 520, 780, .5, .07); } else left++;
     }
     if (M.begun && !M.over) {
       if (M.zom && M.targets.length && !left && !M.broke) {   // every siren is down: whatever waves were left are called off but the last

@@ -157,7 +157,7 @@ export function runTimers(dt) {
 try {
   const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
   if (sv && typeof sv === 'object') {
-    if (Array.isArray(sv.stars)) S.stars = sv.stars;
+    if (Array.isArray(sv.stars)) { S.stars = sv.stars; if (sv.cv !== 2) { const o = sv.stars, n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs
     if (sv.tab === 'free') S.menuTab = 'free';
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
     if (typeof sv.music === 'boolean') S.musicOn = sv.music;
@@ -173,7 +173,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
+      stars: S.stars, cv: 2, tab: S.menuTab, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

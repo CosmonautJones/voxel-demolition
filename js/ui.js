@@ -10,6 +10,7 @@ import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
 import { SCENES, CAMP, stressAllowed } from './buildings.js';
+import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
@@ -23,7 +24,7 @@ const barEl = hudQ('bar'), msgEl = hudQ('msg');
 const pillEl = hudQ('pill'), hSceneEl = hudQ('hScene'), hFillEl = document.querySelector('#hLoad s'), hPctEl = hudQ('hPct'), hStressEl = hudQ('hStress'), hChEl = hudQ('hCh'), hMoreEl = hudQ('hMore');
 const markersEl = hudQ('markers'), hudEl = hudQ('hud');
 const hullEl = hudQ('hHull'), objEl = hudQ('hObj'), bossEl = hudQ('boss'), bossFillEl = bossEl.querySelector('s'), bossTxtEl = bossEl.querySelector('span'), noteEl = hudQ('note'), oCineEl = hudQ('oCine');
-const scenesEl = hudQ('scenes'), ledeEl = hudQ('lede'), tabEl = hudQ('tabs');
+const scenesEl = hudQ('scenes'), ledeEl = hudQ('lede'), storyEl = hudQ('story'), tabEl = hudQ('tabs');
 const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'), sInvYEl = hudQ('sInvY'), sVolEl = hudQ('sVol'), sVolVEl = hudQ('sVolV'), sMuteEl = hudQ('sMute');
 
 // ───────────────────────── announcements
@@ -441,8 +442,9 @@ export function drawMenu() {
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
   scenesEl.classList.toggle('free', free);
   scenesEl.innerHTML = free ? SCENES.map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
-    : CAMP.map((c, i) => { const open = !i || S.stars[i - 1] > 0 || c.open, n = S.stars[i] || 0; return `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
-  ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Eight jobs. Each one opens the next.';
+    : CAMP.map((c, i) => { const act = ACTS.find(a => a.from === i), open = !i || S.stars[i - 1] > 0 || S.stars[i] > 0 || c.open, n = S.stars[i] || 0; return (act ? `<h3>${act.name}</h3>` : '') + `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
+  ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Twelve jobs in four acts. Each one opens the next.';
+  const tale = !free && S.camp >= 0 && CAMP[S.camp].story; storyEl.hidden = !tale; storyEl.textContent = tale || '';
 }
 scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; if (S.menuTab === 'free') hooks.setLevel(+b.dataset.i); else hooks.setMission(+b.dataset.i); });
 tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); drawMenu(); } });
