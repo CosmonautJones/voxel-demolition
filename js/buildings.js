@@ -637,7 +637,7 @@ export const CAMP = [
   { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [70, 110] },
   { name: 'Stronghold', site: 7, brief: 'Take the fortress apart: citadel, hangars, fuel depot and radar.', w: [0, 1, 2, 7, 8, 10], can: 'EQFZH', start: 'jet', hull: true, par: [300, 480] },
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
-  { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [60, 120], whole: ['City', 0, .5], titan: true },
+  { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [30, 50], whole: ['City', 0, .5], titan: true },   // left alone it has half the city in about a minute, so the stars are for speed inside that
   { name: 'Quarantine', site: 10, brief: 'The outpost is sealed with you inside. Eight waves of the dead. Build traps and hold out.', w: [0, 1, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
   { name: 'Skyline', site: 5, brief: 'A second titan is loose in the metropolis. Kill it from the jet before the clock runs out.', w: [1, 2, 3, 4, 7], can: 'F', start: 'jet', hull: true, limit: 240, par: [90, 160], titan: true },   // no share of the city to keep: one tower falling is a sixth of it
   { name: 'The long night', site: 11, brief: 'Ten waves in a dead city. Hold out with your squad, or go north and silence the three sirens.', w: [0, 1, 2, 8, 10], can: 'EQ', hull: true, par: [600, 900], open: true },   // open: there from the start

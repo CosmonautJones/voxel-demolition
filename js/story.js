@@ -94,8 +94,9 @@ export const TALE = {
     story: 'Atlas was not a file. It was a thing kept asleep under the city, and somebody has woken it. It is taller than the buildings it is walking through.',
     radio: [
       ['start', 'Voss', 'It is in the business district. Rockets and the big guns. You can take the jet.'],
+      [8, 'Voss', 'Go for the head or a leg. Take one off and the whole thing comes down.'],
       [25, 'Hale', 'Every block it flattens is a block we emptied an hour ago. Mostly.'],
-      [60, 'Voss', 'It turns towards whatever hurt it last. Use that.'],
+      [40, 'Voss', 'It turns towards whatever hurt it last. Use that.'],
       ['win', 'Voss', 'It is down. There is grey dust coming off it like smoke. Do not breathe it.'],
       ['lose', 'Hale', 'Half the city is gone. Pull back.'],
     ],
@@ -118,6 +119,7 @@ export const TALE = {
     story: 'There was a second one. It came up through the metropolis at rush hour. Hale has one jet left, and one pilot who knows how buildings fall.',
     radio: [
       ['start', 'Hale', 'Stay fast and stay high. Its beam will reach you.'],
+      [15, 'Voss', 'Same as the last one. The head or a leg.'],
       [40, 'Voss', 'Every tower it walks through is a tower we do not get back. Be quick.'],
       ['half', 'Hale', 'Two minutes. Keep hitting it.'],
       ['low', 'Voss', 'The jet is coming apart. If you lose it, finish the thing on foot.'],
