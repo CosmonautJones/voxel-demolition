@@ -344,7 +344,11 @@ loose matter that moved in the same tile; the put-off looks of every tile fall d
 structure that spans several tiles is looked at once; and a put-off look that proved dear waits longer before the
 next (up to six seconds). In the scripted Volcano run, with the lava flowing after the blasts, the slowest 1% of steps
 went from about 40 ms to 7 ms; a blast on the cone itself is still one 45 ms pass. The same 21 checkpoints still
-match the old solver. This last change has not been re-measured in a visible window.
+match the old solver. Measured again in the visible window with this change in: the Volcano with the lava flowing
+drew 56.0 frames a second with the slowest 1% of frames at 26 ms (it was 63), and 10 frames of 1,121 took longer than
+33 ms; the blasts on the cone before that still gave single frames of 67 to 72 ms. Metropolis was unchanged (56.8
+standing, 55.6 through a nuke), and the long night with 44 soldiers and dead on the map drew 56.5 with no frame over
+23 ms.
 
 ## Known limits
 
