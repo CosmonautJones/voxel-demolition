@@ -106,7 +106,7 @@
   #scenes button.on{background:var(--chalk);border-color:var(--chalk);color:#14181d} #scenes button.on span{color:#55606b}
   #go{display:block;width:100%;height:46px;margin-top:12px;border:0;border-radius:10px;background:var(--haz);color:#14181d;font-size:21px;font-weight:700;cursor:pointer}
   #opts{display:flex;gap:8px;margin-top:8px}
-  #opts button{flex:1;height:36px;border-radius:9px;background:none;border:1px solid var(--line);color:var(--steel);cursor:pointer}
+  #opts button{flex:1 1 auto;white-space:nowrap;height:36px;border-radius:9px;background:none;border:1px solid var(--line);color:var(--steel);cursor:pointer}
   body.touch #opts{flex-wrap:wrap} body.touch #opts button{flex:1 1 30%;white-space:nowrap}
   #oCine::before,#oGlow::before,#oMusic::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;border:1.5px solid var(--steel)}
   #oCine.on,#oGlow.on,#oMusic.on{color:var(--chalk)} #oCine.on::before,#oGlow.on::before,#oMusic.on::before{background:var(--haz);border-color:var(--haz)}
@@ -124,7 +124,7 @@
   #start details{margin-top:14px;color:var(--steel);cursor:default}
   #start summary{cursor:pointer;color:var(--chalk);font-weight:600;font-size:16px}
   #start dl{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 16px;margin:10px 0 0}
-  #start dl div{display:flex;align-items:baseline;gap:5px;white-space:nowrap} #start dd{margin:0}
+  #start dl div{display:flex;align-items:baseline;gap:5px;white-space:nowrap} #start dd{margin:0} #start dl div.wide{grid-column:1/-1;white-space:normal}
   #start ul{margin:8px 0 0;padding-left:18px;line-height:1.45}
   #start details.tc{display:none}
   /* touch controls: only shown on phones and tablets (body.touch) */
@@ -214,7 +214,7 @@
     <div><dt><kbd>H</kbd></dt><dd>Become the brute</dd></div><div><dt><kbd>Z</kbd></dt><dd>Drive a tank</dd></div><div><dt><kbd>B</kbd></dt><dd>Brute hand beams</dd></div><div><dt><kbd>V</kbd></dt><dd>Replay</dd></div><div><dt><kbd>Y</kbd></dt><dd>Squad: hold here, or come with me</dd></div>
     <div><dt><kbd>C</kbd></dt><dd>Cinematic camera</dd></div><div><dt><kbd>L</kbd></dt><dd>Time of day</dd></div><div><dt><kbd>N</kbd></dt><dd>Torch</dd></div><div><dt><kbd>P</kbd></dt><dd>View: your eyes, overhead, director</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Next site</dd></div><div><dt><kbd>R</kbd></dt><dd>Rebuild</dd></div>
     <div><dt><kbd>`</kbd></dt><dd>Frame rate and counts</dd></div><div><dt><kbd>X</kbd></dt><dd>Flares, on a strike</dd></div><div><dt><kbd>U</kbd></dt><dd>Stress view</dd></div>
-    <div><dt><kbd>Pad</kbd></dt><dd>Sticks move and look. RT fire, LT second button, A jump, bumpers change weapon (hold RB: wheel), X charge, Y set off, D-pad jet, tank, brute, flares. Start pauses</dd></div>
+    <div class="wide"><dt><kbd>Pad</kbd></dt><dd>Sticks move and look. RT fire, LT second button, A jump, bumpers change weapon (hold RB: wheel), X charge, Y set off, D-pad jet, tank, brute, flares. Start pauses</dd></div>
   </dl></details>
   <details id="helpT" class="tc"><summary>How to play</summary><ul>
     <li>Left thumb moves. Push to the edge to run.</li>
@@ -231,11 +231,11 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=46","./js/audio.js":"./js/audio.js?v=46","./js/buildings.js":"./js/buildings.js?v=46","./js/cinema.js":"./js/cinema.js?v=46","./js/constants.js":"./js/constants.js?v=46","./js/fx.js":"./js/fx.js?v=46","./js/matter.js":"./js/matter.js?v=46","./js/mission.js":"./js/mission.js?v=46","./js/physics.js":"./js/physics.js?v=46","./js/render.js":"./js/render.js?v=46","./js/state.js":"./js/state.js?v=46","./js/story.js":"./js/story.js?v=46","./js/ui.js":"./js/ui.js?v=46","./js/vehicles.js":"./js/vehicles.js?v=46","./js/weapons.js":"./js/weapons.js?v=46","./js/world.js":"./js/world.js?v=46"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=47","./js/audio.js":"./js/audio.js?v=47","./js/buildings.js":"./js/buildings.js?v=47","./js/cinema.js":"./js/cinema.js?v=47","./js/constants.js":"./js/constants.js?v=47","./js/fx.js":"./js/fx.js?v=47","./js/matter.js":"./js/matter.js?v=47","./js/mission.js":"./js/mission.js?v=47","./js/physics.js":"./js/physics.js?v=47","./js/render.js":"./js/render.js?v=47","./js/state.js":"./js/state.js?v=47","./js/story.js":"./js/story.js?v=47","./js/ui.js":"./js/ui.js?v=47","./js/vehicles.js":"./js/vehicles.js?v=47","./js/weapons.js":"./js/weapons.js?v=47","./js/world.js":"./js/world.js?v=47"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
 <!-- every script named up front (after the import map, which has to come before any module is asked for), so they all load at once: found one by one, the 3D library was only asked for after two rounds of smaller files -->
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
-<link rel="modulepreload" href="./js/main.js?v=46"><link rel="modulepreload" href="./js/constants.js?v=46"><link rel="modulepreload" href="./js/state.js?v=46"><link rel="modulepreload" href="./js/render.js?v=46"><link rel="modulepreload" href="./js/audio.js?v=46"><link rel="modulepreload" href="./js/world.js?v=46"><link rel="modulepreload" href="./js/matter.js?v=46"><link rel="modulepreload" href="./js/fx.js?v=46"><link rel="modulepreload" href="./js/physics.js?v=46"><link rel="modulepreload" href="./js/buildings.js?v=46"><link rel="modulepreload" href="./js/story.js?v=46"><link rel="modulepreload" href="./js/cinema.js?v=46"><link rel="modulepreload" href="./js/weapons.js?v=46"><link rel="modulepreload" href="./js/vehicles.js?v=46"><link rel="modulepreload" href="./js/ai.js?v=46"><link rel="modulepreload" href="./js/mission.js?v=46"><link rel="modulepreload" href="./js/ui.js?v=46">
-<script type="module" src="./js/main.js?v=46"></script>
+<link rel="modulepreload" href="./js/main.js?v=47"><link rel="modulepreload" href="./js/constants.js?v=47"><link rel="modulepreload" href="./js/state.js?v=47"><link rel="modulepreload" href="./js/render.js?v=47"><link rel="modulepreload" href="./js/audio.js?v=47"><link rel="modulepreload" href="./js/world.js?v=47"><link rel="modulepreload" href="./js/matter.js?v=47"><link rel="modulepreload" href="./js/fx.js?v=47"><link rel="modulepreload" href="./js/physics.js?v=47"><link rel="modulepreload" href="./js/buildings.js?v=47"><link rel="modulepreload" href="./js/story.js?v=47"><link rel="modulepreload" href="./js/cinema.js?v=47"><link rel="modulepreload" href="./js/weapons.js?v=47"><link rel="modulepreload" href="./js/vehicles.js?v=47"><link rel="modulepreload" href="./js/ai.js?v=47"><link rel="modulepreload" href="./js/mission.js?v=47"><link rel="modulepreload" href="./js/ui.js?v=47">
+<script type="module" src="./js/main.js?v=47"></script>
 </body>
 </html>
