@@ -9,6 +9,7 @@
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <style>
   /* Site-signage look: condensed type, dark glass, and one hazard yellow that only marks what is selected or live. */
   :root{--ink:20,24,29;--chalk:#f3f1ea;--steel:#b3bcc5;--haz:#ffb21a;--alarm:#ff4b33;--glass:rgba(var(--ink),.52);--line:rgba(243,241,234,.17)}
@@ -229,8 +230,11 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=39","./js/audio.js":"./js/audio.js?v=39","./js/buildings.js":"./js/buildings.js?v=39","./js/cinema.js":"./js/cinema.js?v=39","./js/constants.js":"./js/constants.js?v=39","./js/fx.js":"./js/fx.js?v=39","./js/matter.js":"./js/matter.js?v=39","./js/mission.js":"./js/mission.js?v=39","./js/physics.js":"./js/physics.js?v=39","./js/render.js":"./js/render.js?v=39","./js/state.js":"./js/state.js?v=39","./js/story.js":"./js/story.js?v=39","./js/ui.js":"./js/ui.js?v=39","./js/vehicles.js":"./js/vehicles.js?v=39","./js/weapons.js":"./js/weapons.js?v=39","./js/world.js":"./js/world.js?v=39"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=40","./js/audio.js":"./js/audio.js?v=40","./js/buildings.js":"./js/buildings.js?v=40","./js/cinema.js":"./js/cinema.js?v=40","./js/constants.js":"./js/constants.js?v=40","./js/fx.js":"./js/fx.js?v=40","./js/matter.js":"./js/matter.js?v=40","./js/mission.js":"./js/mission.js?v=40","./js/physics.js":"./js/physics.js?v=40","./js/render.js":"./js/render.js?v=40","./js/state.js":"./js/state.js?v=40","./js/story.js":"./js/story.js?v=40","./js/ui.js":"./js/ui.js?v=40","./js/vehicles.js":"./js/vehicles.js?v=40","./js/weapons.js":"./js/weapons.js?v=40","./js/world.js":"./js/world.js?v=40"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=39"></script>
+<!-- every script named up front (after the import map, which has to come before any module is asked for), so they all load at once: found one by one, the 3D library was only asked for after two rounds of smaller files -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
+<link rel="modulepreload" href="./js/main.js?v=40"><link rel="modulepreload" href="./js/constants.js?v=40"><link rel="modulepreload" href="./js/state.js?v=40"><link rel="modulepreload" href="./js/render.js?v=40"><link rel="modulepreload" href="./js/audio.js?v=40"><link rel="modulepreload" href="./js/world.js?v=40"><link rel="modulepreload" href="./js/matter.js?v=40"><link rel="modulepreload" href="./js/fx.js?v=40"><link rel="modulepreload" href="./js/physics.js?v=40"><link rel="modulepreload" href="./js/buildings.js?v=40"><link rel="modulepreload" href="./js/story.js?v=40"><link rel="modulepreload" href="./js/cinema.js?v=40"><link rel="modulepreload" href="./js/weapons.js?v=40"><link rel="modulepreload" href="./js/vehicles.js?v=40"><link rel="modulepreload" href="./js/ai.js?v=40"><link rel="modulepreload" href="./js/mission.js?v=40"><link rel="modulepreload" href="./js/ui.js?v=40">
+<script type="module" src="./js/main.js?v=40"></script>
 </body>
 </html>
