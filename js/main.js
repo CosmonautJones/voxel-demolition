@@ -12,7 +12,7 @@ import {
 } from './render.js';
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo, loop, music, setEar } from './audio.js';
 import {
-  W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, setGrid,
+  W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, hX0, hX1, hZ0, hZ1, setGrid,
   resizeLayer, anyDirty, bakeAO, uploadLayers, damageSphere, matter, rayLong,
 } from './world.js';
 import {
@@ -73,7 +73,7 @@ function reset() {
   W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
   if ((SCENES[S.level].grid || 320) !== W.NX) setGrid(SCENES[S.level].grid || 320);
   for (const L of LAYERS) { L.m.count = 0; if (L.stress) L.stress.fill(0); resizeLayer(L, 65536); }
-  resetDust(); tX0.fill(W.NX); tX1.fill(-1); tZ0.fill(W.NZ); tZ1.fill(-1);
+  resetDust(); tX0.fill(W.NX); tX1.fill(-1); tZ0.fill(W.NZ); tZ1.fill(-1); hX0.fill(W.NX); hX1.fill(-1); hZ0.fill(W.NZ); hZ1.fill(-1);
   for (const sh of shots) scene.remove(sh.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = 0; resetFx();
   resetMissionEntities();

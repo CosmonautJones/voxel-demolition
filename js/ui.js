@@ -344,6 +344,16 @@ export function updateMarkers() {
       sx = clampv(sx, eL, Ww - eR);
       sy = clampv(sy, eT, Hh - eB);
     }
+    if (edge) for (let pass = 0; pass < 4; pass++) {   // edge tags that point the same way would lie on top of each other: step along the edge past those already placed
+      let hit = false;
+      for (let k = 0; k < used; k++) {
+        const q = mkData[k], Q = mkPool[k]; if (!q.edge || Math.abs(sx - q.x) >= p.hw + Q.hw || Math.abs(sy - q.y) >= p.hh + Q.hh) continue;
+        if (sx <= eL + 1 || sx >= Ww - eR - 1) sy = q.y + (sy >= q.y ? 1 : -1) * (p.hh + Q.hh); else sx = q.x + (sx >= q.x ? 1 : -1) * (p.hw + Q.hw);
+        hit = true;
+      }
+      if (!hit) break;
+      sx = clampv(sx, eL, Ww - eR); sy = clampv(sy, eT, Hh - eB);
+    }
     p.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,${obj && !edge ? '-135%' : '-50%'})`;   // an objective's tag sits above the point it marks, which is the top of the thing
     if (edge) p.ar.style.transform = `rotate(${ang.toFixed(3)}rad)`;
     const d = mkData[used];

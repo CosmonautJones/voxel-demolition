@@ -8,7 +8,7 @@ import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
 import { boom, boomThrottled, playMatImpact, playMatBatch, sample } from './audio.js';
 import {
-  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, touch,
+  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
 import { emit, shed, puff } from './fx.js';
@@ -27,7 +27,7 @@ export const worstS = new Float32Array(LS.max);
 const bX = new Int16Array(LS.max), bZ = new Int16Array(LS.max), bM = new Uint8Array(LS.max);   // each bearing voxel's column and material, worked out once a section
 const BS = BEAR.map(b => b * STRENGTH);                                                        // what a voxel of each material can bear
 const cb = new Int32Array(LAYERS.reduce((n, L) => n + L.max, 0)), cEnd = [];
-const PUT_OFF = 1.5;   // seconds a look at the sections waits when only loose matter has moved                   // every structure's voxels end to end, and where each one stops
+const PUT_OFF = 1.5; let lookWait = PUT_OFF;   // how long a put-off look waits: longer after one that proved dear   // seconds a look at the sections waits when only loose matter has moved                   // every structure's voxels end to end, and where each one stops
 
 export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) with load / strength, returns the peak
   const NX = W.NX, NZ = W.NZ, mat = W.mat;
@@ -51,7 +51,7 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
   return peak;
 }
 
-export function analyse(x0, x1, z0, z1) {
+export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, four numbers each, looked at in the same pass
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
   const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, kill = [], yUse = W.yUse;
   let peak = -1, peakX = 0, peakY = 0, peakZ = 0, cn = 0; cEnd.length = 0;
@@ -69,7 +69,7 @@ export function analyse(x0, x1, z0, z1) {
     }
     cEnd.push(cn);
   };
-  if ((x1 - x0 + 1) * (z1 - z0 + 1) * yUse < cnt * 4) {   // look through the footprint's own cells, which lie in a row in memory, unless it is most of the site
+  const seed = (x0, x1, z0, z1) => { if ((x1 - x0 + 1) * (z1 - z0 + 1) * yUse < cnt * 4) {   // look through the footprint's own cells, which lie in a row in memory, unless it is most of the site
     const gx0 = Math.max(0, x0), gx1 = Math.min(NX - 1, x1), gz0 = Math.max(0, z0), gz1 = Math.min(NZ - 1, z1);
     for (let y = 0; y < yUse; y++) for (let z = gz0; z <= gz1; z++) for (let x = gx0, i = (y * NZ + z) * NX + gx0; x <= gx1; x++, i++) {
       const m = mat[i]; if (m && !LOOSE[m] && sup[i] > 0 && layerOf(m) === LS && !seenHas(i)) grow(i);
@@ -78,7 +78,8 @@ export function analyse(x0, x1, z0, z1) {
     const i0 = cell[c], X = i0 % NX, Z = ((i0 / NX) | 0) % NZ; if (X < x0 || X > x1 || Z < z0 || Z > z1) continue;   // where it is first: that needs nothing from the grid
     if (seenHas(i0) || LOOSE[mat[i0]] || sup[i0] <= 0) continue;
     grow(i0);
-  }
+  } };
+  seed(x0, x1, z0, z1); if (more) for (let k = 0; k < more.length; k += 4) seed(more[k], more[k + 1], more[k + 2], more[k + 3]);
   // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel
   if (cn) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
   // 3. Each one's sections, from the top down
@@ -129,17 +130,28 @@ export function analyse(x0, x1, z0, z1) {
 
 export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
-  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0;
-  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); }
+  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false;
+  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
   else {
-    for (let k = 0; k < W.TT; k++) if (pX1[k] >= 0 && S.clock - pT[k] > PUT_OFF) { touch(pX0[k], pZ0[k]); touch(pX1[k], pZ1[k]); pX1[k] = -1; }   // a look that was put off falls due, and joins the queue as an ordinary change
+    let first = -1, due = false;
+    for (let k = 0; k < W.TT; k++) if (pX1[k] >= 0) { if (first < 0) first = k; if (S.clock - pT[k] > lookWait) due = true; }
+    if (due) {   // looks that were put off fall due together, in one pass over all their footprints: a structure that spans several tiles is looked at once
+      const more = [];
+      for (let k = first + 1; k < W.TT; k++) if (pX1[k] >= 0) { more.push(pX0[k] - 1, pX1[k] + 1, pZ0[k] - 1, pZ1[k] + 1); pX1[k] = -1; }
+      const a0 = performance.now(); analyse(pX0[first] - 1, pX1[first] + 1, pZ0[first] - 1, pZ1[first] + 1, more); pX1[first] = -1;
+      lookWait = clampv((performance.now() - a0) * .12, PUT_OFF, 6); looked = true;   // one that proved dear (a whole mountain under running lava) is asked for less often
+    }
     for (let k = 0; k < W.TT && t < 0; k++) { const q = (W.tNext + k) % W.TT; if (tX1[q] >= 0) t = q; }
-    if (t < 0) return false;
-    dX0 = tX0[t]; dX1 = tX1[t]; dZ0 = tZ0[t]; dZ1 = tZ1[t]; tX0[t] = NX; tX1[t] = -1; tZ0[t] = NZ; tZ1[t] = -1; W.tNext = t + 1;
-    soft = tSoft[t]; tSoft[t] = 0;
+    if (t < 0 && !looked) return false;
+    if (t >= 0) {
+      dX0 = tX0[t]; dX1 = tX1[t]; dZ0 = tZ0[t]; dZ1 = tZ1[t]; tX0[t] = NX; tX1[t] = -1; tZ0[t] = NZ; tZ1[t] = -1; W.tNext = t + 1;
+      soft = tSoft[t]; tSoft[t] = 0;
+    }
   }
+  if (all || t >= 0) {
   const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
-  let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1;
+  let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1, hard = all;
+  if (t >= 0 && hX1[t] >= 0) { hard = true; tx0 = hX0[t] - 1; tx1 = hX1[t] + 1; tz0 = hZ0[t] - 1; tz1 = hZ1[t] + 1; hX0[t] = NX; hX1[t] = -1; hZ0[t] = NZ; hZ1[t] = -1; }
   for (let y = 0; y < yUse; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
   for (let z = z0; z <= z1; z++) for (let x = x0, i = z * NX + x0; x <= x1; x++, i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
@@ -163,12 +175,11 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
       if (n >= 0) { const mn = mat[n]; if (mn && !LOOSE[mn]) { const ns = s - 2 * HCOST[mn]; if (ns > sup[n]) { sup[n] = ns; buckets[ns].push(n); } } }
     }
   }
-  if (soft) {   // only loose matter moved: remember the footprint, and look at its structures once the wait is up
+  if (soft) {   // loose matter moved: remember the footprint, and look at its structures once the wait is up
     if (pX1[t] < 0) { pX0[t] = dX0; pX1[t] = dX1; pZ0[t] = dZ0; pZ1[t] = dZ1; pT[t] = S.clock; }
     else { if (dX0 < pX0[t]) pX0[t] = dX0; if (dX1 > pX1[t]) pX1[t] = dX1; if (dZ0 < pZ0[t]) pZ0[t] = dZ0; if (dZ1 > pZ1[t]) pZ1[t] = dZ1; }
-  } else {
-    if (t >= 0 && pX1[t] >= 0) { tx0 = Math.min(tx0, pX0[t] - 1); tx1 = Math.max(tx1, pX1[t] + 1); tz0 = Math.min(tz0, pZ0[t] - 1); tz1 = Math.max(tz1, pZ1[t] + 1); pX1[t] = -1; }   // this look covers the one that was waiting
-    analyse(tx0, tx1, tz0, tz1);   // only structures the change touches can have a different section
+  }
+  if (hard) analyse(tx0, tx1, tz0, tz1);   // only structures a structural change touches can have a different section, and only they are looked at now
   }
   // gather everything unsupported, label connected components, release them as rigid bodies
   const list = [];

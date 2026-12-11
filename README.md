@@ -339,6 +339,13 @@ second standing in Metropolis with 614,000 voxels, 55.6 through a nuke there (sl
 1% 63 ms, worst 70 ms). The long frames on the Volcano are single solver passes over the whole cone. No phone has been
 measured.
 
+Those long frames were then cut down. A structural change is now looked at on its own footprint, without the
+loose matter that moved in the same tile; the put-off looks of every tile fall due together in one pass, so a
+structure that spans several tiles is looked at once; and a put-off look that proved dear waits longer before the
+next (up to six seconds). In the scripted Volcano run, with the lava flowing after the blasts, the slowest 1% of steps
+went from about 40 ms to 7 ms; a blast on the cone itself is still one 45 ms pass. The same 21 checkpoints still
+match the old solver. This last change has not been re-measured in a visible window.
+
 ## Known limits
 
 - Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.
