@@ -85,11 +85,13 @@ let ground, paveTex;
   m.material.onBeforeCompile = s => {
     s.uniforms.uSt = stU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;').replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
 {vec2 sp=vWp.xz-uSt.xy,sd=abs(fract(sp/34.)-.5)*34.;float sm=min(sd.x,sd.y),sM=max(sd.x,sd.y),fw=fwidth(sm)+.001;
 float stOn=uSt.w*step(48.,max(abs(sp.x),abs(sp.y)))*step(uSt.z,length(sp)),road=stOn*(1.-smoothstep(2.6-fw,2.6+fw,sm)),kerb=stOn*(1.-smoothstep(3.-fw,3.+fw,sm))*(1.-road);
 float stFar=1.-smoothstep(90.,200.,distance(vWp.xz,cameraPosition.xz)),dash=road*stFar*(1.-smoothstep(.1-fw,.1+fw,sm))*step(.5,fract((sd.x<sd.y?sp.y:sp.x)/5.))*step(3.4,sM);
-diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);}`);
+diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);
+if(uSt.w<.5){float dn=dsN(vWp.xz*.018)*.6+dsN(vWp.xz*.06+7.)*.3+dsN(vWp.xz*.25+19.)*.1,rip=dsN(vec2(vWp.x*.012+vWp.z*.004,vWp.z*.11));   // open sand: broad light and dark drifts, and long streaks the wind has combed
+diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,.95,.8),smoothstep(.45,.75,rip)*.5);}}`);
   };
   m.onBeforeRender = () => { stU.value.set(CX0 + R.skyMesh.position.x, CZ0 + R.skyMesh.position.z, R.skyR || 0, R.env === 'desert' ? 0 : 1); };
 }
@@ -171,6 +173,14 @@ const mesas = (() => {
     }
   }
   const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), list.length / 8);
+  // rock is laid down in beds: bands of its own colour by height, bent a little along each face, with gullies run down the sides and a paler cap
+  m.material.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMw;varying float vMt;').replace('#include <project_vertex>', '#include <project_vertex>\nvMw=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;vMt=step(.5,normal.y);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMw;varying float vMt;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <color_fragment>', `#include <color_fragment>
+{float wp=dsN(vMw.xz*.03)*5.,y=vMw.y+wp,bed=dsH(vec2(floor(y*.45),1.)),thin=dsH(vec2(floor(y*1.7+3.),2.)),gul=dsN(vec2((vMw.x+vMw.z)*.32,vMw.y*.03));
+vec3 side=diffuseColor.rgb*(.52+.6*bed+.2*thin)*(.74+.4*gul);side=mix(side,side*vec3(1.2,.8,.62),step(.62,bed));
+diffuseColor.rgb=mix(side,diffuseColor.rgb*(.95+.2*dsN(vMw.xz*.12)),vMt);}`);
+  };
   for (let i = 0, k = 0; i < list.length; i += 8, k++) {
     m4.makeScale(list[i + 3], list[i + 4], list[i + 5]).setPosition(list[i], list[i + 1], list[i + 2]); m.setMatrixAt(k, m4);
     const f = list[i + 6], v = list[i + 7] * (.86 + .22 * hash3(k, 5, 9)); m.setColorAt(k, c.setRGB(f[0] * v, f[1] * v, f[2] * v));
