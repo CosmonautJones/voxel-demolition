@@ -258,6 +258,26 @@ if(uStressOn>.5){
 ` + D_FRAG);
 };
 export const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
+// lit windows are not all alike: by storey, and along each front, some are dark and the rest differ in strength and in warmth. A block's own tint decides the rest: glass darker than plain (a car's, or sooted) is never lit, brighter (a lamp's) always is
+glassMat.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;').replace('#include <project_vertex>', `#include <project_vertex>
+  vec4 gw=vec4(transformed,1.);
+  #ifdef USE_INSTANCING
+  gw=instanceMatrix*gw;
+  #endif
+  vGW=(modelMatrix*gw).xyz;`);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vGW;
+float gwH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float gwN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gwH(i),gwH(i+vec2(1.,0.)),f.x),mix(gwH(i+vec2(0.,1.)),gwH(i+vec2(1.,1.)),f.x),f.y);}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  {
+    float fl=floor(vGW.y/3.),k=gwH(vec2(fl,7.3));   // a storey is 3 m
+    vec2 q=vGW.xz*.3+k*61.;
+    float n=gwN(q),on=smoothstep(.38,.5,n),lvl=.55+.75*gwN(q*.37+11.),warm=gwN(q*.21+31.);
+    float tint=vColor.g/.52;   // plain glass is .52 green
+    totalEmissiveRadiance*=mix(mix(.04,lvl,on)*mix(vec3(.75,1.05,1.7),vec3(1.),smoothstep(.25,.45,warm)),vec3(1.),smoothstep(1.08,1.18,tint))*smoothstep(.6,.85,tint);
+  }`);
+};
 export const waterMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.66, depthWrite: false, flatShading: true });
 // glass reflects the sky: one small cube map of the sky dome alone, redrawn when the time of day changes
 export const skyCube = new THREE.CubeCamera(1, 3000, new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType })); skyCube.layers.set(1); glassMat.envMap = skyCube.renderTarget.texture;

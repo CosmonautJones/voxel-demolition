@@ -118,7 +118,7 @@ export function car(ox, oz, alongX, rgb) {
     if (!cab) P(l, 4, w, STEEL);
     else {
       const post = (l === 6 || l === 15) && (w === 0 || w === 8) || (l === 11 && (w === 0 || w === 8));
-      if (l === 6 || l === 15 || w === 0 || w === 8) { P(l, 4, w, post ? STEEL : GLASS); P(l, 5, w, post ? STEEL : GLASS); }
+      if (l === 6 || l === 15 || w === 0 || w === 8) { P(l, 4, w, post ? STEEL : GLASS, post ? 1 : .5); P(l, 5, w, post ? STEEL : GLASS, post ? 1 : .5); }   // tinted glass: the shader lights no window this dark
       P(l, 6, w, STEEL, .92);
     }
   }
@@ -382,7 +382,7 @@ export function outbreak() {
   for (let k = 194; k <= 232; k++) for (const x of [42, 88]) if (x === 42 || Math.abs(k - 213) > 4) { put(x, 2, k, STEEL); if (k % 4 === 2) for (let y = 0; y < 4; y++) put(x, y, k, STEEL); }
   for (const [x, z] of [[158, 222], [158, 98], [222, 158], [98, 158], [146, 180]]) {   // a lamp inside each gate and one by the door
     B.paint = [.13, .13, .15]; for (let y = 0; y < 16; y++) put(x, y, z, STEEL); put(x + 1, 15, z, STEEL); put(x + 2, 15, z, STEEL);
-    put(x + 2, 14, z, GLASS); put(x + 2, 13, z, GLASS); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
+    put(x + 2, 14, z, GLASS, 1.25); put(x + 2, 13, z, GLASS, 1.25); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
   }
 }
 
@@ -492,7 +492,7 @@ export function deadcity() {
   // lamps at the corners, and two in the camp
   for (const [x, z] of [[160, 272], [272, 272], [384, 272], [496, 272], [160, 384], [272, 384], [384, 384], [496, 384], [160, 496], [272, 496], [384, 496], [496, 496], [48, 272], [48, 496], [316, 514], [312, 548]]) {
     B.paint = [.13, .13, .15]; for (let y = 0; y < 16; y++) put(x, y, z, STEEL); put(x + 1, 15, z, STEEL); put(x + 2, 15, z, STEEL);
-    put(x + 2, 14, z, GLASS); put(x + 2, 13, z, GLASS); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
+    put(x + 2, 14, z, GLASS, 1.25); put(x + 2, 13, z, GLASS, 1.25); lamps.push([(x + 2.5) * VS, 14 * VS, (z + .5) * VS, idx(x + 2, 14, z)]);
   }
 
   // the dead already here: thirty in the fortress and a few in the streets, still until something living comes near
