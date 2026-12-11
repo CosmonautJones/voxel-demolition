@@ -385,6 +385,17 @@ off for no gain). The same nuke then drew 19.6, 29.4 and 20.4, with glow on and 
 collapse takes longer to finish. On the unslowed machine nothing changed (55.8 through the nuke), and scripted steps
 never use the limit, so the 21 checkpoints still match.
 
+**Where a big collapse spends its time (2026-12-11).** A nuke in Metropolis, scripted, 12 seconds, in a background pane on the
+machine above: about 350 solver passes taking 3.0 seconds in all, of which the look at the sections is 1.5, the support
+flood 0.8, letting go of what lost its support 0.45 and finding it 0.3. Letting go costs a third to a half of a
+microsecond a voxel, for about half a million voxels. Once warm the worst step is 31 to 44 ms. One change was tried and
+not kept: a pass on screen letting go for at most 6 ms and leaving the rest for the next. Over four pairs of runs the
+worst step was 39.6 ms without it and 36.6 with it, the frames over 33 ms five against six, and pieces hung in the air
+for up to 34 steps. Not explained: on a freshly loaded page the first nuke had one pass of 70 to 120 ms in four of
+eight tries, and it was not in any one falling piece (the dearest took 9.8 ms for 14,000 voxels). An all-out war with
+120 a side costs 0.07 ms a step (worst 4.4 ms, when the paths are first worked out), the same as before the truer hit
+shapes.
+
 ## Known limits
 
 - Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.
