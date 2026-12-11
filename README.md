@@ -398,7 +398,14 @@ tries. Timers caught it: the loop that gathers one falling piece, written out in
 first time anything big came down (151 ms for one piece of 27,000 voxels, against 3 ms once warm). It is now a small
 function of its own working in a buffer made once, visiting voxels in the same order: eight fresh loads out of eight
 then had a worst step of 30 to 34 ms, and the same seeded blasts through the old and the new code leave the same grid,
-support values, voxel counts and falling bodies at 16 checkpoints on four sites. An all-out war with
+support values, voxel counts and falling bodies at 16 checkpoints on four sites. That is script time in a
+background pane. In a visible window (1305 by 825, glow on, a fresh page each time) it made no difference that could
+be told from run to run: the first nuke drew 57.1 to 58.8 frames a second on the old code over four loads, with 5 to
+11 frames over 33 ms and a worst of 67 ms each time; on the new, over eight loads, 58.1 to 59.3 with 2 to 6 such
+frames and a worst of 50 to 83 ms, but for one load of 52.6 with 24 and a worst of 100. With timers in the frame, the
+long ones all fall in the first second and are solver passes: the frame of the blast itself is a 26 to 31 ms pass and
+10 to 14 ms of drawing, and the others are passes of 16 to 37 ms. Making those shorter means spreading one pass over
+several frames, which has not been done. An all-out war with
 120 a side costs 0.07 ms a step (worst 4.4 ms, when the paths are first worked out), the same as before the truer hit
 shapes.
 
