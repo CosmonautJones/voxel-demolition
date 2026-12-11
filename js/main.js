@@ -177,7 +177,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
   if (steps === 4) acc = 0;
   if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
-  S.solveWait -= rdt;
+  S.solveWait -= rdt; S.clock += rdt;
   if (S.structDirty && S.solveWait <= 0) {
     const t0 = performance.now(); solve(); S.solveMs = performance.now() - t0; S.solveWait = Math.min(.45, S.solveMs * .003);
     S.structDirty = anyDirty(); if (!S.structDirty) S.blast = null;

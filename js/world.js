@@ -112,6 +112,10 @@ export const tX0 = new Int16Array(64).fill(NX0);
 export const tX1 = new Int16Array(64).fill(-1);
 export const tZ0 = new Int16Array(64).fill(NZ0);
 export const tZ1 = new Int16Array(64).fill(-1);
+// A tile is soft while all that has changed in it is loose matter moving out from under something. What that held up
+// is let go at once, but the look at the structure's sections is put off (pX0.. is the footprint waiting, pT when it
+// began to wait): a lake of lava draining off a mountain would otherwise have the whole mountain looked at for every grain.
+export const tSoft = new Uint8Array(64), pX0 = new Int16Array(64), pX1 = new Int16Array(64).fill(-1), pZ0 = new Int16Array(64), pZ1 = new Int16Array(64), pT = new Float64Array(64);
 
 export const AO_OFF = [
   1, -1, NX0, -NX0, initNXZ, -initNXZ,
@@ -125,7 +129,7 @@ export const NB = [1, -1, NX0, -NX0, initNXZ, -initNXZ];
 export function setGrid(nx) {   // make the world grid nx × nx cells (a multiple of 80) and bring everything that depends on its size along
   W.NX = W.NZ = nx; W.NXZ = nx * nx; W.N = W.NXZ * NY; W.CX = nx * VS / 2; W.CZ = nx * VS / 2;
   if (W.mat.length < W.N) { W.mat = new Uint8Array(W.N); W.hp = new Uint8Array(W.N); W.sup = new Int8Array(W.N); W.seenB = new Uint8Array((W.N >> 3) + 1); }
-  W.TN = nx / TILE; W.TT = W.TN * W.TN; tX0.fill(nx); tX1.fill(-1); tZ0.fill(nx); tZ1.fill(-1); W.tNext = 0;
+  W.TN = nx / TILE; W.TT = W.TN * W.TN; tX0.fill(nx); tX1.fill(-1); tZ0.fill(nx); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); W.tNext = 0;
   const NXZ = W.NXZ;
   AO_OFF.splice(0, 18, 1, -1, nx, -nx, NXZ, -NXZ, 1 + nx, 1 - nx, -1 + nx, -1 - nx, 1 + NXZ, 1 - NXZ, -1 + NXZ, -1 - NXZ, nx + NXZ, nx - NXZ, -nx + NXZ, -nx - NXZ);
   HOFF.splice(0, 4, 1, -1, nx, -nx); NB.splice(0, 6, 1, -1, nx, -nx, NXZ, -NXZ);
@@ -133,12 +137,13 @@ export function setGrid(nx) {   // make the world grid nx × nx cells (a multipl
   R.skyMesh.position.set(W.CX - CX0, 0, W.CZ - CZ0);   // the skyline stays centred on the site
 }
 
-export function touch(x, z) {
+export function touch(x, z, soft) {
   const t = ((x / TILE) | 0) + ((z / TILE) | 0) * W.TN;
+  if (!soft) tSoft[t] = 0; else if (tX1[t] < 0) tSoft[t] = 1;   // a tile stays soft only until something structural changes in it
   if (x < tX0[t]) tX0[t] = x; if (x > tX1[t]) tX1[t] = x; if (z < tZ0[t]) tZ0[t] = z; if (z > tZ1[t]) tZ1[t] = z;
 }
 
-export function anyDirty() { for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0) return true; return false; }
+export function anyDirty() { for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0 || pX1[t] >= 0) return true; return false; }
 
 // Ambient occlusion, baked per voxel when a site is built
 export function bakeAO() {
@@ -199,7 +204,7 @@ export function tintVox(i, r, g, b) { const L = layerOf(W.mat[i]), c = inst(i), 
 export const matter = createMatter({ ids: { SAND, WATER, LAVA, WOOD, FUEL, CONC }, NY, VS, grid: () => W, addVox, delVox, moveVox, swapVox, tint: tintVox,
   fx: (x, y, z, vx, vy, vz, s, life, heat, up) => hooks.fx(x, y, z, vx, vy, vz, s, life, heat, up),
   burnOut: i => { hooks.shed(i, 1.5, 0, 1.5, 0, .25); delVox(i); S.structDirty = true; },             // timber burnt through, or fuel set off
-  unsettle: i => { touch(i % W.NX, ((i / W.NX) | 0) % W.NZ); S.structDirty = true; } });               // something solid was resting on a grain that moved
+  unsettle: i => { touch(i % W.NX, ((i / W.NX) | 0) % W.NZ, true); S.structDirty = true; } });               // something solid was resting on a grain that moved
 
 export function uploadLayers() {
   for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed

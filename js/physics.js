@@ -8,7 +8,7 @@ import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
 import { boom, boomThrottled, playMatImpact, playMatBatch, sample } from './audio.js';
 import {
-  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1,
+  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, touch,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
 import { emit, shed, puff } from './fx.js';
@@ -23,23 +23,28 @@ const lvMax = new Float32Array(NY * KD), lvMin = new Float32Array(NY * KD);
 export const bearV = new Int32Array(LS.max);
 export const bearS = new Float32Array(LS.max);
 export const worstS = new Float32Array(LS.max);
+// Scratch the solver works in, made once: nothing is allocated while a structure is being looked at.
+const bX = new Int16Array(LS.max), bZ = new Int16Array(LS.max), bM = new Uint8Array(LS.max);   // each bearing voxel's column and material, worked out once a section
+const BS = BEAR.map(b => b * STRENGTH);                                                        // what a voxel of each material can bear
+const cb = new Int32Array(LAYERS.reduce((n, L) => n + L.max, 0)), cEnd = [];
+const PUT_OFF = 1.5;   // seconds a look at the sections waits when only loose matter has moved                   // every structure's voxels end to end, and where each one stops
 
 export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) with load / strength, returns the peak
   const NX = W.NX, NZ = W.NZ, mat = W.mat;
-  bearS.fill(0, lo, hi);
+  for (let j = lo; j < hi; j++) { const v = bearV[j]; bX[j] = v % NX; bZ[j] = ((v / NX) | 0) % NZ; bM[j] = mat[v]; bearS[j] = 0; }   // the passes below go round up to four times: divide once
   let peak = 0;
   for (let it = 0; it < 4; it++) {
     let n = 0, mx = 0, mz = 0;
-    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { const v = bearV[j]; n++; mx += v % NX; mz += ((v / NX) | 0) % NZ; }
+    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { n++; mx += bX[j]; mz += bZ[j]; }
     mx = mx / n + .5; mz = mz / n + .5;
     let ixx = n / 12, izz = n / 12, ixz = 0;
-    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { const v = bearV[j], dx = v % NX + .5 - mx, dz = ((v / NX) | 0) % NZ + .5 - mz; ixx += dx * dx; izz += dz * dz; ixz += dx * dz; }
+    for (let j = lo; j < hi; j++) if (bearS[j] >= 0) { const dx = bX[j] + .5 - mx, dz = bZ[j] + .5 - mz; ixx += dx * dx; izz += dz * dz; ixz += dx * dz; }
     const ex = cx - mx, ez = cz - mz, det = ixx * izz - ixz * ixz, ga = (ex * izz - ez * ixz) / det, gb = (ez * ixx - ex * ixz) / det;
     let drop = 0; peak = 0;
     for (let j = lo; j < hi; j++) if (bearS[j] >= 0) {
-      const v = bearV[j], sg = Wmass / n + Wmass * (ga * (v % NX + .5 - mx) + gb * (((v / NX) | 0) % NZ + .5 - mz));
+      const sg = Wmass / n + Wmass * (ga * (bX[j] + .5 - mx) + gb * (bZ[j] + .5 - mz));
       if (sg < 0) { if (it < 3) { bearS[j] = -1; drop++; } else bearS[j] = 0; }
-      else { const r = sg / (BEAR[mat[v]] * STRENGTH); bearS[j] = r; if (r > peak) peak = r; }
+      else { const r = sg / BS[bM[j]]; bearS[j] = r; if (r > peak) peak = r; }
     }
     if (!drop) break;
   }
@@ -48,30 +53,41 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
 
 export function analyse(x0, x1, z0, z1) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
-  const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, done = [], kill = [];
-  let peak = -1, peakX = 0, peakY = 0, peakZ = 0;
-  for (let c = 0; c < cnt; c++) {
-    const i0 = cell[c];
-    if (seenHas(i0) || mat[i0] === RUB || sup[i0] <= 0) continue;
-    const X = i0 % NX, Z = ((i0 / NX) | 0) % NZ; if (X < x0 || X > x1 || Z < z0 || Z > z1) continue;
-    const comp = [i0]; seenSet(i0); done.push(comp);
-    for (let h = 0; h < comp.length; h++) {
-      const v = comp[h];
-      for (let k = 0; k < 6; k++) {
-        const n = v + NB[k]; if (n < 0 || n >= N || seenHas(n)) continue;
-        const mn = mat[n]; if (mn && mn !== RUB && sup[n] > 0) { seenSet(n); comp.push(n); }
+  const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, kill = [], yUse = W.yUse;
+  let peak = -1, peakX = 0, peakY = 0, peakZ = 0, cn = 0; cEnd.length = 0;
+  // 1. Every structure with a voxel inside the footprint, flooded out whole. Loose matter joins the structure it lies
+  //    on or against, so its weight counts, but it only passes the flood straight up and down: a pool of lava or a
+  //    drift of sand between two buildings does not make one structure of them.
+  const grow = i0 => {
+    const c0 = cn; cb[cn++] = i0; seenSet(i0);
+    for (let h = c0; h < cn; h++) {
+      const v = cb[h];
+      for (let k = LOOSE[mat[v]] ? 4 : 0; k < 6; k++) {
+        const n = v + NB[k]; if (n < 0 || n >= N) continue;
+        const mn = mat[n]; if (mn && mn !== RUB && sup[n] > 0 && !seenHas(n)) { seenSet(n); cb[cn++] = n; }
       }
     }
-    for (const v of comp) {
-      if (layerOf(mat[v]) !== LS) continue;   // glass and water are drawn by other layers
-      const q = inst(v);
-      if (stress[q] !== 0) { stress[q] = 0; LS.blk[q >> 10] = 1; LS.dirty = true; }
+    cEnd.push(cn);
+  };
+  if ((x1 - x0 + 1) * (z1 - z0 + 1) * yUse < cnt * 4) {   // look through the footprint's own cells, which lie in a row in memory, unless it is most of the site
+    const gx0 = Math.max(0, x0), gx1 = Math.min(NX - 1, x1), gz0 = Math.max(0, z0), gz1 = Math.min(NZ - 1, z1);
+    for (let y = 0; y < yUse; y++) for (let z = gz0; z <= gz1; z++) for (let x = gx0, i = (y * NZ + z) * NX + gx0; x <= gx1; x++, i++) {
+      const m = mat[i]; if (m && !LOOSE[m] && sup[i] > 0 && layerOf(m) === LS && !seenHas(i)) grow(i);
     }
-    if (comp.length < 60) continue;
+  } else for (let c = 0; c < cnt; c++) {
+    const i0 = cell[c], X = i0 % NX, Z = ((i0 / NX) | 0) % NZ; if (X < x0 || X > x1 || Z < z0 || Z > z1) continue;   // where it is first: that needs nothing from the grid
+    if (seenHas(i0) || LOOSE[mat[i0]] || sup[i0] <= 0) continue;
+    grow(i0);
+  }
+  // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel
+  if (cn) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
+  // 3. Each one's sections, from the top down
+  for (let ci = 0, c0 = 0; ci < cEnd.length; c0 = cEnd[ci++]) {
+    const c1 = cEnd[ci]; if (c1 - c0 < 60) continue;
     lvM.fill(0); lvX.fill(0); lvZ.fill(0); lvMax.fill(-1e9); lvMin.fill(1e9);
     let y0 = NY, y1 = 0, nb = 0;
-    for (const v of comp) {
-      const mv = mat[v], s = sup[v], x = v % NX + .5, z = ((v / NX) | 0) % NZ + .5, y = (v / NXZ) | 0, m = DENS[mv], o = y * KD;
+    for (let h = c0; h < c1; h++) {
+      const v = cb[h], mv = mat[v], s = sup[v], x = v % NX + .5, z = ((v / NX) | 0) % NZ + .5, y = (v / NXZ) | 0, m = DENS[mv], o = y * KD;
       lvM[y] += m; lvX[y] += m * x; lvZ[y] += m * z; if (y < y0) y0 = y; if (y > y1) y1 = y;
       if (!BEAR[mv] || (y > 0 && (!mat[v - NXZ] || sup[v - NXZ] < s))) continue;
       bearV[nb++] = v;
@@ -96,10 +112,10 @@ export function analyse(x0, x1, z0, z1) {
       if (r > peak) { peak = r; peakX = cx * VS; peakY = (s + .5) * VS; peakZ = cz * VS; }
       if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }
-    if (fail >= 0) { for (const v of comp) if (((v / NXZ) | 0) > fail) sup[v] = 0; }
+    if (fail >= 0) { for (let h = c0; h < c1; h++) if (((cb[h] / NXZ) | 0) > fail) sup[cb[h]] = 0; }
     else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) kill.push(bearV[j]);
   }
-  for (const comp of done) for (const v of comp) seenClr(v);
+  for (let h = 0; h < cn; h++) seenClr(cb[h]);
   if (peak >= 0) { S.peakLoad = peak; S.groanX = peakX; S.groanY = peakY; S.groanZ = peakZ; }
   else if (x0 <= 1 && x1 >= NX - 2 && z0 <= 1 && z1 >= NZ - 2) S.peakLoad = 0;
   if (kill.length) {                         // crushed masonry; look again shortly, because the load has moved
@@ -113,15 +129,17 @@ export function analyse(x0, x1, z0, z1) {
 
 export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
-  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2;
-  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); }
+  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0;
+  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); }
   else {
+    for (let k = 0; k < W.TT; k++) if (pX1[k] >= 0 && S.clock - pT[k] > PUT_OFF) { touch(pX0[k], pZ0[k]); touch(pX1[k], pZ1[k]); pX1[k] = -1; }   // a look that was put off falls due, and joins the queue as an ordinary change
     for (let k = 0; k < W.TT && t < 0; k++) { const q = (W.tNext + k) % W.TT; if (tX1[q] >= 0) t = q; }
     if (t < 0) return false;
     dX0 = tX0[t]; dX1 = tX1[t]; dZ0 = tZ0[t]; dZ1 = tZ1[t]; tX0[t] = NX; tX1[t] = -1; tZ0[t] = NZ; tZ1[t] = -1; W.tNext = t + 1;
+    soft = tSoft[t]; tSoft[t] = 0;
   }
   const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
-  const tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1;
+  let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1;
   for (let y = 0; y < yUse; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
   for (let z = z0; z <= z1; z++) for (let x = x0, i = z * NX + x0; x <= x1; x++, i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
@@ -145,7 +163,13 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
       if (n >= 0) { const mn = mat[n]; if (mn && !LOOSE[mn]) { const ns = s - 2 * HCOST[mn]; if (ns > sup[n]) { sup[n] = ns; buckets[ns].push(n); } } }
     }
   }
-  analyse(tx0, tx1, tz0, tz1);   // only structures the change touches can have a different section
+  if (soft) {   // only loose matter moved: remember the footprint, and look at its structures once the wait is up
+    if (pX1[t] < 0) { pX0[t] = dX0; pX1[t] = dX1; pZ0[t] = dZ0; pZ1[t] = dZ1; pT[t] = S.clock; }
+    else { if (dX0 < pX0[t]) pX0[t] = dX0; if (dX1 > pX1[t]) pX1[t] = dX1; if (dZ0 < pZ0[t]) pZ0[t] = dZ0; if (dZ1 > pZ1[t]) pZ1[t] = dZ1; }
+  } else {
+    if (t >= 0 && pX1[t] >= 0) { tx0 = Math.min(tx0, pX0[t] - 1); tx1 = Math.max(tx1, pX1[t] + 1); tz0 = Math.min(tz0, pZ0[t] - 1); tz1 = Math.max(tz1, pZ1[t] + 1); pX1[t] = -1; }   // this look covers the one that was waiting
+    analyse(tx0, tx1, tz0, tz1);   // only structures the change touches can have a different section
+  }
   // gather everything unsupported, label connected components, release them as rigid bodies
   const list = [];
   for (const L of LAYERS) { const cnt = L.m.count, cell = L.cell; for (let c = 0; c < cnt; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }

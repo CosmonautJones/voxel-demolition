@@ -102,6 +102,7 @@ export const S = {
 
   fps: 0,
   solveMs: 0,
+  clock: 0,   // seconds of real time the simulation has run
   shadowDirty: true,
   solveWait: 0,
   peek: null,

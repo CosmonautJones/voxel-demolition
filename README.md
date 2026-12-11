@@ -304,6 +304,35 @@ The stronghold has not been run in a visible window yet. Drawing one frame of it
 
 Last stand was balanced by script before building was added, and not since: a scripted defender that kills four soldiers every five seconds and hits a tank every two wins all eight waves in about four and a half minutes with a fifth of the tower gone, one less than half as quick is overrun in the seventh wave, and with nobody defending the tower falls in the fourth. Nobody has played it by hand yet.
 
+### The structural solver, measured
+
+Timing each part of a simulation step showed the structural solver to be two thirds of the cost of a big collapse and
+nearly all of it when lava or sand was moving. Three changes, none of which alters what falls: the same scripted
+blasts through the old and the new solver leave the same grid, the same support values and the same stress values at
+21 checkpoints on four sites.
+
+- The look at a structure's sections works in buffers made once, clears old stress shading in one pass over the
+  instances, and works out each bearing voxel's column once a section and not twelve times.
+- Structures are found by reading the changed footprint's own cells, which lie in a row in memory, and not by going
+  through every voxel on the site.
+- Loose matter joins the structure it lies on, so its weight counts, but no longer joins two structures into one. And
+  when the only change is a grain moving out from under something, what it held up is still let go at once, but the
+  look at the sections waits a second and a half.
+
+Same scripted runs before and after, in a background pane on the machine above, times in milliseconds:
+
+| Run | One solver pass | Slowest 5% of steps | Slowest 1% |
+| --- | --- | --- | --- |
+| Metropolis, a nuke, 12 s | 16.0 to 11.4 | 21.4 to 19.3 | 32.6 to 26.8 |
+| Stronghold, eight blasts, 10 s | 20.7 to 13.4 | 21.4 to 14.9 | 26.3 to 17.9 |
+| Volcano, the lake draining, 25 s | 48.3 to 11.4 | 48.1 to 5.8 | 53.8 to 44.1 |
+| Controlled drop, 8 s | 1.8 to 1.9 | 3.8 to 5.1 | 10.9 to 9.8 |
+
+The average step in the nuke run did not get shorter (7.0 against 7.3): the solver paces itself by its own cost, so a
+cheaper pass means the next one comes sooner and the collapse settles earlier. What dropped is the size of the worst
+frames. The volcano's average step went from 5.4 to 2.2. Small collapses were already cheap and are unchanged within
+the noise of the runs. None of this has been measured as frames per second in a visible window yet.
+
 ## Known limits
 
 - Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.
