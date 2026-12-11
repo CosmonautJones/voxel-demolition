@@ -235,7 +235,8 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   mx /= mass; my /= mass; mz /= mass;
   // exact inertia tensor of the voxel set about its centre of mass
   let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0, r2 = 0; const self = VS * VS / 6;
-  const mesh = new THREE.InstancedMesh(boxGeo, solidMat, n), A = mesh.instanceMatrix.array;
+  const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(M, 1));   // its own copy of the cube, so the surface detail knows each voxel's material
+  const mesh = new THREE.InstancedMesh(geo, solidMat, n), A = mesh.instanceMatrix.array;
   for (let k = 0; k < n; k++) {
     const x = (L[k * 3] -= mx), y = (L[k * 3 + 1] -= my), z = (L[k * 3 + 2] -= mz), m = DENS[M[k]], a = k * 16;
     const d2 = x * x + y * y + z * z; if (d2 > r2) r2 = d2;
@@ -280,7 +281,7 @@ export function pancake(comp) {   // far too much is already falling: this piece
   puff(P[0], P[1], P[2], 8, 3, 4);
 }
 
-export function removeChunk(c) { c.dead = true; scene.remove(c.mesh); c.mesh.dispose(); }
+export function removeChunk(c) { c.dead = true; scene.remove(c.mesh); c.mesh.dispose(); c.mesh.geometry.dispose(); }
 function invInertiaMul(c, v) { tq.copy(c.mesh.quaternion).invert(); return v.applyQuaternion(tq).applyMatrix3(c.invI).applyQuaternion(c.mesh.quaternion); }
 function chunkShed(c, k, spd, p) {
   if (Math.random() > p) return;
@@ -297,7 +298,7 @@ function chunkRemove(c, k) {
     A[k * 16 + 12] = A[last * 16 + 12]; A[k * 16 + 13] = A[last * 16 + 13]; A[k * 16 + 14] = A[last * 16 + 14];
     C[k * 3] = C[last * 3]; C[k * 3 + 1] = C[last * 3 + 1]; C[k * 3 + 2] = C[last * 3 + 2];
   }
-  c.n = last; c.mesh.count = last; c.mesh.instanceMatrix.needsUpdate = true; c.mesh.instanceColor.needsUpdate = true;
+  c.n = last; c.mesh.count = last; c.mesh.instanceMatrix.needsUpdate = true; c.mesh.instanceColor.needsUpdate = true; c.mesh.geometry.attributes.aMat.needsUpdate = true;
 }
 export function dissolve(c) { for (let k = 0; k < c.n; k++) chunkShed(c, k, 1.5, .8); removeChunk(c); }
 

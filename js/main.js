@@ -66,7 +66,7 @@ function resize() {
 }
 
 function reset() {
-  for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); }
+  for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); c.mesh.geometry.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
   chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
   for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;

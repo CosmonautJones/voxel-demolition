@@ -188,29 +188,60 @@ export const boxGeo = new THREE.BufferGeometry();
   boxGeo.setIndex([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]);
 }
 export const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
-// Surface detail without textures: each cube face is shaded darker toward its edges and given a fine grain, both from
-// the fragment's position. They fade with distance (by the screen-space derivative), before they could shimmer.
+// Surface detail without textures, worked out in the fragment shader from where the fragment lies on its cube and from
+// what the cube is made of (aMat, one byte an instance; a mesh without it gets the plain treatment): brick has courses
+// and mortar, concrete weathers in streaks and pits, timber has grain, steel has seams, rivets and a sheen, sand and
+// lava lose the outline of the cube, and lava crawls and gives off its own light. It is laid out in the body's own
+// space, so it stays put on a piece that is falling, and it fades with distance (by the screen-space derivative)
+// before it could shimmer.
+export const timeU = { value: 0 };
+scene.onBeforeRender = () => { timeU.value = S.clock; };
+const D_VPARS = '#include <common>\nattribute float aMat;varying float vMat;varying vec3 vLp;varying vec3 vWq;';
+const D_VSET = '#include <begin_vertex>\nvMat=aMat;vLp=position;\n#ifdef USE_INSTANCING\nvWq=(instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif';
+const D_FPARS = `#include <common>
+varying float vMat;varying vec3 vLp;varying vec3 vWq;uniform float uTime;
+float dh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float dh3(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
+float dvn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dh(i),dh(i+vec2(1.,0.)),f.x),mix(dh(i+vec2(0.,1.)),dh(i+vec2(1.,1.)),f.x),f.y);}`;
+const D_FRAG = `{
+vec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);
+int mt=int(vMat+.5);vec3 lp=vLp*5.+.5;
+vec2 fu=la.x>.999?lp.zy:la.y>.999?lp.xz:lp.xy,fm=la.x>.999?vWq.zy:la.y>.999?vWq.xz:vWq.xy;
+float fwu=max(fwidth(fu.x),fwidth(fu.y)),fwm=fwidth(fm.y);
+float ed=.2,e0=.8,gr=.08,tn=1.;
+if(mt==2){
+  float rw=floor(fu.y*4.),bf=clamp(1.-fwu*9.,0.,1.);vec2 b=vec2(fract(fu.x+.5*mod(rw,2.)),fract(fu.y*4.));
+  float jn=max(1.-smoothstep(.06,.14,min(b.y,1.-b.y)),1.-smoothstep(.015,.035,min(b.x,1.-b.x)));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.5,.2)))*1.3+.03,.62*mix(.24,jn,bf));
+  tn=1.+(dh(vec2(floor(fm.x*5.+.5*mod(rw,2.)),floor(fm.y*20.)))-.5)*.16*bf*(1.-jn);ed=0.;
+}else if(mt==1){tn=1.+(dvn(vec2(fm.x*2.2,fm.y*.28))-.5)*.2-.14*step(.984,dh3(floor(vWq*50.)+.5))*lf;ed=.16;}
+else if(mt==3){float wf=clamp(1.-fwm*60.,0.,1.);tn=(1.+(dh(vec2(floor(fm.y*80.),floor(fm.x*1.3)+7.))-.5)*.3*wf)*(1.-.3*step(.985,fract(fm.x*.8+dh(vec2(floor(fm.y*5.+.01),3.))))*wf);}
+else if(mt==5){gr=.2;ed=.14;}
+else if(mt==6){tn=(1.+(dh(vec2(floor(fm.y*160.),floor(fm.x*.9)))-.5)*.08*clamp(1.-fwm*120.,0.,1.))*(1.-.4*(1.-smoothstep(.03,.06,length(abs(fu-.5)-.36)))*lf);ed=.3;e0=.9;}
+else if(mt==8){ed=0.;gr=.2;}
+else if(mt==10){float k=dh3(floor(vWq*9.)+.5),f=.5+.5*sin(uTime*(1.+k*2.)+k*40.);f*=f;tn=mix(.3,1.3,f);ed=0.;totalEmissiveRadiance+=diffuseColor.rgb*(.12+.7*f);}
+diffuseColor.rgb*=(1.-ed*smoothstep(e0,1.,lm)*lf)*(1.+(dh3(floor(vWq*40.))-.5)*gr*lf)*tn;
+}`;
+const D_ROUGH = '#include <roughnessmap_fragment>\nif(vMat>5.5&&vMat<6.5)roughnessFactor=.5;';
 solidMat.onBeforeCompile = s => {
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp;varying vec3 vWq;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);');
+  s.uniforms.uTime = timeU;
+  s.vertexShader = s.vertexShader.replace('#include <common>', D_VPARS).replace('#include <begin_vertex>', D_VSET);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', D_FPARS).replace('#include <color_fragment>', '#include <color_fragment>\n' + D_FRAG).replace('#include <roughnessmap_fragment>', D_ROUGH);
 };
 export const stressU = { value: 0 };
 export const lsMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
 lsMat.customProgramCacheKey = () => 'solid-stress';
 lsMat.onBeforeCompile = s => {
-  s.uniforms.uStressOn = stressU;
-  s.vertexShader = s.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float aStress;\nvarying float vStress;\nvarying vec3 vLp;varying vec3 vWq;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStress=aStress;\nvLp=position;\n#ifdef USE_INSTANCING\nvWq=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif');
-  s.fragmentShader = s.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float uStressOn;\nvarying float vStress;\nvarying vec3 vLp;varying vec3 vWq;')
+  s.uniforms.uStressOn = stressU; s.uniforms.uTime = timeU;
+  s.vertexShader = s.vertexShader.replace('#include <common>', D_VPARS + '\nattribute float aStress;\nvarying float vStress;').replace('#include <begin_vertex>', D_VSET + '\nvStress=aStress;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', D_FPARS + '\nuniform float uStressOn;\nvarying float vStress;').replace('#include <roughnessmap_fragment>', D_ROUGH)
     .replace('#include <color_fragment>', `#include <color_fragment>
 if(uStressOn>.5){
   float st=max(vStress,0.);
   vec3 sc=st<.001?vec3(.24,.30,.38):st<.25?mix(vec3(.24,.30,.38),vec3(.12,.68,.32),st/.25):st<.65?mix(vec3(.12,.68,.32),vec3(.95,.82,.12),(st-.25)/.40):st<.85?mix(vec3(.95,.82,.12),vec3(.98,.42,.08),(st-.65)/.20):mix(vec3(.98,.42,.08),vec3(1.,.12,.08),min(1.,(st-.85)/.15));
   diffuseColor.rgb=mix(diffuseColor.rgb,sc,.88);
 }
-vec3 la=abs(vLp)*10.;float lm=la.x+la.y+la.z-max(la.x,max(la.y,la.z))-min(la.x,min(la.y,la.z));float lf=clamp(1.-fwidth(lm)*2.4,0.,1.);diffuseColor.rgb*=(1.-.2*smoothstep(.8,1.,lm)*lf)*(1.+(fract(sin(dot(floor(vWq*40.),vec3(12.9898,78.233,37.719)))*43758.5453)-.5)*.08*lf);`);
+` + D_FRAG);
 };
 export const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
 export const waterMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.66, depthWrite: false, flatShading: true });

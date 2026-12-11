@@ -73,7 +73,7 @@ export function makeLayer(material, max, shadows, hasStress = false) {
   const m = new THREE.InstancedMesh(hasStress ? boxGeo.clone() : boxGeo, material, 1);
   m.count = 0; m.frustumCulled = false; m.castShadow = shadows; m.receiveShadow = shadows;
   scene.add(m);
-  const L = { m, max, cap: 0, cell: null, dirty: false, blk: null, hasStress, stress: null, stressAttr: null };   // blk: dirty flags per 1024 instances
+  const L = { m, max, cap: 0, cell: null, dirty: false, blk: null, hasStress, stress: null, stressAttr: null, mt: null, mtAttr: null };   // blk: dirty flags per 1024 instances
   resizeLayer(L, 65536); return L;
 }
 
@@ -84,10 +84,10 @@ export function makeLayer(material, max, shadows, hasStress = false) {
 export function resizeLayer(L, cap) {
   cap = Math.min(L.max, cap); if (cap === L.cap) return;
   const m = L.m, n = Math.min(m.count, cap), A = new Float32Array(cap * 16), C = new Float32Array(cap * 3), cell = new Int32Array(cap);
-  const ST = L.hasStress ? new Float32Array(cap) : null;
+  const ST = L.hasStress ? new Float32Array(cap) : null, MT = L.hasStress ? new Uint8Array(cap) : null;
   if (n) {
     A.set(m.instanceMatrix.array.subarray(0, n * 16)); C.set(m.instanceColor.array.subarray(0, n * 3)); cell.set(L.cell.subarray(0, n));
-    if (ST && L.stress) ST.set(L.stress.subarray(0, n));
+    if (ST && L.stress) { ST.set(L.stress.subarray(0, n)); MT.set(L.mt.subarray(0, n)); }
   }
   m.dispose();   // drops the GPU copies of the outgoing buffers
   m.instanceMatrix = new THREE.InstancedBufferAttribute(A, 16); m.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
@@ -97,6 +97,7 @@ export function resizeLayer(L, cap) {
     L.stress = ST;
     L.stressAttr = new THREE.InstancedBufferAttribute(ST, 1);
     m.geometry.setAttribute('aStress', L.stressAttr);
+    L.mt = MT; L.mtAttr = new THREE.InstancedBufferAttribute(MT, 1); m.geometry.setAttribute('aMat', L.mtAttr);   // what each cube is made of, for the surface detail
   }
   L.cap = cap; L.cell = cell; L.blk = new Uint8Array((cap >> 10) + 1);
 }
@@ -163,7 +164,7 @@ export function addVox(i, m, h, r, g, b) {
   if (y >= W.yUse) W.yUse = y + 1;
   a[o] = a[o + 5] = a[o + 10] = a[o + 15] = 1; a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
   const ca = L.m.instanceColor.array; ca[c * 3] = r; ca[c * 3 + 1] = g; ca[c * 3 + 2] = b;
-  if (L.stress) L.stress[c] = 0;
+  if (L.stress) { L.stress[c] = 0; L.mt[c] = m; }
   W.sup[i] = 1;                  // counts as held until the solver has looked at its tile
   if (!LOOSE[m]) touch(x, z);    // loose matter lying where it fell cannot take support away from anything: no re-solve needed
   L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
@@ -177,7 +178,7 @@ export function delVox(i) {
     const li = L.cell[last], a = L.m.instanceMatrix.array, ca = L.m.instanceColor.array;
     a[c * 16 + 12] = a[last * 16 + 12]; a[c * 16 + 13] = a[last * 16 + 13]; a[c * 16 + 14] = a[last * 16 + 14];
     ca[c * 3] = ca[last * 3]; ca[c * 3 + 1] = ca[last * 3 + 1]; ca[c * 3 + 2] = ca[last * 3 + 2];
-    if (L.stress) L.stress[c] = L.stress[last];
+    if (L.stress) { L.stress[c] = L.stress[last]; L.mt[c] = L.mt[last]; }
     L.cell[c] = li; ihSet(li, c);
   }
   ihDel(i); L.m.count = last; W.mat[i] = AIR; L.dirty = true;
@@ -209,16 +210,16 @@ export const matter = createMatter({ ids: { SAND, WATER, LAVA, WOOD, FUEL, CONC 
 export function uploadLayers() {
   for (const L of LAYERS) if (L.dirty) {   // upload only the 1024-instance blocks that changed
     L.dirty = false;
-    const M = L.m.instanceMatrix, C = L.m.instanceColor, ST = L.stressAttr, nb = (L.m.count + 1023) >> 10, B = L.blk;
+    const M = L.m.instanceMatrix, C = L.m.instanceColor, ST = L.stressAttr, MT = L.mtAttr, nb = (L.m.count + 1023) >> 10, B = L.blk;
     // ranges queue up until the renderer consumes them; if draws are being skipped, fall back to one full upload
-    if (M.updateRanges.length > 48) { M.clearUpdateRanges(); C.clearUpdateRanges(); if (ST) ST.clearUpdateRanges(); B.fill(1, 0, nb); }
+    if (M.updateRanges.length > 48) { M.clearUpdateRanges(); C.clearUpdateRanges(); if (ST) { ST.clearUpdateRanges(); MT.clearUpdateRanges(); } B.fill(1, 0, nb); }
     for (let b = 0; b < nb; b++) if (B[b]) {
       let e = b; while (e + 1 < nb && B[e + 1]) e++;
       const s = b << 10, n = Math.min(L.m.count, (e + 1) << 10) - s;
-      M.addUpdateRange(s * 16, n * 16); C.addUpdateRange(s * 3, n * 3); if (ST) ST.addUpdateRange(s, n); b = e;
+      M.addUpdateRange(s * 16, n * 16); C.addUpdateRange(s * 3, n * 3); if (ST) { ST.addUpdateRange(s, n); MT.addUpdateRange(s, n); } b = e;
     }
     B.fill(0); S.shadowDirty = true;
-    if (M.updateRanges.length) { M.needsUpdate = C.needsUpdate = true; if (ST) ST.needsUpdate = true; }
+    if (M.updateRanges.length) { M.needsUpdate = C.needsUpdate = true; if (ST) ST.needsUpdate = MT.needsUpdate = true; }
   }
 }
 
