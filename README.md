@@ -350,6 +350,19 @@ drew 56.0 frames a second with the slowest 1% of frames at 26 ms (it was 63), an
 standing, 55.6 through a nuke), and the long night with 44 soldiers and dead on the map drew 56.5 with no frame over
 23 ms.
 
+**A slow processor.** The same window with the processor slowed four times (Chrome's throttle) and a phone's screen
+shape (844 by 390, touch). This slows the script only: the graphics chip was still the desktop's, so it says nothing
+about a phone's drawing speed, and no real phone has been measured. Standing in Metropolis and the long night held 57
+frames a second. A nuke in Metropolis did not: 14.8, 21.5 and 11.3 frames a second over its first three four-second
+stretches, because a slow frame made the falling pieces take up to four steps to catch up, which made the next frame
+slower still. Three changes followed. A frame on screen stops catching up once the pieces' steps have taken 8 ms, so a
+big collapse runs slow for a moment in place of stuttering. Shadows are redrawn every other frame while the rate is
+under 40. And glow and sharpness are only given up when the script took under six tenths of the time, since lowering
+them buys nothing when the simulation is what is slow (before, the picture was dropped to 1.28 times and glow turned
+off for no gain). The same nuke then drew 19.6, 29.4 and 20.4, with glow on and the picture at full sharpness; the
+collapse takes longer to finish. On the unslowed machine nothing changed (55.8 through the nuke), and scripted steps
+never use the limit, so the 21 checkpoints still match.
+
 ## Known limits
 
 - Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.

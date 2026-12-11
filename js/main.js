@@ -157,6 +157,7 @@ Object.assign(hooks, {
 
 // ───────────────────────── main loop
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, frameN = 0, slowN = 0, pxr = Math.min(devicePixelRatio, 2);
+let budget = false, cpuMs = 0;   // budget: this step is for a frame on screen, so it may give up catching up; cpuMs: script time this half second
 
 function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
   const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1); if (S.stopT > 0) S.stopT -= rdt;
@@ -173,8 +174,11 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
     loop('dread', wave ? (mission.rest > 0 ? .07 : .2) * (mission.zom && S.musicOn ? .4 : 1) : 0, 1.5);
     loop('hose', S.mode === 'foot' && S.firing && S.weapon === 9 ? .22 : 0, .08); loop('tank_loop', S.mode === 'tank' ? .28 : 0, .3);
   }
-  acc += dt; let steps = 0;
-  while (acc >= STEP && steps < 4) { stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++; }
+  acc += dt; let steps = 0; const s0 = budget ? performance.now() : 0;
+  while (acc >= STEP && steps < 4) {
+    stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++;
+    if (budget && performance.now() - s0 > 8) { acc = 0; break; }   // a slow machine under a big collapse: the fall runs slow for a moment, the frames do not pile up catching it up
+  }
   if (steps === 4) acc = 0;
   if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
   S.solveWait -= rdt; S.clock += rdt;
@@ -205,20 +209,20 @@ function hear(seen, dt) {   // where the game is heard from: the camera, or half
   setEar(earP, camera.quaternion, earIn);
 }
 function frame(now) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); const f0 = performance.now();
   const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
   const paused = isPaused();
   if (paused && !S.wasPaused) onPause();
   S.wasPaused = paused;
   if (S.replay) { hideMarkers(); stepReplay(dt); return; }
-  if (!paused) tick(dt);
+  if (!paused) { budget = true; tick(dt); budget = false; }
   uploadLayers();
   if (S.peek) { const k = typeof S.peek === 'function' ? S.peek() : S.peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
   const seen = !S.peek && viewCam(dt);   // the overhead view or the director has the camera for this frame
   hear(seen, dt);
   pauseT = paused ? pauseT + dt : 0;   // the score: the menu's own once the menu has been up a few seconds, otherwise what suits the site
   music(!S.musicOn ? '' : pauseT > 3 ? 'music_menu' : mission.on ? (mission.zom ? 'music' : 'music_fight') : 'music_calm', pauseT > 3 ? .2 : mission.on ? (mission.zom ? .2 : .16) : .14);
-  const skip = LS.m.count > 300000 && (frameN & 1);
+  const skip = (LS.m.count > 300000 || S.fps < 40) && (frameN & 1);   // a big scene, or a slow moment: shadows are redrawn every other frame
   if (S.shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
   S.shadowDirty = (S.shadowDirty && skip) || (!paused && (chunks.length > 0 || getPc() > 0));
   dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
@@ -227,10 +231,12 @@ function frame(now) {
   updateMarkers();
   if (seen) viewDone();
   if (!paused) record(dt);
+  cpuMs += performance.now() - f0;
   fpsN++; if ((fpsT += dt) > .5) {
+    const gpu = cpuMs < fpsT * 600; cpuMs = 0;   // script took under six tenths of the time, so it is the drawing that is slow: only then does giving up glow or sharpness buy anything
     S.fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
-    if (S.fps < 30 && R.post && S.glowOn) { if (++R.slowG >= 4) { S.glowOn = false; say('GLOW OFF TO KEEP THE FRAME RATE', 2.4); drawHud(); } } else R.slowG = 0;
-    if (S.fps < 26 && pxr > .7) { if (++slowN >= 4) { slowN = 0; pxr *= .8; renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;
+    if (S.fps < 30 && R.post && S.glowOn && gpu) { if (++R.slowG >= 4) { S.glowOn = false; say('GLOW OFF TO KEEP THE FRAME RATE', 2.4); drawHud(); } } else R.slowG = 0;
+    if (S.fps < 26 && pxr > .7 && gpu) { if (++slowN >= 4) { slowN = 0; pxr *= .8; renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;
     drawHud();
   }
 }
