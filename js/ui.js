@@ -474,7 +474,10 @@ scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.targe
   if (S.menuTab === 'act') hooks.setActivity(+d.a);
   else if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
   else if (S.menuTab === 'free') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
-tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act); else drawMenu(); } });
+tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act);
+    else if (t === 'free' && (S.camp >= 0 || S.actC || S.level >= SKI || SCENES[S.level].act)) hooks.setLevel(S.level < SKI && !SCENES[S.level].act ? S.level : 0);   // every tab loads what it shows, so Start never carries on a game from another tab
+    else if (t === 'camp' && S.camp < 0) { const k = CAMP.findIndex((c, i) => !(S.stars[i] > 0) && (!i || S.stars[i - 1] > 0 || c.open)); hooks.setMission(k < 0 ? 0 : k); }   // the first job not yet done
+    else drawMenu(); } });
 
 // ───────────────────────── touch controls
 if (touchUI) {
