@@ -400,10 +400,6 @@ export function deadcity() {
   const towers = (a, b) => (ox, oz) => { B.brick = BR[a]; tower(ox + 6, oz + 8, 24, 24, 5); B.brick = BR[b]; tower(ox + 58, oz + 46, 13, 24, 5); };
   const offices = a => (ox, oz) => { B.brick = BR[a]; office(ox + 10, oz + 18); };
   const blocks = (a, b, fl) => (ox, oz) => { B.brick = BR[a]; block(ox + 18, oz + 8, 46, 35, fl); B.brick = BR[b]; tower(ox + 6, oz + 54, 13, 24, 5); };
-  const tree = (x, z, h) => {   // a dead tree: a trunk and three bare limbs, every block touching the last by a face so it holds
-    for (let y = 0; y < h; y++) for (let k = 0; k < 4; k++) if (y < h - 3 || k === 0) put(x + (k & 1), y, z + (k >> 1), WOOD, .55);
-    for (let b = 0; b < 3; b++) { const dx = [1, -1, 0][b], dz = [0, 0, -1][b], y0 = h - 9 + b * 3; for (let k = 1; k <= 5 - b; k++) { const px = x + (dx > 0 ? 1 : 0) + dx * k, pz = z + dz * k, up = Math.max(0, k - 2); put(px, y0 + up, pz, WOOD, .5); if (up) put(px, y0 + up - 1, pz, WOOD, .5); } }
-  };
   const homes = (a, b) => (ox, oz) => { B.brick = BR[a]; house(ox + 4, oz + 4); B.brick = BR[b]; house(ox + 48, oz + 8); B.PX = B.PZ = 0; tree(ox + 18, oz + 60, 20); tree(ox + 62, oz + 62, 17); tree(ox + 40, oz + 72, 22); };
   const park = (ox, oz) => {   // bare trees round a bandstand
     for (const [x, z, h] of [[10, 12, 22], [38, 8, 18], [70, 14, 20], [8, 44, 17], [74, 46, 23], [14, 72, 19], [44, 76, 21], [72, 70, 18]]) tree(ox + x, oz + z, h);
@@ -508,6 +504,106 @@ export function deadcity() {
   for (const [x, z] of [[96, 372], [566, 300], [428, 434]]) hooks.addMate(x * VS, z * VS, true);
 }
 
+// ───────────────────────── activities: small sites, each built to show one thing the engine does
+const afill = (x0, x1, y0, y1, z0, z1, m, t) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, m, t); };
+const tree = (x, z, h) => {   // a dead tree: a trunk and three bare limbs, every block touching the last by a face so it holds
+  for (let y = 0; y < h; y++) for (let k = 0; k < 4; k++) if (y < h - 3 || k === 0) put(x + (k & 1), y, z + (k >> 1), WOOD, .55);
+  for (let b = 0; b < 3; b++) { const dx = [1, -1, 0][b], dz = [0, 0, -1][b], y0 = h - 9 + b * 3; for (let k = 1; k <= 5 - b; k++) { const px = x + (dx > 0 ? 1 : 0) + dx * k, pz = z + dz * k, up = Math.max(0, k - 2); put(px, y0 + up, pz, WOOD, .5); if (up) put(px, y0 + up - 1, pz, WOOD, .5); } }
+};
+const timber = (x, y, z, d = 1) => {   // wood the colour of sawn planks, with a darker course every fourth
+  const i = idx(B.PX + x, y, B.PZ + z), v = (.82 + .18 * hash3(x, y, z)) * (y % 4 ? 1 : .76) * d;
+  if (W.mat[i]) delVox(i); cT.setRGB(.52 * v, .34 * v, .19 * v, SRGB); addVox(i, WOOD, HP0[WOOD], cT.r, cT.g, cT.b);
+};
+const cabin = (x0, z0) => {   // plank walls and a darker roof round a centre post, a door in the south wall and a window in each of the others
+  for (let y = 0; y <= 14; y++) for (let z = 0; z <= 17; z++) for (let x = 0; x <= 17; x++) {
+    const wall = !x || x === 17 || !z || z === 17, door = z === 17 && x >= 7 && x <= 10 && y < 10, post = x >= 8 && x <= 9 && z >= 8 && z <= 9;
+    const pane = y >= 5 && y <= 9 && (z !== 17 && (x >= 7 && x <= 10) || x >= 0 && z >= 7 && z <= 10 && (!x || x === 17));
+    if (y === 14) timber(x0 + x, y, z0 + z, .62); else if (wall && pane) put(x0 + x, y, z0 + z, GLASS); else if ((wall && !door) || post) timber(x0 + x, y, z0 + z);
+  }
+};
+const same = (name, need, lose, f) => f();   // stands in for track where an activity is only being looked at
+
+const PIER = [86, 115, 143, 172, 200, 229];
+function span(part) {   // a road bridge. part 0: the abutments, ramps and six pairs of piers. part 1: the deck and the steel truss over it.
+  // Nothing here is more than 22 blocks sideways from something that goes straight down to the ground: that is as far as the solver lets concrete or steel reach.
+  B.PX = B.PZ = 0; const Z0 = 150, Z1 = 169, Y = 34;
+  if (!part) {
+    for (const [a, s] of [[59, -1], [260, 1]]) {
+      afill(Math.min(a, a + s * 19), Math.max(a, a + s * 19), 0, Y + 1, Z0, Z1, CONC, .8);
+      for (let k = 0; k <= Y; k += 2) { const x = a + s * (20 + k); afill(Math.min(x, x + s), Math.max(x, x + s), 0, Y - k, Z0, Z1, CONC, .8); }
+    }
+    for (const px of PIER) { for (const pz of [Z0 + 2, Z1 - 5]) afill(px, px + 3, 0, Y - 3, pz, pz + 3, CONC); afill(px, px + 3, Y - 2, Y - 1, Z0, Z1, CONC, .9); }
+    return;
+  }
+  afill(60, 259, Y, Y + 1, Z0, Z1, CONC, .62);
+  B.paint = [.5, .2, .14];
+  for (const z of [Z0, Z1]) {
+    afill(60, 259, Y + 2, Y + 3, z, z, STEEL); afill(60, 259, Y + 18, Y + 19, z, z, STEEL);
+    for (const x of [60, ...PIER.map(p => p + 1), 258]) {   // a post over each pier, and a strut rising from its foot to the top chord on each side. Rising, because a block is held from below or from the side, never from above
+      afill(x, x + 1, Y + 4, Y + 17, z, z, STEEL);
+      for (let k = 1; k <= 13; k++) for (const s of [-1, 1]) { const dx = x + s * k + (s > 0 ? 1 : 0); if (dx >= 60 && dx <= 259) { put(dx, Y + 3 + k, z, STEEL); put(dx, Y + 4 + k, z, STEEL); } }
+    }
+  }
+  for (const x of [60, ...PIER.map(p => p + 1), 258]) afill(x, x + 1, Y + 18, Y + 19, Z0, Z1, STEEL);
+  B.paint = [.78, .62, .16]; afill(118, 131, Y + 2, Y + 8, 153, 158, STEEL); afill(132, 136, Y + 2, Y + 6, 153, 158, STEEL);   // a lorry caught on the deck
+  B.paint = [.2, .34, .5]; afill(196, 205, Y + 2, Y + 5, 161, 165, STEEL);
+}
+
+function undermine(t) {   // a tower to strip, with a water tank on its roof that has to stay there
+  const ox = 148, oz = 148, top = 8 * H;
+  t('Tower', .2, 0, () => tower(ox, oz, 24, 24, 8));
+  t('Roof tank', 0, .3, () => {
+    B.PX = ox; B.PZ = oz; B.paint = [.3, .42, .5];
+    for (const x of [7, 15]) for (const z of [7, 15]) afill(x, x + 1, top + 1, top + 6, z, z + 1, STEEL);
+    for (let y = top + 7; y <= top + 15; y++) for (let z = 6; z <= 17; z++) for (let x = 6; x <= 17; x++) if (y === top + 7 || y === top + 15 || x === 6 || x === 17 || z === 6 || z === 17) put(x, y, z, STEEL);
+  });
+  B.PX = B.PZ = 0;
+}
+
+function depot(t) {   // a tank farm: twenty tanks of fuel in steel jackets, the rows joined by fuel lines along the ground
+  B.PX = B.PZ = 0;
+  t('Tank farm', .5, 0, () => {
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+      const x = 104 + i * 28, z = 116 + j * 28; B.paint = [.62, .62, .6];
+      for (let y = 0; y <= 11; y++) for (let a = -4; a <= 5; a++) for (let b = -4; b <= 5; b++) { const r = Math.hypot(a - .5, b - .5); if (r < 5.2) put(x + a, y, z + b, r > 3.9 || y === 11 ? STEEL : FUEL); }
+      if (i < 4) afill(x + 6, x + 23, 0, 1, z, z + 1, FUEL);
+    }
+  });
+}
+
+function dropzone(t) {   // a high-rise with a house a few steps off each of its sides
+  B.brick = BRICKS[3]; t('High-rise', .6, 0, () => highrise(135, 135, 51, 51, 9, 16, BRICK, [[6, 7]]));
+  [[87, 144, 'West house'], [202, 144, 'East house'], [144, 87, 'North house'], [144, 202, 'South house']].forEach(([x, z, n], k) => { B.brick = BRICKS[k % BRICKS.length]; t(n, 0, .3, () => house(x, z)); });
+  B.PX = B.PZ = 0; B.brick = BRICKS[0];
+}
+
+function proving() {   // one of everything to shoot at
+  B.PX = B.PZ = 0; B.paint = [.36, .4, .46]; B.brick = BRICKS[1];
+  [CONC, BRICK, WOOD, GLASS, STEEL].forEach((m, i) => afill(58 + i * 42, 87 + i * 42, 0, 19, 150, 153, m));   // a wall of each material
+  cabin(60, 84); house(104, 70); B.PX = B.PZ = 0; tower(166, 66, 24, 24, 4); B.PX = B.PZ = 0;
+  for (let y = 0; y <= 16; y++) for (let z = 78; z <= 100; z++) for (let x = 220; x <= 250; x++) { const e = (x === 220 || x === 250) + (z === 78 || z === 100) + (y === 16); if (e > 1) put(x, y, z, STEEL); else if (e) put(x, y, z, GLASS); }   // a glasshouse on a steel frame
+  for (const [x, z] of [[88, 190], [160, 196], [232, 190]]) afill(x, x + 3, 0, 4, z, z + 3, FUEL);
+  [70, 112, 154, 196, 238].forEach((x, k) => car(x, 222, true, CARS[k % CARS.length])); B.PX = B.PZ = 0;
+}
+
+function killfloor() {   // open ground, low walls to fight from, drums to light, a firing step and four gun posts of your own
+  B.PX = B.PZ = 0; B.paint = [.3, .32, .3];
+  for (const [x0, x1, z0, z1] of [[128, 150, 118, 119], [170, 192, 118, 119], [128, 150, 200, 201], [170, 192, 200, 201], [118, 119, 128, 150], [118, 119, 170, 192], [200, 201, 128, 150], [200, 201, 170, 192]]) afill(x0, x1, 0, 5, z0, z1, CONC, .9);
+  for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6 + .26, x = Math.round(160 + Math.cos(a) * 74), z = Math.round(160 + Math.sin(a) * 74); afill(x, x + 1, 0, 4, z, z + 1, FUEL); }
+  for (const [sx, sz] of [[134, 134], [186, 134], [134, 186], [186, 186]]) { afill(sx - 3, sx + 3, 0, 1, sz - 3, sz + 3, CONC); afill(sx - 1, sx + 1, 2, 10, sz - 1, sz + 1, STEEL); hooks.addTurret(1, sx, 10, sz, true); }
+  afill(152, 167, 0, 7, 152, 167, CONC, .85); for (let k = 0; k < 4; k++) afill(152, 167, 0, 5 - 2 * k, 168 + 2 * k, 169 + 2 * k, CONC, .85);   // the firing step in the middle, with stairs up its south side
+}
+
+function volcano() {   // a cone of dark rock with a lake of lava in its crater, and a timber village at its foot
+  B.PX = B.PZ = 0; const cx = 160, cz = 110;   // solid below the crater: a hollow cone leans in further than the solver lets rock reach sideways
+  for (let y = 0; y <= 64; y++) { const r1 = Math.round(54 - y * .6); for (let dz = -r1; dz <= r1; dz++) for (let dx = -r1; dx <= r1; dx++) { const d = Math.hypot(dx, dz); if (d <= r1 && (y < 50 || d > r1 - 5)) put(cx + dx, y, cz + dz, CONC, .34 + .14 * hash3(dx, y, dz)); } }
+  for (let y = 50; y <= 60; y++) { const r = Math.round(54 - y * .6) - 5; for (let dz = -r; dz <= r; dz++) { const w = Math.floor(Math.sqrt(r * r - dz * dz)); matter.fill(2, cx - w, cx + w, y, y, cz + dz, cz + dz); } }   // the lake, row by row, so none of it is put down outside the rim
+  // Lava runs down a slope and then lies one block deep on flat ground, so the village stands right at the foot of the cone where the pool will reach it
+  for (const [x, z] of [[151, 170], [116, 166], [186, 166], [130, 194], [172, 194]]) cabin(x, z);
+  for (const [x, z, h] of [[142, 172, 19], [176, 174, 17], [104, 176, 21], [212, 176, 18], [160, 198, 20], [118, 204, 17], [200, 204, 22]]) tree(x, z, h);
+  for (const [x, z] of [[146, 190], [196, 188]]) afill(x, x + 1, 0, 3, z, z + 1, FUEL);
+}
+
 export const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
@@ -522,6 +618,14 @@ export const SCENES = [
   { name: 'Outbreak', build: outbreak, spawn: [160, 182, 160, 300], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1, mist: true },   // zom: the waves are the dead; tod: it is dusk here
   { name: 'Dead city', build: deadcity, spawn: [320, 556, 320, 300], ext: 100, mission: true, waves: true, zom: true, clear: 110, grid: 640, tod: 1, mist: true,
     zw: DWAVES, rest: 24, near: true, boss: true, lots: [DLOT, DLOTW] },   // zw: its own waves; near: they come in round you, not at the edge of the site; boss: the last wave brings the titan
+  // act: an activity's site. Listed under Activities, not under Free play
+  { name: 'Span', build: () => { span(0); span(1); }, spawn: [160, 96, 160, 160], ext: 48, clear: 205, act: true },
+  { name: 'Undermine', build: () => undermine(same), spawn: [160, 104, 160, 160], act: true },
+  { name: 'Chain reaction', build: () => depot(same), spawn: [160, 262, 160, 160], ext: 48, clear: 205, env: 'desert', act: true },
+  { name: 'Controlled drop', build: () => dropzone(same), spawn: [160, 290, 160, 160], ext: 48, clear: 205, act: true },
+  { name: 'Killing floor', build: killfloor, spawn: [160, 176, 160, 60], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1, mist: true, zw: [60, 90, 120, 150], rest: 30, cash: 1500, act: true },   // cash: what you start with
+  { name: 'Proving ground', build: proving, spawn: [160, 262, 160, 150], ext: 48, clear: 205, env: 'desert', act: true },
+  { name: 'Volcano', build: volcano, spawn: [160, 268, 160, 110], ext: 48, clear: 205, act: true },
 ];
 
 export const CAMP = [
@@ -540,6 +644,20 @@ export const CAMP = [
   { name: 'Daybreak', site: 11, brief: 'Take the frame north. Break the three sirens, then kill what answers them.', w: [], can: '', start: 'brute', hull: true, par: [240, 420] },
 ];
 for (const c of CAMP) Object.assign(c, TALE[c.name]);   // the story each job carries: briefing, radio lines, what it leaves behind
+
+// ───────────────────────── the activities list: a site, and a job where there is something to win
+const AJOB = { can: 'EQ', w: [0], stress: true, act: true };
+export const ACTV = [
+  { name: 'Span', note: 'Six charges, one bridge', job: { ...AJOB, brief: 'Six charges, and the hammer will not swing on this job. Drop three tenths of the deck with them.', w: [], ammo: 6, limit: 150, par: [45, 90], build: () => { span(0); track('Deck', .3, 0, () => span(1)); } } },
+  { name: 'Undermine', note: 'Strip it, keep the tank up', job: { ...AJOB, brief: 'Take a fifth of the tower away without dropping the water tank off its roof.', limit: 300, par: [90, 160], build: () => undermine(track) } },
+  { name: 'Chain reaction', note: 'One rocket, twenty tanks', job: { ...AJOB, brief: 'One rocket. Take out half the tank farm with it. Pick your tank.', w: [1], can: '', stress: false, ammo: 1, limit: 60, par: [12, 25], build: () => depot(track) } },
+  { name: 'Controlled drop', note: 'Miss the four houses', job: { ...AJOB, brief: 'Bring the high-rise down and leave the house on each side of it standing.', limit: 300, par: [100, 180], build: () => dropzone(track) } },
+  { name: 'Killing floor', note: 'Four huge waves, a fortune in traps', brief: 'Four waves, the last of them a hundred and fifty strong, and fifteen hundred to spend on traps before they come.' },
+  { name: 'Proving ground', note: 'One of everything to shoot', brief: 'A wall of each material, a cabin, a house, a tower, a glasshouse, fuel and cars. Nothing to win. Every weapon and machine.' },
+  { name: 'Volcano', note: 'Lava over a timber village', brief: 'A lake of lava sits in the crater. Break the rim and see where it runs.' },
+  { name: 'Matter lab', note: 'Sand, water, lava, fire', brief: 'A sand silo, a water tank, a crucible of lava and a hose that sprays all three.' },
+];
+for (const a of ACTV) { a.site = SCENES.findIndex(s => s.name === a.name); if (a.job) a.job.name = a.name; }
 
 // ───────────────────────── skirmish: one of five sets of rules, on a site of your choosing
 export const SKI = SCENES.length;   // the slot a skirmish writes its site into. Never listed

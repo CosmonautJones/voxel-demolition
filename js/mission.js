@@ -10,7 +10,7 @@ import { tone, boom, sample, voice } from './audio.js';
 import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP, SKI, SKDIFF } from './buildings.js';
-import { explode, aimP, aim, shots, shoot } from './weapons.js';
+import { explode, aimP, aim, shots, shoot, charges, detQueue } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
 
@@ -583,8 +583,8 @@ export function stepMines() {
 // ───────────────────────── mission lifecycle
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
-  M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = 200; M.q = []; M.hq = null;
-  M.dmg = SCENES[S.level].dmg || 1; RQ.length = 0; radT = 0; if (C && C.radio) for (const r of C.radio) r.done = false;
+  M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = SCENES[S.level].cash || 200; M.q = []; M.hq = null;
+  M.dmg = SCENES[S.level].dmg || 1; M.ammo = C && C.ammo || -1; M.dryT = 0; RQ.length = 0; radT = 0; if (C && C.radio) for (const r of C.radio) r.done = false;
   M.wn = M.zom ? (SCENES[S.level].zw || ZWAVES).length : WAVES.length; M.thin = M.boss = 0; M.broke = false; if (M.zom) for (let i = 0; i < npcN; i++) zomBorn(i);
   if (M.waves && !M.zom && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
   for (const s of SQ) { s.alert = s.rout = s.run = s.n0 = 0; s.seen = 99; s.gren = 5; } for (let i = 0; i < npcN; i++) { const s = SQ[nP[i * NS + 10]]; s.n0++; s.cx += (nP[i * NS] - s.cx) / s.n0; s.cz += (nP[i * NS + 2] - s.cz) / s.n0; } for (const s of SQ) s.n = s.n0; nav.fldT = nav.callT = 0; nav.fldC = -1;
@@ -597,8 +597,9 @@ export function missionEnd(win, why) {
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
     S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
-    if (C && C.sk) {   // a skirmish with a job: the time is the score, and the best is the shortest
-      const key = 't' + S.skKey, was = S.best[key] || 0, rec = win && (!was || t < was), mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`; if (rec) { S.best[key] = t; save(); }
+    if (C && (C.sk || C.act)) {   // a skirmish or an activity with a job: the time is the score, and the best is the shortest
+      const key = 't' + (C.act ? 'a.' + C.name : S.skKey), was = S.best[key] || 0, rec = win && (!was || t < was), mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`; if (rec) { S.best[key] = t; save(); }
+      if (C.act) { const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1; resEl.textContent = win ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s.${rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.'}` : `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`; hooks.drawMenu(); return; }
       resEl.textContent = `${C.name} on ${SCENES[S.level].name}, ${SKDIFF[S.sk.diff].toLowerCase()}: ${win ? 'won in ' + clock : 'lost after ' + clock + (why ? ', ' + why.toLowerCase() : '')}.${win ? rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.' : ''} Start goes again.`;
       hooks.drawMenu(); return;
     }
@@ -815,6 +816,7 @@ export function stepMission(dt) {
       }
       if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
       else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');
+      else if (!M.ammo && !charges.length && !detQueue.length && !shots.length && M.t - (M.dryT = M.dryT || M.t) > 12) missionEnd(false, 'NOTHING LEFT TO FIRE');   // the ration is spent and the dust has had time to settle
       else if (M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
     }
   }

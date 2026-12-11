@@ -9,7 +9,7 @@ import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks } from './physics.js';
-import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE } from './buildings.js';
+import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV } from './buildings.js';
 import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
@@ -74,6 +74,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
   if (S.mode === 'tank') { if (btn === 0) S.firing = true; return; }
   if (S.mode === 'jet') { if (btn === 0) S.firing = true; else if (btn === 2) jetNuke(); return; }
   if (S.weapon === 0) {
+    if (mission.on && mission.c && !mission.c.w.includes(0)) { say('NOT ON THIS JOB', 1); return; }   // a job that allows no weapon at all leaves the hammer in your hand, but not to swing
     if (S.swing) return;
     if (btn === 0) S.swing = { t: 0, dur: .28, heavy: false, hit: false };
     else if (btn === 2) S.swing = { t: 0, dur: .5, heavy: true, hit: false };
@@ -410,7 +411,7 @@ export function drawHud() {
     const M = mission, r = M.limit ? Math.max(0, Math.ceil(M.limit - M.t)) : -1;
     objEl.innerHTML = (M.waves && M.begun ? `<span>Wave ${Math.max(1, M.wave)} of ${M.wn}</span><span>${M.rest > 0 ? 'Next in ' + Math.ceil(M.rest) : M.foe + ' left'}</span><span class="keep">Cash ${M.cash}</span>${mates.some(m => m.st < 3) ? `<span class="keep">Squad ${mates.filter(m => !m.st).length} of ${mates.filter(m => m.st < 3).length}${squad.hold ? ', holding' : ''}</span>` : ''}` : '') + (r < 0 ? '' : `<span${r < 20 ? ' class="warn"' : ''}>${(r / 60) | 0}:${String(r % 60).padStart(2, '0')}</span>`)
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
-      + (M.c && M.c.titan ? '<span>Titan</span>' : '');
+      + (M.c && M.c.titan ? '<span>Titan</span>' : '') + (M.ammo >= 0 ? `<span${M.ammo ? '' : ' class="warn"'}>${M.ammo} left</span>` : '');
   }
   oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oMusic').classList.toggle('on', S.musicOn); hudQ('oTod').textContent = TOD[S.tod].name;
   drawBar();
@@ -441,6 +442,11 @@ export function drawMenu() {
   const free = S.menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
   scenesEl.classList.toggle('free', free);
+  if (S.menuTab === 'act') {
+    const mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`, on = S.actC || S.camp < 0 && S.level === ACTV[S.act].site ? S.act : -1;
+    scenesEl.innerHTML = ACTV.map((a, i) => { const b = S.best['ta.' + a.name], w = S.best[a.site], st = a.job && b ? (b <= a.job.par[0] ? 3 : b <= a.job.par[1] ? 2 : 1) : 0; return `<button class="col${i === on ? ' on' : ''}" data-a="${i}"><b>${a.name}</b><span>${st ? '★'.repeat(st) + '☆'.repeat(3 - st) + ' ' + mmss(b) : w ? 'Best ' + w.toLocaleString('en-US') : a.note}</span></button>`; }).join('');
+    ledeEl.textContent = on < 0 ? 'Eight things to do with the engine. Four have something to win.' : ACTV[on].job ? ACTV[on].job.brief : ACTV[on].brief; storyEl.hidden = true; return;
+  }
   if (S.menuTab === 'sk') {
     const k = S.sk, m = SKMODES[k.mode], mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`;
     const seg = (label, key, names, vals) => `<div class="seg"><span>${label}</span>${names.map((n, i) => { const v = vals ? vals[i] : i; return `<button data-o="${key}:${v}"${k[key] === v ? ' class="on"' : ''}>${n}</button>`; }).join('')}</div>`;
@@ -449,15 +455,16 @@ export function drawMenu() {
       + seg('Difficulty', 'diff', SKDIFF) + (m.opts.includes('squad') && k.site !== 11 ? seg('Squad', 'squad', ['None', 'Three', 'Six'], [0, 3, 6]) : '') + (m.opts.includes('ride') ? seg('Start', 'ride', SKRIDE) : '') + (m.opts.includes('boss') ? seg('Last wave', 'boss', ['No titan', 'Titan'], [0, 1]) : '');
     ledeEl.textContent = m.brief; storyEl.hidden = true; return;
   }
-  scenesEl.innerHTML = free ? SCENES.slice(0, SKI).map((c, i) => `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
+  scenesEl.innerHTML = free ? SCENES.slice(0, SKI).map((c, i) => c.act ? '' : `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')
     : CAMP.map((c, i) => { const act = ACTS.find(a => a.from === i), open = !i || S.stars[i - 1] > 0 || S.stars[i] > 0 || c.open, n = S.stars[i] || 0; return (act ? `<h3>${act.name}</h3>` : '') + `<button data-i="${i}"${S.camp === i ? ' class="on"' : ''}${open ? '' : ' disabled'}><b>${i + 1}. ${c.name}</b><span>${open ? '★'.repeat(n) + '☆'.repeat(3 - n) : 'Locked'}</span></button>`; }).join('');
   ledeEl.textContent = free ? 'Every block comes down. Pick a site.' : S.camp >= 0 ? CAMP[S.camp].brief : 'Twelve jobs in four acts. Each one opens the next.';
   const tale = !free && S.camp >= 0 && CAMP[S.camp].story; storyEl.hidden = !tale; storyEl.textContent = tale || '';
 }
 scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
+  if (S.menuTab === 'act') hooks.setActivity(+d.a);
+  else if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
   else if (S.menuTab === 'free') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
-tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else drawMenu(); } });
+tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act); else drawMenu(); } });
 
 // ───────────────────────── touch controls
 if (touchUI) {

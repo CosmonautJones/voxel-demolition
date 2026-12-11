@@ -12,6 +12,7 @@ export const mission = {
   on: false, begun: false, over: false, win: false, t: 0, targets: [],
   kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0,
   c: null, hull: true, limit: 0, waves: false, zom: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
+  ammo: -1, dryT: 0,   // shots and charges left on a job that rations them (-1: no ration), and when you ran dry
   wn: 8, thin: 0, broke: false, boss: 0,   // waves on this site; sirens silenced; all of them silenced; the last wave's titan: 1 due, 2 here
 };
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
@@ -36,6 +37,7 @@ export const S = {
   stars: [],
   glowOn: !touchUI,
   musicOn: true,
+  act: 0, actC: null,   // the activity you last chose, and its job
   sk: { mode: 0, site: 4, diff: 1, squad: 3, ride: 0, boss: 0 }, skKey: '', skC: null,   // the skirmish you last set up, the name its best is kept under, and its job
   best: {},      // the best score on each wave site, by its number
 
@@ -146,6 +148,7 @@ export const hooks = {
   setLevel: () => {},
   setMission: () => {},
   setSkirmish: () => {},
+  setActivity: () => {},
 };
 
 // Timers
@@ -160,7 +163,8 @@ try {
   const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
   if (sv && typeof sv === 'object') {
     if (Array.isArray(sv.stars)) { S.stars = sv.stars; if (sv.cv !== 2) { const o = sv.stars, n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs
-    if (sv.tab === 'free' || sv.tab === 'sk') S.menuTab = sv.tab;
+    if (sv.tab === 'free' || sv.tab === 'sk' || sv.tab === 'act') S.menuTab = sv.tab;
+    if (Number.isInteger(sv.act) && sv.act >= 0) S.act = sv.act;
     if (sv.sk && typeof sv.sk === 'object') for (const key of Object.keys(S.sk)) if (Number.isFinite(sv.sk[key])) S.sk[key] = sv.sk[key];
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
     if (typeof sv.music === 'boolean') S.musicOn = sv.music;
@@ -176,7 +180,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, cv: 2, tab: S.menuTab, sk: S.sk, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
+      stars: S.stars, cv: 2, tab: S.menuTab, sk: S.sk, act: S.act, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

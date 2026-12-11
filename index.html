@@ -131,6 +131,7 @@
   body.touch #touch,body.touch #start details.tc{display:block}
   body.touch #start details.kb{display:none}
   body:has(#start:not([style*="none"])) :is(#hud,#boss,#note,#radio,#dock,#touch,#cross,#lock,#dir,#feed,#markers){visibility:hidden}   /* the menu has the screen to itself */
+  body.touch #tabs button{padding:0 9px;font-size:15px}
   body.touch #start h1{font-size:40px} body.touch #lede{margin:4px 0 10px;font-size:16px}
   body.touch #pill,body.touch #bar{pointer-events:auto} body.touch #bar .slot{width:44px;height:44px;pointer-events:none}   /* the row itself takes the finger, so a slide along it keeps working while the slots are redrawn */
   body.touch #bar .slot u{display:none}
@@ -190,7 +191,7 @@
 <div id="start"><div id="card">
   <p id="res" hidden></p>
   <h1>Demolition</h1>
-  <div id="tabs"><button data-t="camp">Campaign</button><button data-t="sk">Skirmish</button><button data-t="free">Free play</button></div>
+  <div id="tabs"><button data-t="camp">Campaign</button><button data-t="sk">Skirmish</button><button data-t="act">Activities</button><button data-t="free">Free play</button></div>
   <p id="lede"></p>
   <p id="story" hidden></p>
   <div id="scenes"></div>
@@ -226,8 +227,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=26","./js/audio.js":"./js/audio.js?v=26","./js/buildings.js":"./js/buildings.js?v=26","./js/cinema.js":"./js/cinema.js?v=26","./js/constants.js":"./js/constants.js?v=26","./js/fx.js":"./js/fx.js?v=26","./js/matter.js":"./js/matter.js?v=26","./js/mission.js":"./js/mission.js?v=26","./js/physics.js":"./js/physics.js?v=26","./js/render.js":"./js/render.js?v=26","./js/state.js":"./js/state.js?v=26","./js/story.js":"./js/story.js?v=26","./js/ui.js":"./js/ui.js?v=26","./js/vehicles.js":"./js/vehicles.js?v=26","./js/weapons.js":"./js/weapons.js?v=26","./js/world.js":"./js/world.js?v=26"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=27","./js/audio.js":"./js/audio.js?v=27","./js/buildings.js":"./js/buildings.js?v=27","./js/cinema.js":"./js/cinema.js?v=27","./js/constants.js":"./js/constants.js?v=27","./js/fx.js":"./js/fx.js?v=27","./js/matter.js":"./js/matter.js?v=27","./js/mission.js":"./js/mission.js?v=27","./js/physics.js":"./js/physics.js?v=27","./js/render.js":"./js/render.js?v=27","./js/state.js":"./js/state.js?v=27","./js/story.js":"./js/story.js?v=27","./js/ui.js":"./js/ui.js?v=27","./js/vehicles.js":"./js/vehicles.js?v=27","./js/weapons.js":"./js/weapons.js?v=27","./js/world.js":"./js/world.js?v=27"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=26"></script>
+<script type="module" src="./js/main.js?v=27"></script>
 </body>
 </html>

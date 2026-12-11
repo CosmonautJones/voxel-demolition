@@ -127,6 +127,34 @@ Difficulty (easy, normal, hard) scales the damage you take to 0.6, 1 or 1.6 time
 
 Checked by script only: each of the five starts, runs and ends with its result and best. None of the numbers has been tuned by play, and a squad on Hold the line is not shot at by soldiers, so it is stronger there than it should be.
 
+## Activities
+
+The fourth tab on the menu. Eight small sites, each built to show one thing the engine does. Four have something to
+win, scored by time with three stars, and four are toys.
+
+| Activity | What it is |
+| --- | --- |
+| Span | A road bridge on six pairs of piers under a steel truss. Six charges, no hammer: drop three tenths of the deck |
+| Undermine | An eight-storey tower with a water tank on its roof. Take a fifth of the tower away and keep the tank up there |
+| Chain reaction | Twenty fuel tanks in steel jackets, the rows joined by fuel lines. One rocket: take out half the farm |
+| Controlled drop | A high-rise with a house a few steps off each side. Bring it down and leave all four houses standing |
+| Killing floor | Four waves of the dead, 60, 90, 120 and 150 strong, four gun posts of your own and 1,500 to spend on traps |
+| Proving ground | A wall of each material, a cabin, a house, a tower, a glasshouse, fuel and cars. Every weapon, nothing to win |
+| Volcano | A cone of rock with a lake of lava in its crater and a timber village at its foot. Break the rim |
+| Matter lab | The sand silo, water tank and lava crucible from Free play |
+
+A job can ration what you fire (`ammo` on the job): each charge planted and each rocket counts, a chip on the HUD shows
+what is left, and the job fails twelve seconds after the last one is spent if the target still stands.
+
+Two things the sites had to respect, both rules of the structural solver. A block can hang at most 22 blocks sideways
+from something that goes straight down to the ground, so the bridge has a pier every 29 blocks; and a block is held from
+below or from the side, never from above, so the truss struts rise from the foot of each post. Lava runs down a slope
+and then lies one block deep on flat ground, which is why the village stands at the foot of the cone.
+
+Checked by script only: every site stands still at the start, and each of the four jobs was won once (six charges on
+three pairs of piers; twenty charges on the tower's wall panels; a blast on a middle tank; sixteen charges on the
+high-rise's ground-floor columns). The times for three stars are guesses, and nobody has played these by hand.
+
 ## The stronghold
 
 The largest site: a walled fortress 112 m across on a 128 × 128 m map, four times the area of every other site and about 411,000 blocks. A stepped citadel 36 m high stands in a keep at the middle. Round it are an airfield with three hangars, a control tower and aircraft parked on the apron, a depot of six fuel tanks, a radar, six barracks, a town quarter and a glass ministry tower, with low walls to fight from across the open ground. It is held by 140 soldiers in sixteen squads, eight gun towers, five missile launchers, four trucks and three tanks. The citadel, the hangars, the fuel depot and the radar are the targets; the parked aircraft burn like any other vehicle. It is also in Free play.

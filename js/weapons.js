@@ -62,6 +62,7 @@ for (let k = 0; k < 5; k++) {
 
 export function plantChargeAt(x, y, z) {
   if (charges.length + detQueue.length >= 90) return;
+  if (mission.on && mission.ammo >= 0) { if (!mission.ammo) { hooks.say('NONE LEFT', 1); return; } mission.ammo--; }   // a job that rations them
   const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.rotation.y = pl.yaw;
   scene.add(m); charges.push(m); if (!sample('charge_plant', .4, { x, y, z }, .05)) boom(.12, 4000, .04, { x, y, z }, 0.05);
 }
@@ -394,6 +395,7 @@ export function fire() {
   cool[S.weapon] = CD[S.weapon] + (S.weapon === 10 ? Math.max(-.05, cool[10]) : 0);   // the machine gun carries what was left of the last wait, so its rate holds whatever the frames do
   const t = aim(500), d = aimD, o = camera.position;
   if (S.weapon === 1) {
+    if (mission.on && mission.ammo >= 0) { if (!mission.ammo) { hooks.say('NONE LEFT', 1); return; } mission.ammo--; }
     tv.set(1, 0, 0).applyQuaternion(camera.quaternion);
     const sx = .3 * (1 - .7 * S.adsT), mx = o.x + d.x * .9 + tv.x * sx, my = o.y + d.y * .9 - .22 + .1 * S.adsT, mz = o.z + d.z * .9 + tv.z * sx;
     shoot(0, mx, my, mz, d.x * 60, d.y * 60, d.z * 60, 1.7, t >= 0 ? aimP.clone() : null);
