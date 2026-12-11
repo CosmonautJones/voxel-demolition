@@ -449,9 +449,40 @@ be told from run to run: the first nuke drew 57.1 to 58.8 frames a second on the
 frames and a worst of 50 to 83 ms, but for one load of 52.6 with 24 and a worst of 100. With timers in the frame, the
 long ones all fall in the first second and are solver passes: the frame of the blast itself is a 26 to 31 ms pass and
 10 to 14 ms of drawing, and the others are passes of 16 to 37 ms. Making those shorter means spreading one pass over
-several frames, which has not been done. An all-out war with
+several frames, which was not done then (the look now has a frame of its own: see below). An all-out war with
 120 a side costs 0.07 ms a step (worst 4.4 ms, when the paths are first worked out), the same as before the truer hit
 shapes.
+
+**Four more changes, from timing the solver's own parts on the two biggest sites.** A solve has four parts: the
+support pass over the changed tile, the look at the stress in the structures it touched, the search for what is no
+longer held, and letting that go. On Metropolis (537,000 voxels) the search was a third of all solver time, the look
+another third, and every step over a frame's budget was a solve.
+
+- **The search reads only what lies over the changed tile.** It used to read every voxel on the site after every
+  solve. Each 1,024 voxels now keep the footprint they lie within, and a group outside the re-solved footprint is
+  skipped. The whole site is still read when a look has let part of a structure go, and every sixteenth solve.
+- **The look waits for the next frame.** Support pass and look together were 14 to 20 ms for a 100,000-voxel tower.
+  The support pass runs on one frame, with whatever it lets go, and the look on the next.
+- **A delayed look stops at 120,000 voxels.** Looks put off after loose matter moves used to fall due together, a
+  district's worth in one frame (44 and 51 ms in two runs). The rest now wait for the following frames.
+- **A fresh site is looked at three more times while it loads.** The first look after a page loads ran in code the
+  browser had not yet made fast: 29 ms for the part that takes 2.5 ms a few looks later, and it landed on the first
+  blast. The three looks take about 200 ms on the biggest site, once a page.
+
+Ten 3.5 m blasts over ten seconds on Metropolis, four runs on the old code and four on the new, script time in a
+background pane: steps over 12 ms went from 27 to 68 a run (44 on average) to 13 to 25 (18), steps over 16.7 ms from
+12 to 34 (19) to 3 to 15 (9). In the two runs of each that timed the parts, solver time went from 1,708 and 1,883 ms
+to 1,137 and 1,418, and the step of the first blast from 38 and 63 ms to 21 and 19. On the Stronghold the one run with all four had no step over 16.7 ms (three or four
+before) and 832 ms of solver time against 1,085 to 1,616. The worst step is hardly better, 42 to 49 ms against 47 to
+63: it is the frame a whole building of 60,000 to 80,000 voxels is let go as one body, which these do not touch, and
+a look at a 100,000-voxel tower is still 8 to 15 ms.
+
+These change when a look happens, by a frame or two, so the grids are not the same voxel for voxel as the three above
+were. What was compared is where things end up: on Metropolis the voxels standing once everything has landed were
+530,930 to 550,993 over three old runs and 532,912 to 571,066 over five new ones; thirteen smaller sites and
+activities ended close (11,264 old and 10,477 new on the Office block, 204,659 and 204,537 on the Volcano), though how
+far two runs of the same code differ there was not measured; and on every one of them no voxel was left hanging
+without support. None of this was measured in a visible window, and nobody has played it.
 
 ## Known limits
 

@@ -8,7 +8,7 @@ import { S, pl, mission, hero, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
 import { boom, boomThrottled, playMatImpact, playMatBatch, playSlam, sample } from './audio.js';
 import {
-  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1,
+  W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1, hk,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
 import { emit, shed, puff } from './fx.js';
@@ -27,6 +27,8 @@ export const worstS = new Float32Array(LS.max);
 const bX = new Int16Array(LS.max), bZ = new Int16Array(LS.max), bM = new Uint8Array(LS.max);   // each bearing voxel's column and material, worked out once a section
 const BS = BEAR.map(b => b * STRENGTH);                                                        // what a voxel of each material can bear
 const cb = new Int32Array(LAYERS.reduce((n, L) => n + L.max, 0)), cEnd = [];
+const LOOK_MAX = 120000; let lookAcc = 0;   // a look takes on no further footprint once it holds this many voxels: the rest wait for the next frame
+let warmN = 0, tipped = false, gatherN = 0;   // warmN: voxels looked at so far to warm the code up; tipped: a look has let part of a structure go; gatherN: solves counted
 const PUT_OFF = 1.5; let lookWait = PUT_OFF;   // how long a put-off look waits: longer after one that proved dear   // seconds a look at the sections waits when only loose matter has moved                   // every structure's voxels end to end, and where each one stops
 
 export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) with load / strength, returns the peak
@@ -51,7 +53,7 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
   return peak;
 }
 
-export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, four numbers each, looked at in the same pass
+export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, four numbers each, looked at in the same pass; returns how many of its numbers were used
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
   const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, kill = [], yUse = W.yUse;
   let peak = -1, peakX = 0, peakY = 0, peakZ = 0, cn = 0; cEnd.length = 0;
@@ -79,7 +81,7 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
     if (seenHas(i0) || LOOSE[mat[i0]] || sup[i0] <= 0) continue;
     grow(i0);
   } };
-  seed(x0, x1, z0, z1); if (more) for (let k = 0; k < more.length; k += 4) seed(more[k], more[k + 1], more[k + 2], more[k + 3]);
+  seed(x0, x1, z0, z1); let used = 0; if (more) for (; used < more.length && cn < LOOK_MAX; used += 4) seed(more[used], more[used + 1], more[used + 2], more[used + 3]);
   // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel.
   //    The shading is only kept up while the stress view shows it: it was a third of the cost of a look, for colours nobody saw
   const shade = S.stressView;
@@ -115,7 +117,7 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
       if (r > peak) { peak = r; peakX = cx * VS; peakY = (s + .5) * VS; peakZ = cz * VS; }
       if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }
-    if (fail >= 0) { for (let h = c0; h < c1; h++) if (((cb[h] / NXZ) | 0) > fail) sup[cb[h]] = 0; }
+    if (fail >= 0) { tipped = true; for (let h = c0; h < c1; h++) if (((cb[h] / NXZ) | 0) > fail) sup[cb[h]] = 0; }
     else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) kill.push(bearV[j]);
   }
   for (let h = 0; h < cn; h++) seenClr(cb[h]);
@@ -128,6 +130,7 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
     puff(cx, cy, cz, Math.min(14, 3 + (kill.length >> 2)), 1.6, 1.8);
     boom(Math.min(.5, .12 + kill.length / 300), 600, .3, { x: cx, y: cy, z: cz }, 0.04); S.crushT = .07;
   }
+  return used;
 }
 
 // One piece of what has lost its support: every voxel joined to i0, left in cb[0..n) in the order a stack visits them.
@@ -147,18 +150,25 @@ function piece(i0, mat, sup, N) {
 
 export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
-  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false;
-  if (all) { tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
+  let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false, gx0 = 1, gx1 = 0, gz0 = 1, gz1 = 0;
+  if (all) { hk.on = false; tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
   else {
     let first = -1, due = false;
+    // A structural change is re-solved on one frame and its structures are looked at on the next: together they were
+    // 14 to 20 ms for a 100,000-voxel tower, more than a frame has
+    if (hk.on) { hk.on = false; analyse(hk.x0, hk.x1, hk.z0, hk.z1); looked = true; }
+    else {
     for (let k = 0; k < W.TT; k++) if (pX1[k] >= 0) { if (first < 0) first = k; if (S.clock - pT[k] > lookWait) due = true; }
     if (due) {   // looks that were put off fall due together, in one pass over all their footprints: a structure that spans several tiles is looked at once
-      const more = [];
-      for (let k = first + 1; k < W.TT; k++) if (pX1[k] >= 0) { more.push(pX0[k] - 1, pX1[k] + 1, pZ0[k] - 1, pZ1[k] + 1); pX1[k] = -1; }
-      const a0 = performance.now(); analyse(pX0[first] - 1, pX1[first] + 1, pZ0[first] - 1, pZ1[first] + 1, more); pX1[first] = -1;
-      lookWait = clampv((performance.now() - a0) * .12, PUT_OFF, 6); looked = true;   // one that proved dear (a whole mountain under running lava) is asked for less often
+      const more = [], tile = [];   // (up to LOOK_MAX voxels a frame: a whole district's footprints in one pass was 45 to 50 ms)
+      for (let k = first + 1; k < W.TT; k++) if (pX1[k] >= 0) { more.push(pX0[k] - 1, pX1[k] + 1, pZ0[k] - 1, pZ1[k] + 1); tile.push(k); }
+      const a0 = performance.now(), used = analyse(pX0[first] - 1, pX1[first] + 1, pZ0[first] - 1, pZ1[first] + 1, more); pX1[first] = -1;
+      for (let j = 0; j * 4 < used; j++) pX1[tile[j]] = -1;
+      lookAcc += performance.now() - a0; looked = true;
+      if (used >= more.length) { lookWait = clampv(lookAcc * .12, PUT_OFF, 6); lookAcc = 0; }   // one that proved dear (a whole mountain under running lava) is asked for less often
     }
     for (let k = 0; k < W.TT && t < 0; k++) { const q = (W.tNext + k) % W.TT; if (tX1[q] >= 0) t = q; }
+    }
     if (t < 0 && !looked) return false;
     if (t >= 0) {
       dX0 = tX0[t]; dX1 = tX1[t]; dZ0 = tZ0[t]; dZ1 = tZ1[t]; tX0[t] = NX; tX1[t] = -1; tZ0[t] = NZ; tZ1[t] = -1; W.tNext = t + 1;
@@ -167,7 +177,7 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
   }
   if (all || t >= 0) {
   const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
-  let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1, hard = all;
+  let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1, hard = all; gx0 = x0; gx1 = x1; gz0 = z0; gz1 = z1;
   if (t >= 0 && hX1[t] >= 0) { hard = true; tx0 = hX0[t] - 1; tx1 = hX1[t] + 1; tz0 = hZ0[t] - 1; tz1 = hZ1[t] + 1; hX0[t] = NX; hX1[t] = -1; hZ0[t] = NZ; hZ1[t] = -1; }
   for (let y = 0; y < yUse; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
@@ -196,11 +206,26 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
     if (pX1[t] < 0) { pX0[t] = dX0; pX1[t] = dX1; pZ0[t] = dZ0; pZ1[t] = dZ1; pT[t] = S.clock; }
     else { if (dX0 < pX0[t]) pX0[t] = dX0; if (dX1 > pX1[t]) pX1[t] = dX1; if (dZ0 < pZ0[t]) pZ0[t] = dZ0; if (dZ1 > pZ1[t]) pZ1[t] = dZ1; }
   }
-  if (hard) analyse(tx0, tx1, tz0, tz1);   // only structures a structural change touches can have a different section, and only they are looked at now
+  if (all) analyse(tx0, tx1, tz0, tz1);   // only structures a structural change touches can have a different section, and only they are looked at
+  else if (hard) { hk.on = true; hk.x0 = tx0; hk.x1 = tx1; hk.z0 = tz0; hk.z1 = tz1; }
   }
-  // gather everything unsupported, label connected components, release them as rigid bodies
-  const list = [];
-  for (const L of LAYERS) { const cnt = L.m.count, cell = L.cell; for (let c = 0; c < cnt; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }
+  // gather everything unsupported, label connected components, release them as rigid bodies.
+  // Only the re-solved footprint can hold anything newly unsupported, so only the instances lying over it are read: each
+  // 1024 of them keep the footprint they lie within. Reading every instance on the site was a third of the solver's time
+  // on a big one. The whole site is still read when a look has let part of a structure go, and every sixteenth time.
+  const list = [], full = all || tipped || !(++gatherN & 15); tipped = false;
+  for (const L of LAYERS) {
+    const cnt = L.m.count, cell = L.cell, bd = L.bd, bb = L.bb;
+    for (let c = 0, b = 0; c < cnt; b++) {
+      const e = Math.min(cnt, c + 1024), o = b * 4;
+      if (bd[b]) {   // instances came, went or moved: the footprint is worked out again as they are read
+        let ax = NX, bx = -1, az = NZ, bz = -1;
+        for (; c < e; c++) { const i = cell[c], x = i % NX, z = ((i / NX) | 0) % NZ; if (x < ax) ax = x; if (x > bx) bx = x; if (z < az) az = z; if (z > bz) bz = z; if (sup[i] <= 0) list.push(i); }
+        bb[o] = ax; bb[o + 1] = bx; bb[o + 2] = az; bb[o + 3] = bz; bd[b] = 0;
+      } else if (full || (bb[o] <= gx1 && bb[o + 1] >= gx0 && bb[o + 2] <= gz1 && bb[o + 3] >= gz0)) { for (; c < e; c++) if (sup[cell[c]] <= 0) list.push(cell[c]); }
+      else c = e;
+    }
+  }
   if (!list.length) return true;
   let released = 0, rx = 0, ry = 0, rz = 0, glassN = 0, gx = 0, gy = 0, gz = 0;
   for (const i0 of list) {
@@ -233,7 +258,11 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
 }
 
 export function shadeNow() { const pk = S.peakLoad; LS.stress.fill(0); LS.blk.fill(1); LS.dirty = true; solve(true); S.peakLoad = pk; }   // the stress view has just come on: every structure is looked at afresh for its colours, and nothing else is to change
-export function solveAll() { solve(true); const pk = S.peakLoad; for (let n = 0; n < 32 && solve(); n++); S.peakLoad = pk; }
+// A page's first looks at a big structure ran in code the browser had not yet made fast: 29 ms for a 100,000-voxel tower
+// that takes 2.5 ms a few looks later, and it fell on the first blast. A fresh site is looked at a few more times as it
+// loads, until enough has gone through for the fast code to be there.
+function warm() { const pk = S.peakLoad; for (let k = 0; k < 3 && warmN < 1.5e6; k++) { analyse(1, W.NX - 2, 1, W.NZ - 2); warmN += LS.m.count + 1; } S.peakLoad = pk; }
+export function solveAll() { solve(true); warm(); const pk = S.peakLoad; for (let n = 0; n < 32 && solve(); n++); S.peakLoad = pk; }
 
 // ───────────────────────── rigid bodies (falling chunks)
 export const chunks = [];

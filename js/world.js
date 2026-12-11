@@ -73,7 +73,7 @@ export function makeLayer(material, max, shadows, hasStress = false) {
   const m = new THREE.InstancedMesh(hasStress ? boxGeo.clone() : boxGeo, material, 1);
   m.count = 0; m.frustumCulled = false; m.castShadow = shadows; m.receiveShadow = shadows;
   scene.add(m);
-  const L = { m, max, cap: 0, cell: null, dirty: false, blk: null, hasStress, stress: null, stressAttr: null, mt: null, mtAttr: null };   // blk: dirty flags per 1024 instances
+  const L = { m, max, cap: 0, cell: null, dirty: false, blk: null, bd: null, bb: null, hasStress, stress: null, stressAttr: null, mt: null, mtAttr: null };   // blk: dirty flags per 1024 instances
   resizeLayer(L, 65536); return L;
 }
 
@@ -100,6 +100,7 @@ export function resizeLayer(L, cap) {
     L.mt = MT; L.mtAttr = new THREE.InstancedBufferAttribute(MT, 1); m.geometry.setAttribute('aMat', L.mtAttr);   // what each cube is made of, for the surface detail
   }
   L.cap = cap; L.cell = cell; L.blk = new Uint8Array((cap >> 10) + 1);
+  L.bd = new Uint8Array((cap >> 10) + 1).fill(1); L.bb = new Int16Array(((cap >> 10) + 1) * 4);   // bb: the footprint each 1024 instances lie within, for the solver; bd: that footprint is out of date
 }
 
 export const LS = makeLayer(lsMat, 720000, true, true);
@@ -145,7 +146,8 @@ export function touch(x, z, soft) {
   if (x < tX0[t]) tX0[t] = x; if (x > tX1[t]) tX1[t] = x; if (z < tZ0[t]) tZ0[t] = z; if (z > tZ1[t]) tZ1[t] = z;
 }
 
-export function anyDirty() { for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0 || pX1[t] >= 0) return true; return false; }
+export const hk = { on: false, x0: 0, x1: 0, z0: 0, z1: 0 };   // the look a structural change is owed: the solver takes it on the frame after the one that re-solved the support
+export function anyDirty() { if (hk.on) return true; for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0 || pX1[t] >= 0) return true; return false; }
 
 // Ambient occlusion, baked per voxel when a site is built
 export function bakeAO() {
@@ -168,13 +170,13 @@ export function addVox(i, m, h, r, g, b) {
   if (L.stress) { L.stress[c] = 0; L.mt[c] = m; }
   W.sup[i] = 1;                  // counts as held until the solver has looked at its tile
   if (!LOOSE[m]) touch(x, z);    // loose matter lying where it fell cannot take support away from anything: no re-solve needed
-  L.m.count = c + 1; L.blk[c >> 10] = 1; L.dirty = true; return true;
+  L.m.count = c + 1; L.blk[c >> 10] = L.bd[c >> 10] = 1; L.dirty = true; return true;
 }
 
 export function delVox(i) {
   const L = layerOf(W.mat[i]), c = inst(i), last = L.m.count - 1;
   touch(i % W.NX, ((i / W.NX) | 0) % W.NZ);
-  L.blk[c >> 10] = 1;
+  L.blk[c >> 10] = L.bd[c >> 10] = 1;
   if (c !== last) {
     const li = L.cell[last], a = L.m.instanceMatrix.array, ca = L.m.instanceColor.array;
     a[c * 16 + 12] = a[last * 16 + 12]; a[c * 16 + 13] = a[last * 16 + 13]; a[c * 16 + 14] = a[last * 16 + 14];
@@ -190,14 +192,14 @@ export function moveVox(i, j) {   // a loose voxel moves to an empty cell: the s
   const mat = W.mat, NX = W.NX, L = layerOf(mat[i]), c = inst(i), a = L.m.instanceMatrix.array, o = c * 16, x = j % NX, z = ((j / NX) | 0) % W.NZ, y = (j / W.NXZ) | 0;
   mat[j] = mat[i]; W.hp[j] = W.hp[i]; W.sup[j] = 1; mat[i] = AIR; ihDel(i); ihSet(j, c); L.cell[c] = j;
   a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
-  if (y >= W.yUse) W.yUse = y + 1; L.blk[c >> 10] = 1; L.dirty = true;
+  if (y >= W.yUse) W.yUse = y + 1; L.blk[c >> 10] = L.bd[c >> 10] = 1; L.dirty = true;
 }
 
 export function swapVox(i, j) {   // two loose voxels change places (sand sinking through water)
   const mat = W.mat, hp = W.hp, NX = W.NX, NZ = W.NZ, NXZ = W.NXZ;
   const ci = inst(i), cj = inst(j), m = mat[i], h = hp[i], Li = layerOf(m), Lj = layerOf(mat[j]);   // each keeps its own instance, in its own layer
   mat[i] = mat[j]; hp[i] = hp[j]; mat[j] = m; hp[j] = h; ihSet(i, cj); ihSet(j, ci); Li.cell[ci] = j; Lj.cell[cj] = i;
-  for (const [L, c, q] of [[Li, ci, j], [Lj, cj, i]]) { const a = L.m.instanceMatrix.array, o = c * 16; a[o + 12] = (q % NX + .5) * VS; a[o + 13] = (((q / NXZ) | 0) + .5) * VS; a[o + 14] = (((q / NX) | 0) % NZ + .5) * VS; L.blk[c >> 10] = 1; L.dirty = true; }
+  for (const [L, c, q] of [[Li, ci, j], [Lj, cj, i]]) { const a = L.m.instanceMatrix.array, o = c * 16; a[o + 12] = (q % NX + .5) * VS; a[o + 13] = (((q / NXZ) | 0) + .5) * VS; a[o + 14] = (((q / NX) | 0) % NZ + .5) * VS; L.blk[c >> 10] = L.bd[c >> 10] = 1; L.dirty = true; }
 }
 
 export function tintVox(i, r, g, b) { const L = layerOf(W.mat[i]), c = inst(i), C = L.m.instanceColor.array; C[c * 3] = r; C[c * 3 + 1] = g; C[c * 3 + 2] = b; L.blk[c >> 10] = 1; L.dirty = true; }
