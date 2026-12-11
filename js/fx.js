@@ -210,16 +210,16 @@ export function stepTracers(dt) {
 }
 
 // ───────────────────────── blood on the ground: flat squares on the block grid, the oldest painted over once there are enough
-const SPN = 600, spM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c0909, roughness: .32, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SPN);
+const SPN = 1000, _spC = new THREE.Color(), spM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c0909, roughness: .32, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SPN);
 spM.count = 0; spM.frustumCulled = false; spM.receiveShadow = true; scene.add(spM);
 let spI = 0;
 export function splat(x, z, n, spread, dx = 0, dz = 0) {   // n squares round (x, z), thrown the way (dx, dz) points
   for (let k = 0; k < n; k++) {
     const r = Math.random() * spread * 1.6, s = VS * (Math.random() < .3 ? 2 : 1), i = spI++ % SPN;
     const px = (Math.floor((x + dx * r + (Math.random() - .5) * spread) / VS) + (s > VS ? 1 : .5)) * VS, pz = (Math.floor((z + dz * r + (Math.random() - .5) * spread) / VS) + (s > VS ? 1 : .5)) * VS;
-    spM.setMatrixAt(i, _trM.makeScale(s, 1, s).setPosition(px, .012 + (i % 7) * .0006, pz));
+    spM.setMatrixAt(i, _trM.makeScale(s, 1, s).setPosition(px, .012 + (i % 7) * .0006, pz)); spM.setColorAt(i, _spC.setScalar(.6 + Math.random() * .55));   // no two squares quite the same red
   }
-  spM.count = Math.min(SPN, spI); spM.instanceMatrix.needsUpdate = true;
+  spM.count = Math.min(SPN, spI); spM.instanceMatrix.needsUpdate = true; spM.instanceColor.needsUpdate = true;
 }
 export const fxCount = () => ({ tracers: tr.length, splats: spM.count });
 

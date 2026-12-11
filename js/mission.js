@@ -122,17 +122,28 @@ const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quat
 const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .12, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
 const blood = (x, y, z, vx, vy, vz, n) => { stain(x, y, z, vx, vz, n >> 1); for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
 
+function red(px, py, pz) {   // the block at this point goes red, if it is one that takes a stain
+  const vx = Math.floor(px * INV), vy = Math.floor(py * INV), vz = Math.floor(pz * INV); if (vx < 0 || vy < 0 || vz < 0 || vx >= W.NX || vz >= W.NZ || vy >= W.yUse) return;
+  const i = idx(vx, vy, vz), m = W.mat[i]; if (m && m < FUEL && m !== GLASS) tintVox(i, .3 + Math.random() * .16, .02, .02);
+}
+
+function pool(b, gy, dt) {   // what has gone down bleeds out where it lies: the patch under it spreads for a couple of seconds
+  if (b.pn >= 7 || b.ang < 1.5 || (b.pt = (b.pt || 0) - dt) > 0) return;
+  b.pt = .3; b.pn = (b.pn || 0) + 1; const r = .25 + .14 * b.pn, cx = b.x - b.az * .8, cz = b.z + b.ax * .8;   // under the trunk: it fell the way the blow was going
+  if (gy < .05) splat(cx, cz, 3, r);
+  else for (let k = 0; k < 3; k++) red(cx + (Math.random() - .5) * r * 2, gy - .05, cz + (Math.random() - .5) * r * 2);
+}
+
 function stain(x, y, z, dx, dz, n) {   // what a wound leaves behind: on the floor under it and down range, and on the first wall behind
   const l = Math.hypot(dx, dz) + .01, ux = dx / l, uz = dz / l;
-  const red = (px, py, pz) => {
-    const vx = Math.floor(px * INV), vy = Math.floor(py * INV), vz = Math.floor(pz * INV); if (vx < 0 || vy < 0 || vz < 0 || vx >= W.NX || vz >= W.NZ || vy >= W.yUse) return;
-    const i = idx(vx, vy, vz), m = W.mat[i]; if (m && m < FUEL && m !== GLASS) tintVox(i, .3 + Math.random() * .16, .02, .02);
-  };
   const down = raycast(x, y, z, 0, -1, 0, 2.4);
   if (down < 0 || y - down < .03) { if (y < 2.4) splat(x, z, n, .8, ux, uz); }   // open ground: squares of it on the sand or the paving
   else for (let k = 0; k < n; k++) red(x + ux * Math.random() * .8 + (Math.random() - .5) * .5, y - down - .05, z + uz * Math.random() * .8 + (Math.random() - .5) * .5);
   const t = raycast(x, y, z, ux, -.08, uz, 3.2);
-  if (t >= 0) for (let k = 0; k < n + 2; k++) red(x + ux * (t + .06) + (Math.random() - .5) * .5, y - .08 * t + (Math.random() - .5) * .7, z + uz * (t + .06) + (Math.random() - .5) * .5);
+  if (t >= 0) for (let k = 0; k < n + 2; k++) {
+    const px = x + ux * (t + .06) + (Math.random() - .5) * .5, py = y - .08 * t + (Math.random() - .5) * .7, pz = z + uz * (t + .06) + (Math.random() - .5) * .5; red(px, py, pz);
+    if (Math.random() < .4) { red(px, py - .2, pz); if (Math.random() < .4) red(px, py - .4, pz); }   // some of it runs down the wall
+  }
 }
 
 // how: 1 a blast takes a leg, 2 both, 3 he is shot; (dx, dz) is the way the blow was going; (hx, hy, hz) is where a shot landed, from his feet
@@ -163,6 +174,7 @@ function stepGibs(dt) {
     const b = bodies[i]; if ((b.t -= dt) <= 0) { bodies.splice(i, 1); continue; }
     if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);   // it goes over, faster as it goes
     if (b.hip) { b.vy -= G * dt; b.hy = Math.max(.17, b.hy + b.vy * dt); }
+    pool(b, b.gy, dt);
     _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy.setFromAxisAngle(UPV, b.yaw));
     _gm.compose(_gp.set(b.x, b.gy + (b.hip ? b.hy : .18 * Math.sin(b.ang)), b.z), _gq, _gs.setScalar(Math.min(1, b.t / .5)));
     if (b.hip) _gm.multiply(_gl.makeTranslation(0, -.8, 0));
@@ -297,7 +309,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   const v = (crawl ? (arms ? 1.1 : .55) : 1.7) * nP[o + 17] * (nP[o + 12] > 0 ? 1.4 : 1), sx = ux * v * dt, sz = uz * v * dt;
   const free = (ax, az, up) => !solidW(ax, y + lo + up, az) && !solidW(ax, y + hi + up, az);
   nP[o + 3] += wrapA(Math.atan2(-ux, -uz) - nP[o + 3]) * Math.min(1, 6 * dt); nP[o + 13] = v;
-  if (free(x + sx, z + sz, 0)) { x += sx; z += sz; }
+  if (free(x + sx, z + sz, 0)) { x += sx; z += sz; if (crawl && Math.random() < v * dt * 2.4) { if (y < .05) splat(x, z, 1, .12); else red(x, y - .05, z); } }   // one that drags itself leaves a trail
   else if (free(x + sx, z + sz, .4)) { x += sx; z += sz; y += .4; }
   else if (Math.abs(ux) > .3 && free(x + sx, z, 0)) x += sx;   // it slides along what it cannot pass
   else if (Math.abs(uz) > .3 && free(x, z + sz, 0)) z += sz;
@@ -327,6 +339,7 @@ function zomDraw(dt) {   // the walking and the fallen, each drawn from the part
     const b = zdead[i]; if ((b.t -= dt) <= 0) { zdead.splice(i, 1); continue; }
     const crawl = b.bits & 3, c = Math.cos(b.yaw), sn = Math.sin(b.yaw), sc = zLook(b.f, 0, b.burnt);
     if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);
+    if (!b.burnt) pool(b, b.y, dt);
     _gy.setFromAxisAngle(UPV, b.yaw); _gs.setScalar(sc * Math.min(1, b.t / .5));
     if (crawl) _gm.compose(_gp.set(b.x, b.y + .16, b.z), _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, -.5 - .6 * b.ang)), _gs).multiply(_gl.makeTranslation(0, -.8, 0));   // one that dragged itself goes down on its face
     else _gm.compose(_gp.set(b.x, b.y + .18 * Math.sin(b.ang), b.z), _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy), _gs);
