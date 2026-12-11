@@ -160,15 +160,15 @@ export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1)
   return true;
 }
 export const sampled = n => { if (AC && !smp[n]) want(n); return !!smp[n]; };
-export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0) {   // gap: milliseconds before the same clip may start again
+export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0, steady = false) {   // gap: milliseconds before the same clip may start again. steady: at exactly this rate, as the rounds of one burst are
   const m = smp[n]; if (!AC) return false; if (!m) { want(n); return false; }
   const now = performance.now(); if (now - (smpAt[n] || 0) < gap) return true;
   ensureRunning();
   const sp = spatialParams(pos, rolloff); let v = vol * sp.gain, cut = pos && sp.dist > 8 ? Math.max(900, 14000 / (1 + sp.dist * .05)) : 0;   // far off, a sound loses its top end
   if (!Number.isFinite(v) || v < .004) return true;
-  if (pos && hidden(pos, sp.dist)) { v *= .5; cut = Math.min(cut || 20000, 1100); }   // and behind a wall it is dull and half as loud
+  if (pos && hidden(pos, sp.dist)) { const shot = n === 'rifle'; v *= shot ? .7 : .5; cut = Math.min(cut || 20000, shot ? 2800 : 1100); }   // and behind a wall it is dull and half as loud, though a rifle carries round a corner better than a voice does
   smpAt[n] = now;
-  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = steady ? rate : rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
   s.connect(g); g.connect(to); g.connect(revIn);
   s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0); return true;   // a blast a long way off arrives after the sight of it

@@ -5,13 +5,13 @@ import {
   clampv, wrapA,
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
-import { scene } from './render.js';
+import { scene, camera } from './render.js';
 import { tone, boom, sample, voice } from './audio.js';
 import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP, SKI, SKDIFF } from './buildings.js';
 import { explode, aimP, aim, shots, shoot, charges, detQueue } from './weapons.js';
-import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts } from './vehicles.js';
+import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts, blocked } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
 
 const crossEl = document.getElementById('cross');
@@ -57,7 +57,7 @@ export const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.Me
 ghost.visible = false; scene.add(ghost);
 
 // ───────────────────────── soldiers & flow field
-export const nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC);
+export const nP = new Float32Array(NPC * NS), nS = new Uint8Array(NPC), nK = new Uint8Array(NPC);   // nK: he is kneeling
 let npcN = 0;
 export const getNpcN = () => npcN;
 export const getNpcArray = () => Array.from({ length: npcN }, (_, i) => ({
@@ -119,6 +119,7 @@ const GIBN = 48, GIB_T = 7, bodies = [], limbs = [], nBody = [0, 0, 0, 0, 0, 0],
 const gibMesh = (g, n) => { const m = new THREE.InstancedMesh(g, VOXM, n); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
 const gB = GBODY.map(g => gibMesh(g, GIBN)), gP = GPART.map((g, k) => gibMesh(g, k ? GIBN : GIBN * 2));
 const _gm = new THREE.Matrix4(), _gl = new THREE.Matrix4(), _gq = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _ga = new THREE.Vector3(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+const thud = (x, y, z) => sample('land', .3, { x, y: y + .3, z }, .1, 1.25, 110);   // a body reaching the ground
 const wet = (n, x, y, z, rate = 1) => sample(n, .5, { x, y: y + 1, z }, .12, rate, 50);   // 'flesh' for a shot that goes in, 'gore' for something coming off
 const blood = (x, y, z, vx, vy, vz, n) => { stain(x, y, z, vx, vz, n >> 1); for (let k = 0; k < n; k++) emit(x + (Math.random() - .5) * .25, y + (Math.random() - .5) * .25, z + (Math.random() - .5) * .25, vx * (.4 + Math.random()) + Math.random() * 2 - 1, vy + Math.random() * 3, vz * (.4 + Math.random()) + Math.random() * 2 - 1, .5 + Math.random() * .2, .015, .015, .25 + Math.random() * .25, false); };
 
@@ -172,10 +173,11 @@ function stepGibs(dt) {
   nBody.fill(0); nPart.fill(0);
   for (let i = bodies.length - 1; i >= 0; i--) {
     const b = bodies[i]; if ((b.t -= dt) <= 0) { bodies.splice(i, 1); continue; }
-    if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);   // it goes over, faster as it goes
+    if (b.ang < 1.5708) { b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt); if (b.ang >= 1.5708) { b.bt = .25; thud(b.x, b.gy, b.z); } }   // it goes over, faster as it goes, and lands with its weight
+    const lift = b.bt > 0 ? .08 * Math.sin((b.bt -= dt) > 0 ? b.bt * 12.566 : 0) : 0;
     if (b.hip) { b.vy -= G * dt; b.hy = Math.max(.17, b.hy + b.vy * dt); }
     pool(b, b.gy, dt);
-    _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang).multiply(_gy.setFromAxisAngle(UPV, b.yaw));
+    _gq.setFromAxisAngle(_ga.set(b.ax, 0, b.az), b.ang - lift).multiply(_gy.setFromAxisAngle(UPV, b.yaw));
     _gm.compose(_gp.set(b.x, b.gy + (b.hip ? b.hy : .18 * Math.sin(b.ang)), b.z), _gq, _gs.setScalar(Math.min(1, b.t / .5)));
     if (b.hip) _gm.multiply(_gl.makeTranslation(0, -.8, 0));
     gB[b.v].setMatrixAt(nBody[b.v]++, _gm);
@@ -381,13 +383,13 @@ export function squadOrder() {
 
 function mateHurt(m, d) {
   if (m.st) return; m.hp -= d; m.hitT = 0;
-  if (mission.war) { blood(m.x, m.y + 1.1, m.z, 0, 1, 0, 5); if (m.hp <= 0) { m.hp = 0; m.st = 4; m.rev = 0; m.tg = false; wet('gore', m.x, m.y, m.z, .8); hooks.drawHud(); } return; }   // in a war nobody is helped up
-  if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); }
+  if (mission.war) { blood(m.x, m.y + 1.1, m.z, 0, 1, 0, 5); if (m.hp <= 0) { m.hp = 0; m.st = 4; m.rev = 0; m.dn = 0; m.tg = false; wet('gore', m.x, m.y, m.z, .8); hooks.drawHud(); } return; }   // in a war nobody is helped up
+  if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.dn = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); }
 }
 
 // ───────────────────────── all-out war: two sides, the same health, the same rifle
 const warAcc = a => a < 10 ? .16 : a < 22 ? .07 : .035;      // the chance that a round lands, by range
-const warDmg = () => Math.random() < .1 ? 100 : 34;         // three rounds put anyone down, and one in ten is to the head
+const warDmg = () => { const r = Math.random(); return r < .1 ? 100 : r < .32 ? 34 : 50; };   // what one round does: two to the body put anyone down, three to an arm or a leg, and one in ten is to the head
 const warBlast = f => 40 + 160 * (1 - f);                   // a blast, by how far out in it you stood
 const WAR_SEE = () => .4 + Math.random() * .6;                  // how long anyone takes to fire on someone just seen
 const WAR_CD = () => 1.4 + Math.random() * 1.4;                  // and between one burst and the next
@@ -406,7 +408,7 @@ function warFoe(i, dt) {   // one of theirs: it shoots the nearest of yours it c
   const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2];
   if (nP[o + 4] <= 0) {
     const had = nP[o + 11]; nP[o + 4] = .3 + Math.random() * .2; nP[o + 11] = 0; let b = -2, c = -2, bd = (pl.x - x) ** 2 + (pl.z - z) ** 2, cd = 1600;
-    if (bd < 1600) b = -1; else bd = 1600;
+    if (bd < 1600 && !mission.dc) b = -1; else bd = 1600;
     for (let k = 0; k < mates.length; k++) { const m = mates[k]; if (m.st) continue; const d2 = (m.x - x) ** 2 + (m.z - z) ** 2; if (d2 >= cd) continue; if (d2 < bd) { c = b; cd = bd; b = k; bd = d2; } else { c = k; cd = d2; } }
     for (const t of [b, c]) if (t > -2 && !nP[o + 11]) {
       const T = t < 0 ? pl : mates[t], ex = T.x - x, ey = T.y - y, ez = T.z - z, e = Math.hypot(ex, ey, ez) + .01, r = raycast(x, y + 1.3, z, ex / e, ey / e, ez / e, e);
@@ -415,11 +417,12 @@ function warFoe(i, dt) {   // one of theirs: it shoots the nearest of yours it c
     if (nP[o + 11] && !had) nP[o + 7] = WAR_SEE();
   }
   const t = nP[o + 11], T = t === 1 ? pl : t > 1 ? mates[t - 2] : null;
-  if (T && (t === 1 || !T.st)) {
+  if (T && (t === 1 ? !mission.dc : !T.st)) {
     const ex = T.x - x, ey = T.y - y, ez = T.z - z, a = Math.hypot(ex, ey, ez) + .01; nP[o + 3] += wrapA(Math.atan2(-ex, -ez) - nP[o + 3]) * Math.min(1, 12 * dt);
     if (nP[o + 7] <= 0) {
       tracer(x, y + 1.3, z, ex / a, ey / a, ez / a, a, .05, 170, 9);
-      if (Math.random() < warSnd) { const far = Math.hypot(x - pl.x, z - pl.z); if (!sample('rifle', Math.min(.3, 4 / (8 + far)), { x, y: y + 1.3, z }, 0, 1, 80)) boom(Math.min(.18, 3 / (6 + far)), 2600, .05, { x, y: y + 1.3, z }, 0); }
+      const far = Math.hypot(x - pl.x, z - pl.z); if (!nP[o + 14] && Math.random() < warSnd) nP[o + 14] = .5;   // a burst is heard whole or not at all, and always from a rifle close by
+      if (far < 15 || nP[o + 14] % 1) { if (!sample('rifle', Math.min(.3, 4 / (8 + far)), { x, y: y + 1.3, z }, 0, .94 + (i % 6) * .02, 80, true)) boom(Math.min(.18, 3 / (6 + far)), 2600, .05, { x, y: y + 1.3, z }, 0); }
       if (Math.random() < warAcc(a)) { if (t === 1) hurt(warDmg(), x, z); else mateHurt(T, warDmg()); }
       if (++nP[o + 14] >= 3 + (i & 1)) { nP[o + 14] = 0; nP[o + 7] = WAR_CD(); nP[o + 4] = 0; } else nP[o + 7] = .13;
     }
@@ -429,19 +432,64 @@ function warFoe(i, dt) {   // one of theirs: it shoots the nearest of yours it c
   fieldStep(x, z, mission.t < 10 ? nP[o + 16] % 3 - 1 : 0, nav.vx, nav.vz); nP[o + 5] = nav.fsx; nP[o + 6] = nav.fsz; return 3.6;   // they fan out at the start, a third round each side, then close
 }
 
-function warSwap() {   // you are dead: the nearest of your side still standing is you now, and what you were lies where it fell
-  let b = null, bd = 1e9; for (const m of mates) if (!m.st) { const d = (m.x - pl.x) ** 2 + (m.z - pl.z) ** 2; if (d < bd) { bd = d; b = m; } }
-  const x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw, P = SCENES[S.level].warB;
-  if (!b) {   // nobody standing: you come in as one of the reserves, if there are any
-    const p = mission.resB > 0 && (warSpot(P) || P[0]); if (!p) return false;
-    wet('gore', x, y, z, .8); blood(x, y + 1.1, z, 0, 1, 0, 8); mission.resB--; pl.x = p[0]; pl.y = 0; pl.z = p[1]; pl.pitch = 0; pl.vx = pl.vy = pl.vz = 0; hero.hp = 100; hero.hitT = .7; S.stopT = .2;
-    mission.fell++; hooks.say('YOU FELL. YOU COME IN WITH THE RESERVES', 2.2); if (!sample('death', .4)) tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); return true;
-  }
-  wet('gore', x, y, z, .8); blood(x, y + 1.1, z, 0, 1, 0, 8);
-  pl.x = b.x; pl.y = b.y; pl.z = b.z; pl.yaw = b.yaw; pl.pitch = 0; pl.vx = pl.vy = pl.vz = 0; hero.hp = b.hp; hero.hitT = .7; S.stopT = .2;
-  b.x = x; b.y = y; b.z = z; b.yaw = yaw; b.hp = 0; b.st = 4; b.rev = 0; b.tg = false;
-  mission.fell++; hooks.say('YOU FELL. YOU ARE ' + b.name.toUpperCase() + ' NOW', 2.2); if (!sample('death', .4)) tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); return true;
+// When you fall in a war the view stays where you fell for a moment, sinking to the ground; then it turns to whoever of
+// your side you are to be next, closes in on them and goes to them, and from there you carry on. The fight does not wait.
+const DC_HOLD = 1, DC_AIM = .6, DC_FLY = .7, _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _de = new THREE.Euler(0, 0, 0, 'YXZ'), _dm = new THREE.Matrix4(), _dv = new THREE.Vector3(), _dv2 = new THREE.Vector3();
+const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+let nextSeen = false;
+function warNext(x, y, z) {   // who you are next: the nearest of your side still standing that can be seen from where you fell, or failing that the nearest
+  let b = null, bd = 1e9, c = null, cd = 1e9;
+  for (const m of mates) if (!m.st) { const ex = m.x - x, ey = m.y + 1.2 - y, ez = m.z - z, d = Math.hypot(ex, ey, ez) + .01; if (d < cd) { cd = d; c = m; } if (d < bd && d < 60 && raycast(x, y, z, ex / d, ey / d, ez / d, d) < 0) { bd = d; b = m; } }
+  nextSeen = !!b; return b || c;
 }
+function standAt(x, y, z) {   // you are wider than a soldier is: where one stood against a wall you take the nearest clear place beside it, not the roof above
+  for (const r of [0, .35, .7, 1.1, 1.6]) for (let k = 0; k < (r ? 8 : 1); k++) for (const up of [0, .4]) { const px = x + Math.cos(k * .7854) * r, pz = z + Math.sin(k * .7854) * r; if (!blocked(px, y + up, pz)) { pl.x = px; pl.y = y + up; pl.z = pz; return; } }
+  pl.x = x; pl.y = y; pl.z = z;
+}
+function fovTo(f) { if (Math.abs(camera.fov - f) > .01) { camera.fov = f; camera.updateProjectionMatrix(); } }
+function warFall() {   // you are dead. False when there is nobody left to be
+  const b = warNext(pl.x, pl.camY - .5, pl.z); if (!b && !(mission.resB > 0)) return false;
+  wet('gore', pl.x, pl.y, pl.z, .8); blood(pl.x, pl.y + .4, pl.z, 0, .2, 0, 6); if (!sample('death', .4)) tone('sawtooth', 300, 140, .3, .06);
+  hero.hp = 0; hero.hitT = .7; mission.fell++; S.firing = false;
+  mission.dc = { t: 0, x: pl.x, y: pl.camY, z: pl.z, x0: pl.x, y0: pl.y, z0: pl.z, yaw: pl.yaw, pitch: pl.pitch, roll: Math.random() < .5 ? -.2 : .2, b, p: null, q0: null, cx: pl.x, cy: pl.camY, cz: pl.z, cq: new THREE.Quaternion(), los: nextSeen };
+  hooks.say('YOU FELL', 1.4); hooks.drawHud(); return true;
+}
+function stepFall(dt) {
+  const D = mission.dc, P = SCENES[S.level].warB; D.t += dt;
+  if (D.b && D.b.st) D.b = null;   // whoever you were going to be has fallen too
+  if (!D.b && !D.p) {
+    D.b = warNext(D.cx, D.cy, D.cz); D.los = nextSeen; if (!D.b && mission.resB > 0) D.p = warSpot(P) || P.find(p => !blocked(p[0], 0, p[1])) || P[0];
+    if (!D.b && !D.p) { mission.dc = null; fovTo(72); missionEnd(false, 'YOUR SIDE IS WIPED OUT'); return; }
+    if (D.t > DC_HOLD) { D.t = DC_HOLD; D.x = D.cx; D.y = D.cy; D.z = D.cz; D.q0 = D.cq.clone(); }   // the view turns again from wherever it had got to
+  }
+  if (D.t < DC_HOLD + DC_AIM + DC_FLY) return;
+  const b = D.b;
+  if (b) {
+    standAt(b.x, b.y, b.z); pl.yaw = b.yaw; hero.hp = b.hp;
+    b.x = D.x0; b.y = D.y0; b.z = D.z0; b.yaw = D.yaw; b.hp = 0; b.st = 4; b.rev = 0; b.dn = 1.25; b.tg = false; hooks.say('YOU ARE ' + b.name.toUpperCase() + ' NOW', 1.8);
+  } else { mission.resB--; standAt(D.p[0], 0, D.p[1]); pl.yaw = Math.atan2(pl.x - nav.wx, pl.z - nav.wz); hero.hp = 100; hooks.say('YOU COME IN WITH THE RESERVES', 1.8); }
+  pl.pitch = 0; pl.vx = pl.vy = pl.vz = 0; pl.camY = pl.y + 1.6; hero.hitT = .25; mission.dc = null; fovTo(72);
+  camera.position.set(pl.x, pl.camY, pl.z); camera.rotation.set(0, pl.yaw, 0); hooks.drawHud();
+}
+export function deathCam() {   // called as each frame is drawn: true while the view is the death camera's
+  const D = mission.dc; if (!D) return false;
+  const T = D.b, tx = T ? T.x : D.p ? D.p[0] : D.x, ty = (T ? T.y : D.p ? 0 : D.y0) + 1.6, tz = T ? T.z : D.p ? D.p[1] : D.z, tyaw = T ? T.yaw : Math.atan2(tx - nav.wx, tz - nav.wz);
+  const f = ease(D.t / .5), u = ease((D.t - DC_HOLD) / DC_AIM), v = ease((D.t - DC_HOLD - DC_AIM) / DC_FLY);
+  let x = D.x, y = D.q0 ? D.y : D.y - .5 * f, z = D.z;   // you drop to your knees and the view stays on what you were looking at, a little askew
+  if (D.q0) _dq.copy(D.q0); else _dq.setFromEuler(_de.set(D.pitch + (.05 - D.pitch) * .6 * f, D.yaw, D.roll * f));
+  const far = Math.hypot(tx - x, ty - y, tz - z), seen = D.los && !D.p;
+  if (!seen) y += Math.min(6, 2 + far * .15) * u;   // they cannot be seen from down here: the view climbs as it turns, to look over what is between
+  if (u > 0 && far > .5) { _dq2.setFromRotationMatrix(_dm.lookAt(_dv.set(x, y, z), _dv2.set(tx, ty - .3, tz), UPV)); _dq.slerp(_dq2, u); }
+  if (v > 0) {
+    const up = Math.sin(Math.PI * v) * (seen ? Math.min(1.5, far * .06) : Math.min(8, far * .25));
+    x += (tx - x) * v; y += (ty - y) * v + up; z += (tz - z) * v;
+    _dq.slerp(_dq2.setFromEuler(_de.set(0, tyaw, 0)), ease((v - .5) / .5));   // and comes round to face the way they face
+  }
+  fovTo(72 - (72 - (seen ? clampv(2 * Math.atan(2.2 / far) * 57.3, 30, 66) : 64)) * u * (1 - v));   // closes in until they fill about half the height of the view
+  camera.position.set(x, y, z); camera.quaternion.copy(_dq);
+  D.cx = x; D.cy = y; D.cz = z; D.cq.copy(_dq); return true;
+}
+
 function mateUp(m, hp) { m.st = 0; m.hp = hp; m.rev = 0; m.hitT = 0; m.hx = m.x; m.hz = m.z; hooks.drawHud(); }
 
 function stepMates(dt, live, q, air) {
@@ -479,7 +527,8 @@ function stepMates(dt, live, q, air) {
             else {
               const o = b * NS, ax = nP[o] - m.x, ay = nP[o + 1] + 1 - m.y - 1.3, az = nP[o + 2] - m.z, a = Math.hypot(ax, ay, az) + .01, far = Math.hypot(m.x - q.x, m.z - q.z);
               m.tx = nP[o]; m.tz = nP[o + 2]; tracer(m.x, m.y + 1.3, m.z, ax / a, ay / a, az / a, a, .05, 170, 9);
-              if (Math.random() < (mission.war ? warSnd : .4) && !sample('rifle', Math.min(.3, 4 / (8 + far)), { x: m.x, y: m.y + 1.3, z: m.z }, 0, 1.08, 80)) boom(Math.min(.18, 3 / (6 + far)), 2400, .05, m, 0);
+              if (mission.war && !m.n) m.loud = Math.random() < warSnd;
+              if ((mission.war ? far < 15 || m.loud : Math.random() < .4) && !sample('rifle', Math.min(.3, 4 / (8 + far)), { x: m.x, y: m.y + 1.3, z: m.z }, 0, mission.war ? 1.03 + (k % 6) * .02 : 1.08, 80, mission.war)) boom(Math.min(.18, 3 / (6 + far)), 2400, .05, m, 0);
               if (Math.random() < (mission.war ? warAcc(a) : a < 10 ? .32 : .2)) { const r = Math.random(); byMate = true; npcKill(b, ax, az, 1, 3, (Math.random() - .5) * .3, r < .1 ? 1.5 : r < .32 ? .5 : .85 + Math.random() * .5, (Math.random() - .5) * .3); byMate = false; }
               if (++m.n >= 3 + (k & 1)) { m.n = 0; m.cd = mission.war ? WAR_CD() : 1 + Math.random() * .8; m.scan = 0; } else m.cd = .13;
             }
@@ -519,8 +568,9 @@ function stepMates(dt, live, q, air) {
       }
     }
     const down = m.st === 2 || m.st === 4, ph = sp ? now * (sp > 4 ? 11 : 7) + k : 0, sw = Math.sin(ph) * (sp > 4 ? .85 : .5);
-    _gy.setFromAxisAngle(UPV, m.yaw); if (down) _gy.multiply(_zq.setFromAxisAngle(XV, -1.5));
-    _gm.compose(_gp.set(m.x, m.y + (down ? .22 : sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0), m.z), _gy, _gs.setScalar(1)); mtM[0].setMatrixAt(n, _gm);
+    let dn = 0; if (down) { const was = m.dn || 0; m.dn = Math.min(1.25, was + dt * 2.4); if (was < 1 && m.dn >= 1) thud(m.x, m.y, m.z); dn = m.dn < 1 ? m.dn * m.dn : 1 - .07 * Math.sin((m.dn - 1) * 12.566); }   // he goes over backwards, faster as he goes, and settles
+    _gy.setFromAxisAngle(UPV, m.yaw); if (down) _gy.multiply(_zq.setFromAxisAngle(XV, -1.5 * dn));
+    _gm.compose(_gp.set(m.x, m.y + (down ? .22 * dn : sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0), m.z), _gy, _gs.setScalar(1)); mtM[0].setMatrixAt(n, _gm);
     for (let s = -1; s < 2; s += 2) {
       const ang = down ? 0 : sp ? s * sw : kn ? (s < 0 ? 1.25 : .7) : 0; _gl.makeTranslation(s * .1, .8, 0).premultiply(_gm); if (ang) _gl.multiply(_mr.makeRotationX(ang));
       mtM[s < 0 ? 1 : 2].setMatrixAt(n, _gl);
@@ -665,7 +715,7 @@ export function stepMines() {
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = SCENES[S.level].cash || 200; M.q = []; M.hq = null;
-  M.war = !!(C && C.war); nav.fhT = 0; M.fell = M.resB = M.resR = M.redQ = 0; M.rq = []; M.side0 = mates.length + 1; if (M.war) { const n = SCENES[S.level].warN; M.side0 = n[0]; M.resB = Math.max(0, n[0] - mates.length - 1); M.resR = Math.max(0, n[1] - npcN); }
+  M.war = !!(C && C.war); M.dc = null; nav.fhT = 0; M.fell = M.resB = M.resR = M.redQ = 0; M.rq = []; M.side0 = mates.length + 1; if (M.war) { const n = SCENES[S.level].warN; M.side0 = n[0]; M.resB = Math.max(0, n[0] - mates.length - 1); M.resR = Math.max(0, n[1] - npcN); }
   if (M.war) for (let i = 0; i < npcN; i++) nP[i * NS + 4] = Math.random() * .5;
   M.dmg = SCENES[S.level].dmg || 1; M.ammo = C && C.ammo || -1; M.dryT = 0; RQ.length = 0; radT = 0; if (C && C.radio) for (const r of C.radio) r.done = false;
   M.wn = M.zom ? (SCENES[S.level].zw || ZWAVES).length : WAVES.length; M.thin = M.boss = 0; M.broke = false; if (M.zom) for (let i = 0; i < npcN; i++) zomBorn(i);
@@ -676,6 +726,7 @@ export function missionStart(C) {
 
 export function missionEnd(win, why) {
   const M = mission, C = M.c; if (M.over) return;
+  if (M.dc) { M.dc = null; fovTo(72); }
   M.over = true; M.win = win; radio(win ? 'win' : 'lose'); hooks.say(win ? (C ? C.war ? 'THE FIELD IS YOURS' : 'JOB DONE' : M.zom ? 'YOU OUTLIVED THEM' : M.waves ? 'THE LINE HELD' : 'BASE DESTROYED') : why || 'MISSION FAILED', 4); if (!sample(win ? 'win' : 'lose', .5)) tone('square', win ? 520 : 220, win ? 1040 : 110, 1.2, .08);
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
@@ -703,14 +754,14 @@ export function missionEnd(win, why) {
 }
 
 export function hurt(d, sx, sz) {
-  const M = mission; if (!M.on || !M.begun || M.over || !M.hull) return; d *= M.dmg || 1;   // a skirmish can make every hit count for less, or more
+  const M = mission; if (!M.on || !M.begun || M.over || !M.hull || M.dc) return; d *= M.dmg || 1;   // a skirmish can make every hit count for less, or more
   hero.hp -= S.mode === 'brute' ? d * .15 : S.mode === 'tank' ? d * .35 : d; hero.hitT = .4; S.shake = Math.min(.1, S.shake + .03);
   if (sx !== undefined) {
     const q = heroPos(hq), vx = sx - q.x, vz = sz - q.z, cs = Math.cos(pl.yaw), sn = Math.sin(pl.yaw);
     dirEl.style.transform = `rotate(${Math.atan2(cs * vx - sn * vz, -sn * vx - cs * vz)}rad)`; hero.dirT = 1;
   }
   if (hero.hp > 0) return;
-  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else if (M.war && warSwap()) return; else { hero.hp = 0; sample('death', .5); missionEnd(false, M.war ? 'YOUR SIDE IS WIPED OUT' : mission.zom && !mission.c ? 'THEY GOT YOU' : undefined); }
+  if (S.mode === 'jet') { hero.hp = 100; S.stopT = .22; jetCrash(); if (!mission.c || mission.c.w.includes(8)) { S.weapon = 8; hooks.drawBar(); } hooks.say('JET DOWN. FINISH IT ON FOOT', 3); } else if (M.war && warFall()) return; else { hero.hp = 0; sample('death', .5); missionEnd(false, M.war ? 'YOUR SIDE IS WIPED OUT' : mission.zom && !mission.c ? 'THEY GOT YOU' : undefined); }
 }
 
 export function blastHero(x, y, z, s) {
@@ -820,12 +871,12 @@ export function addSoldier(x, z, sq, role) {
   { const k = W.NX > 320 ? 4 : 3; nP[o + 10] = clampv((x * k / nav.FX) | 0, 0, k - 1) + k * clampv((z * k / nav.FZ) | 0, 0, k - 1); }
   nP[o + 11] = nP[o + 12] = nP[o + 13] = nP[o + 14] = nP[o + 17] = 0; nP[o + 15] = 99; nP[o + 16] = role || npcN & 3;
   if (sq !== undefined) nP[o + 10] = sq;
-  nS[npcN++] = 1; return true;
+  nK[npcN] = 0; nS[npcN++] = 1; return true;
 }
 
 export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) {   // how: 0 bursts apart, 1 loses a leg, 2 loses both, 3 is shot at (hx, hy, hz) from his feet, 4 burns
   const zb = mission.zom ? zomHit(i, ex, ez, pw, how, hx, hy, hz) : 0; if (zb === 1) return;   // one of the dead: wounded, and still coming
-  if (mission.war && how === 3 && (nP[i * NS + 12] += hy > 1.4 || pw > 1 ? 100 : 34) < 100) { const q = i * NS; blood(nP[q] + hx, nP[q + 1] + hy, nP[q + 2] + hz, ex, 1, ez, 5); wet('flesh', nP[q], nP[q + 1], nP[q + 2]); return; }   // a war: a round to the body wounds, the third kills
+  if (mission.war && how === 3 && (nP[i * NS + 12] += hy >= 1.42 || pw > 1 ? 100 : hy >= .8 && Math.abs(hx * ez - hz * ex) <= .19 * Math.hypot(ex, ez) + 1e-4 ? 50 : 34) < 100) { const q = i * NS; blood(nP[q] + hx, nP[q + 1] + hy, nP[q + 2] + hz, ex, 1, ez, 5); wet('flesh', nP[q], nP[q + 1], nP[q + 2]); return; }   // a war: one round to the body wounds and the second kills; the head takes one, and a leg, or an arm (a round passing more than 19 cm off his middle), three
   const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], l = Math.hypot(ex, ez) + .01, last = --npcN, c = (zb ? ZBURST : SOLG).userData.cells, cs = Math.cos(nP[o + 3]), sn = Math.sin(nP[o + 3]), v = 3.5 + 3.5 * pw, ux = ex / l * v, uz = ez / l * v;
   if (zb === 2) { /* it has left its own body */ } else if (!zb && how && bodies.length < GIBN) gib(x, y, z, nP[o + 3], ex / l, ez / l, pw, how, hx, hy, hz);
   else {
@@ -833,7 +884,7 @@ export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) { 
   for (let k = 0; k < 12; k++) { const j = ((Math.random() * c.length / 6) | 0) * 6; emit(x + c[j] * cs + c[j + 2] * sn, y + c[j + 1], z - c[j] * sn + c[j + 2] * cs, ux * (.6 + Math.random() * .8) + Math.random() * 2 - 1, 2.5 + pw * 2 + Math.random() * 3, uz * (.6 + Math.random() * .8) + Math.random() * 2 - 1, c[j + 3], c[j + 4], c[j + 5], .5, false); }
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   }
-  if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
+  if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; nK[i] = nK[last]; }
   if (mission.war && mission.resR > 0) { mission.resR--; mission.redQ++; mission.rq.push(6); }   // one of their reserves is on the way: six seconds, the same as yours
   if (!byMate || !mission.war) { mission.kills++; if (mission.on) scored(mission.zom ? 'Zombie' : 'Soldier', 10); } if (mission.waves) mission.cash += 5;   // in a war the ones your side shot are not yours
 }
@@ -881,6 +932,7 @@ export function stepMission(dt) {
   }
   const live = M.begun && !M.over && act, q = heroPos(hq), air = S.mode === 'jet';
   if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if (M.hq && (nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } if (M.war && (nav.fhT -= dt) <= 0) { nav.fhT = 1; warField(); } if (M.war) for (let i = M.rq.length - 1; i >= 0; i--) if ((M.rq[i] -= dt) <= 0) { const p = warSpot(SCENES[S.level].warR); if (p && addSoldier(p[0], p[1])) { M.rq.splice(i, 1); M.redQ--; nP[(npcN - 1) * NS + 4] = Math.random() * .5; } else M.rq[i] = 1; } }   // their reserves come in at their end
+  if (M.dc && live) stepFall(dt);
   if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
   if (live && !air && !M.war && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);   // nobody mends in a war
   warSnd = Math.min(.35, 5 / (npcN + mates.length + 1));
@@ -1064,6 +1116,7 @@ export function stepMission(dt) {
       nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; nP[o + 3] = yaw;
     }
     if (M.zom) continue;   // the dead are drawn below, from their parts
+    nK[i] = kn && !sp ? 1 : 0;
     const a = i * 16, c = Math.cos(yaw), sn = Math.sin(yaw), ph = sp ? now * (sp > 3 ? 11 : 6.5) + i : 0, sw = Math.sin(ph) * (sp > 3 ? .85 : .5), by = y + (sp ? Math.abs(Math.cos(ph)) * .04 : kn ? -.32 : 0);
     A[a] = c; A[a + 1] = 0; A[a + 2] = -sn; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = 1; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = sn; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0;
     A[a + 12] = x; A[a + 13] = by; A[a + 14] = z; A[a + 15] = 1;

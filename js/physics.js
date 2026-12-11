@@ -219,7 +219,7 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
   if (glassN > 0) playMatImpact(GLASS, glassN, { x: gx / glassN * VS, y: gy / glassN * VS, z: gz / glassN * VS }, clampv(0.4 + glassN / 60, 0.4, 1.1));
   if (released > 150) {   // a little coming down is rubble; a lot is the building going
     const at = { x: rx / released, y: ry / released, z: rz / released }, big = released > 1500;
-    if (!sample(big ? 'collapse' : 'rubble', Math.min(.9, .25 + released / 5000), at, 0.03, 1, big ? 2500 : 700)) boom(Math.min(.8, .15 + released / 4000), 240, 1.4, at, 0.03);
+    if (!sample(big ? 'collapse' : 'rubble', Math.min(.9, .25 + released / 5000), at, 0.03, big ? clampv(1.06 - released / 80000, .86, 1.06) : clampv(1.16 - released / 5000, .94, 1.16), big ? 2500 : 700)) boom(Math.min(.8, .15 + released / 4000), 240, 1.4, at, 0.03);   // the more that comes down, the deeper it sounds
   }
   return true;
 }

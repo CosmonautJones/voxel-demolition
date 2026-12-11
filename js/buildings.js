@@ -669,7 +669,7 @@ export const SKMODES = [
   { name: 'Assault', note: 'Destroy every target', brief: 'Destroy every marked target, on foot or in the machine you pick.', sites: [6, 7], opts: ['ride'], timed: true },
   { name: 'Hold the line', note: 'Soldiers and tanks', brief: 'Eight waves of soldiers and tanks are coming for the headquarters. Build, fight, keep it standing.', sites: [8], opts: ['squad'] },
   { name: 'Wrecking race', note: 'Flatten it fast', brief: 'Bring the site down against the clock with the hammer, charges, rockets and guns.', sites: [1, 0, 2, 3], opts: [], timed: true },
-  { name: 'All-out war', note: 'Two armies, the same health', brief: 'Two armies, and nobody is tougher than anybody else: three rounds put down any soldier on the field, you included. When you fall you carry on as the nearest of your side. Reserves come in from each end until there are none. It ends when one side has nobody left.', sites: [4, 5, 2, 3, 0], opts: ['army'], timed: true, war: true },
+  { name: 'All-out war', note: 'Two armies, the same health', brief: 'Two armies, and nobody is tougher than anybody else: two rounds to the body put down any soldier on the field, you included, and one to the head. When you fall you carry on as the nearest of your side. Reserves come in from each end until there are none. It ends when one side has nobody left.', sites: [4, 5, 2, 3, 0], opts: ['army'], timed: true, war: true },
 ];
 export function skSetup(k) {   // write the chosen site into the skirmish slot under the chosen rules; returns the job that goes with it, or null where the site's own waves are the whole game
   k.mode = SKMODES[k.mode] ? k.mode | 0 : 0; const m = SKMODES[k.mode];

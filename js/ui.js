@@ -69,6 +69,7 @@ document.addEventListener('mousemove', e => {
 });
 
 export function press(btn) {   // primary (0) or secondary (2) fire, from the mouse or the touch buttons
+  if (mission.dc) return;
   if (build.on) { if (btn === 0) buildPlace(); else buildToggle(); return; }
   if (S.mode === 'brute') { brutePress(btn); return; }
   if (S.mode === 'tank') { if (btn === 0) S.firing = true; return; }
@@ -172,6 +173,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   if (S.replay) { toggleReplay(); return; }
   if (S.cine) endCine();
   const on = active(), job = mission.on && mission.c;
+  if (mission.dc && c !== 'Escape') return;
   if (job && on && /^Key[EQTGFHZ]$/.test(c) && !job.can.includes(c[3])) { say('NOT ON THIS JOB', 1); return; }
   if (c === 'Escape' && on) { S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
   else if (c === 'KeyR' && on) hooks.reset();

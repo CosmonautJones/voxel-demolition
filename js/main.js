@@ -41,7 +41,7 @@ import {
   getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
   buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
   blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
-  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder, nK, deathCam,
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
@@ -130,7 +130,7 @@ Object.assign(hooks, {
   hurt,
   blastHero,
   heroPos,
-  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom }),
+  getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom, nK }),
   bigFall,
   addTurret,
   addSoldier,
@@ -162,8 +162,9 @@ let budget = false, cpuMs = 0;   // budget: this step is for a frame on screen, 
 function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
   const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1); if (S.stopT > 0) S.stopT -= rdt;
   runTimers(dt);
-  if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
-  updateJet(dt); updateSwing(dt); updateWeapons(dt); if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
+  const fallen = !!mission.dc;   // you have fallen in a war and are on your way to being someone else: nothing of yours moves or fires
+  if (fallen) { /* the view is the death camera's */ } else if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
+  updateJet(dt); if (!fallen) { updateSwing(dt); updateWeapons(dt); } if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
   stepCine(rdt);
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
   {   // the beds under everything, as the ear hears them: wind that rises with height and drops indoors, the nearest fire, a drone while a wave is in
@@ -219,7 +220,7 @@ function frame(now) {
   if (!paused) { budget = true; tick(dt); budget = false; }
   uploadLayers();
   if (S.peek) { const k = typeof S.peek === 'function' ? S.peek() : S.peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
-  const seen = !S.peek && viewCam(dt);   // the overhead view or the director has the camera for this frame
+  const fell = !S.peek && deathCam(), seen = fell || (!S.peek && viewCam(dt));   // the death camera, the overhead view or the director has the camera for this frame
   hear(seen, dt);
   pauseT = paused ? pauseT + dt : 0;   // the score: the menu's own once the menu has been up a few seconds, otherwise what suits the site
   music(!S.musicOn ? '' : pauseT > 3 ? 'music_menu' : mission.on ? (mission.zom ? 'music' : 'music_fight') : 'music_calm', pauseT > 3 ? .2 : mission.on ? (mission.zom ? .2 : .16) : .14);
@@ -230,7 +231,7 @@ function frame(now) {
   if (R.post && S.glowOn) { R.postVm.enabled = S.mode === 'foot' && !S.cine && !seen; R.postGrade.uniforms.uT.value = frameN % 61; R.post.render(); }
   else { renderer.clear(); renderer.render(scene, camera); if (S.mode === 'foot' && !S.cine && !seen) { renderer.clearDepth(); renderer.render(vmScene, vmCam); } }
   updateMarkers();
-  if (seen) viewDone();
+  if (seen && !fell) viewDone();
   if (!paused) record(dt);
   cpuMs += performance.now() - f0;
   fpsN++; if ((fpsT += dt) > .5) {

@@ -294,12 +294,33 @@ export function updateSwing(dt) {
 
 // ───────────────────────── long-range aim & soldier/vehicle ray intersection
 export const aimP = new THREE.Vector3(), aimD = new THREE.Vector3();
-let foeI = -1;
+let foeI = -1, foeY = 0;   // who the last ray met, and for a soldier the height on him it counts as
+
+// Where a round meets a soldier: his legs, his trunk with the arms at its sides, and his head in its helmet, each a
+// little fuller than it is drawn. One who is kneeling sits a third of a metre lower on folded legs. Gives how far along
+// the ray it lands, or -1, and leaves in manY the height from his feet that the wound logic should take it at.
+export let manY = 0;
+function manRay(px, py, pz, kn, ox, oy, oz, dx, dy, dz, maxT) {
+  const lx = ox - px, lz = oz - pz, a = dx * dx + dz * dz, b = lx * dx + lz * dz, c0 = lx * lx + lz * lz, drop = kn ? .32 : 0; let best = -1;
+  const cyl = (lo, hi, r, zone) => {
+    const c = c0 - r * r, disc = b * b - a * c; if (disc < 0) return;
+    let t = Math.max(0, (-b - Math.sqrt(disc)) / a), y = oy + dy * t - py;
+    if (y > hi && dy < 0) { t = (py + hi - oy) / dy; y = hi; } else if (y < lo && dy > 0) { t = (py + lo - oy) / dy; y = lo; }   // in through the top of it, or the bottom
+    if (y < lo - 1e-6 || y > hi + 1e-6 || t > maxT || (best >= 0 && t >= best)) return;
+    const ex = lx + dx * t, ez = lz + dz * t; if (ex * ex + ez * ez > r * r + 1e-6) return;
+    best = t; manY = zone ? clampv(y + drop, .8, 1.41) : Math.min(y, .79);
+  };
+  if (a > 1e-6) { if (kn) cyl(0, .5, .3, 0); else cyl(0, .82, .23, 0); cyl(.8 - drop, 1.44 - drop, .3, 1); }
+  const hy = py + 1.6 - drop - oy, m = lx * dx - hy * dy + lz * dz, hc = c0 + hy * hy - .0529, hd = m * m - hc;   // the head: a ball 23 cm across its middle
+  if (hd >= 0) { const t = Math.max(0, -m - Math.sqrt(hd)); if (t <= maxT && (best < 0 || t < best) && (-m + Math.sqrt(hd)) >= 0) { best = t; manY = 1.5; } }
+  return best;
+}
 
 export function foeRayT(ox, oy, oz, dx, dy, dz, maxT) {
-  const { npcN, nP, vehicles, low } = hooks.getCombat();
+  const { npcN, nP, vehicles, low, nK } = hooks.getCombat();
   let t = maxT, hit = false; foeI = -1; const h2 = dx * dx + dz * dz;
-  if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
+  if (!low) for (let i = 0; i < npcN; i++) { const q = i * NS, u = manRay(nP[q], nP[q + 1], nP[q + 2], nK && nK[i], ox, oy, oz, dx, dy, dz, t); if (u >= 0) { t = u; foeI = i; hit = true; foeY = manY; } }
+  else if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
     const q = i * NS, u = ((nP[q] - ox) * dx + (nP[q + 2] - oz) * dz) / h2; if (u < 0 || u > t) continue;
     const ex = ox + dx * u - nP[q], ez = oz + dz * u - nP[q + 2], ey = oy + dy * u - nP[q + 1];
     if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (low && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; foeI = i; hit = true; }
@@ -392,7 +413,7 @@ export const flyby = [];
 beam.add(rayMesh(.28, 0xffffff, 1), rayMesh(.8, 0x58c8ff, .5), rayMesh(1.7, 0x2a7dff, .18)); beam.scale.y = 500; beam.visible = false; scene.add(beam, beamLight);
 
 export function fire() {
-  if (cool[S.weapon] > 0 || S.weapon === 7 || S.weapon === 9) return;
+  if (cool[S.weapon] > 0 || S.weapon === 7 || S.weapon === 9 || mission.dc) return;
   cool[S.weapon] = CD[S.weapon] + (S.weapon === 10 ? Math.max(-.05, cool[10]) : 0);   // the machine gun carries what was left of the last wait, so its rate holds whatever the frames do
   const t = aim(500), d = aimD, o = camera.position;
   if (S.weapon === 1) {
@@ -415,7 +436,7 @@ export function fire() {
 }
 
 export function shotgun() {
-  const { npcN, nP, vehicles } = hooks.getCombat();
+  const { npcN, nP, vehicles, nK } = hooks.getCombat();
   const o = camera.position, hits = new Map(); camera.getWorldDirection(aimD);
   tv.set(1, 0, 0).applyQuaternion(camera.quaternion); tv2.set(0, 1, 0).applyQuaternion(camera.quaternion);
   const gx = .22 * (1 - S.adsT), gy = .14 - .06 * S.adsT, mx = o.x + aimD.x * .9 + tv.x * gx - tv2.x * gy, my = o.y + aimD.y * .9 + tv.y * gx - tv2.y * gy, mz = o.z + aimD.z * .9 + tv.z * gx - tv2.z * gy;
@@ -425,7 +446,8 @@ export function shotgun() {
     let t = rayLong(o.x, o.y, o.z, dx, dy, dz, 45), wall = t >= 0, who = -1, hx = 0, hy = 0, hz = 0; if (t < 0) t = 45;
     const tg = dy < -.001 ? (.02 - o.y) / dy : 1e9; let ground = tg < t; if (ground) { t = tg; wall = false; }
     const h2 = dx * dx + dz * dz;
-    if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
+    if (!mission.zom) for (let i = 0; i < npcN; i++) { const q = i * NS, u = manRay(nP[q], nP[q + 1], nP[q + 2], nK && nK[i], o.x, o.y, o.z, dx, dy, dz, t); if (u >= 0) { t = u; who = i; wall = false; hx = o.x + dx * u - nP[q]; hy = manY; hz = o.z + dz * u - nP[q + 2]; } }
+    else if (h2 > 1e-4) for (let i = 0; i < npcN; i++) {
       const q = i * NS, u = ((nP[q] - o.x) * dx + (nP[q + 2] - o.z) * dz) / h2; if (u < 0 || u > t) continue;
       const ex = o.x + dx * u - nP[q], ez = o.z + dz * u - nP[q + 2], ey = o.y + dy * u - nP[q + 1];
       if (ex * ex + ez * ez < .2 && ey > -.1 && ey < (mission.zom && nP[q + 14] & 3 ? 1.15 : 1.9)) { t = u; who = i; wall = false; hx = ex; hy = ey; hz = ez; }
@@ -458,7 +480,7 @@ export function machineGun() {
   const f = foeRayT(o.x, o.y, o.z, dx, dy, dz, t), who = foeI, hx = o.x + dx * (f < 0 ? t : f), hy = o.y + dy * (f < 0 ? t : f), hz = o.z + dz * (f < 0 ? t : f);
   if (f >= 0) {
     t = f;
-    if (who >= 0) { const q = who * NS; hooks.npcKill(who, dx, dz, .7, 3, hx - nP[q], hy - nP[q + 1], hz - nP[q + 2]); hitTick(); }
+    if (who >= 0) { const q = who * NS; hooks.npcKill(who, dx, dz, .7, 3, hx - nP[q], mission.zom ? hy - nP[q + 1] : foeY, hz - nP[q + 2]); hitTick(); }
     else for (const V of vehicles) if (V.hp > 0 && !V.tank && (V.g.position.x - hx) ** 2 + (V.g.position.y + 1 - hy) ** 2 + (V.g.position.z - hz) ** 2 < 9) { fx(hx, hy, hz, (Math.random() - .5) * 5, 2 + Math.random() * 3, (Math.random() - .5) * 5, .25, .25, 1, -9); if ((V.hp -= .12) <= 0) hooks.vehDie(V); break; }
   } else if (wall) {
     const m = matAt(hx + dx * HALF, hy + dy * HALF, hz + dz * HALF);
@@ -551,9 +573,10 @@ function matAt(x, y, z) {   // what the block at this place is made of, or 0
   const vx = Math.floor(x * INV), vy = Math.floor(y * INV), vz = Math.floor(z * INV);
   return vx >= 0 && vx < W.NX && vy >= 0 && vy < W.yUse && vz >= 0 && vz < W.NZ ? W.mat[idx(vx, vy, vz)] : 0;
 }
-function landed(m, x, y, z, t) {   // the sound of a round arriving: steel rings, anything else gives its own sound, quieter with distance
+function landed(m, x, y, z, t) {   // the sound of a round arriving: each thing gives its own sound, quieter with distance, and now and then one off steel or an edge sings away
   const pos = { x, y, z };
-  if (m === STEEL || !m) sample('ric', Math.min(m ? .5 : .25, 4 / (4 + t)), pos, 0, 1, m ? 130 : 260); else playMatImpact(m, 1, pos, Math.min(.6, 3 / (4 + t)));
+  if (m) playMatImpact(m, 1, pos, Math.min(.6, 3 / (4 + t)));
+  if ((m === STEEL || !m) && Math.random() < .2) sample('ric', Math.min(m ? .4 : .22, 4 / (4 + t)), pos, 0, 1, 700);
 }
 function dirt(x, z, t) {   // a round into the ground: a spurt of dust and a dull thud
   puff(x, .08, z, 2, .25, .7); fx(x, .08, z, (Math.random() - .5) * 3, 2 + Math.random() * 3, (Math.random() - .5) * 3, .2, .35, .15, -9);
