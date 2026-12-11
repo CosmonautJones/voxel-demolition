@@ -268,9 +268,14 @@ export function setTod(i) {
 // ───────────────────────── glow: an optional bloom pass. The add-ons load on demand, so the game runs without them.
 export async function initPost() {
   try {
-    const [E, RP, B, O, H] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
+    const [E, RP, B, O, H, G] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass', 'GTAOPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
     const P = new E.EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
     P.addPass(new RP.RenderPass(scene, camera));
+    {   // contact shade: corners, the foot of a wall and the hollows in rubble go darker. It reads depth and facing from a second plain drawing of the solid things only
+      const ao = new G.GTAOPass(scene, camera, innerWidth, innerHeight), vis = ao.overrideVisibility;
+      ao.overrideVisibility = function () { vis.call(this); scene.traverse(o => { const m = o.material; if (m && (m.transparent || m.depthWrite === false)) o.visible = false; }); };
+      ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1, thickness: 1.5, distanceFallOff: 1, scale: 1.8, samples: 16 }); P.addPass(ao); R.postAO = ao;
+    }
     R.postVm = new RP.RenderPass(vmScene, vmCam); R.postVm.clear = false; R.postVm.clearDepth = true; P.addPass(R.postVm);   // the view model, over a cleared depth buffer
     P.addPass(new B.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .42, .5, .95)); P.addPass(new O.OutputPass());
     R.postGrade = new H.ShaderPass({
