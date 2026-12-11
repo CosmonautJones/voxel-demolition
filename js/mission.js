@@ -807,16 +807,21 @@ export function stepMission(dt) {
     const t = turrets[i], p = t.g.position;
     if (W.mat[t.anchor] !== STEEL) { voxBurst(t.g, 12, 10, .7); scene.remove(t.g); turrets.splice(i, 1); if (t.mine) hooks.say('GUN POST LOST', 1.6); else { M.guns++; S.stopT = .06; scored(t.kind ? 'Gun tower' : 'Launcher', 150); } explode(p.x, p.y, p.z, 1.1); continue; }
     if (!live) continue;
-    if (t.mine) {
+    const wild = !t.mine && M.zom && t.kind && !air;   // fortress guns on a zombie site fire at anything that moves: the dead if they are nearer, or you
+    if (t.mine || wild) {
       if ((t.cd -= dt) > 0) continue; t.cd = .5;
+      const pd = wild ? Math.hypot(q.x - p.x, q.z - p.z) : 0;
       let b = -1, ex = 0, ey = 0, ez = 0, e = 0;
       for (let tries = 0, lo = -1; tries < 4 && b < 0; tries++) {
-        let c = -1, bd = 400; for (let k = 0; k < npcN; k++) { const ux = nP[k * NS] - p.x, uz = nP[k * NS + 2] - p.z, d2 = ux * ux + uz * uz; if (d2 < bd && d2 > lo) { bd = d2; c = k; } }
+        let c = -1, bd = wild ? Math.min(1156, pd * pd) : 400; for (let k = 0; k < npcN; k++) { if (wild && nP[k * NS + 16] === 9) continue; const ux = nP[k * NS] - p.x, uz = nP[k * NS + 2] - p.z, d2 = ux * ux + uz * uz; if (d2 < bd && d2 > lo) { bd = d2; c = k; } }
         if (c < 0) break; lo = bd;
         ex = nP[c * NS] - p.x; ey = nP[c * NS + 1] + 1 - p.y - .7; ez = nP[c * NS + 2] - p.z; e = Math.hypot(ex, ey, ez);
         const r = raycast(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e); if (r < 0 || r > e - .6) b = c;
       }
-      if (b < 0) continue;
+      if (b < 0) {
+        if (wild && pd < 34) { t.head.rotation.y = Math.atan2(p.x - q.x, p.z - q.z); t.gun.rotation.x = Math.atan2(q.y - p.y, pd); t.cd = .3 + Math.random() * .3; bullet(p.x, p.y + .7, p.z, q, 3, .13); if (!M.told) { M.told = true; hooks.say('FORTRESS GUNS. THEY FIRE AT ANYTHING THAT MOVES', 3); } }
+        continue;
+      }
       t.head.rotation.y = Math.atan2(-ex, -ez); t.gun.rotation.x = Math.atan2(ey, Math.hypot(ex, ez));
       tracer(p.x, p.y + .7, p.z, ex / e, ey / e, ez / e, e, .05); if (!sample('rifle', Math.min(.4, 5 / (8 + Math.hypot(p.x - q.x, p.z - q.z))), p, 0, .8, 80)) boom(Math.min(.22, 3 / (6 + Math.hypot(p.x - q.x, p.z - q.z))), 1700, .06, p, 0);
       if (Math.random() < .12) npcKill(b, ex, ez, 1, 3, (Math.random() - .5) * .5, .4 + Math.random() * 1.3, (Math.random() - .5) * .5);
