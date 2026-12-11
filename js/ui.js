@@ -9,13 +9,13 @@ import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
 import { chunks, shadeNow } from './physics.js';
-import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV, PREFAB } from './buildings.js';
+import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV, PREFAB, GARR } from './buildings.js';
 import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
 import { titan, titanSpawn, eng, engineer } from './ai.js';
-import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, sandNext, sandClear, dropFlare, mates, squad, squadOrder } from './mission.js';
+import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, sandNext, sandClear, sandFight, dropFlare, mates, squad, squadOrder } from './mission.js';
 
 const hudQ = id => document.getElementById(id);
 const startEl = hudQ('start');
@@ -101,10 +101,11 @@ document.addEventListener('wheel', e => {   // the wheel steps through the weapo
   const now = performance.now(); if (now - wheelT < 70) return; wheelT = now;   // one step a notch, however fast the wheel spins
   cycle(e.deltaY > 0 ? 1 : -1);
 }, { passive: true });
-const BL = () => build.free ? SBUILDS : BUILDS;   // what the builder offers: everything where nothing is at stake, the five paid things in a defence
+const SB11 = SBUILDS.slice(0, 11), KD = d => d > 10 ? 'Equal' : d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10;   // the key that picks the d-th thing
+const BL = () => build.free ? (SCENES[S.level].sand ? SBUILDS : SB11) : BUILDS;   // what the builder offers: everything where nothing is at stake, the five paid things in a defence
 function cycle(dir) {   // the next weapon you may use here, or in build mode the next thing to build
   const job = mission.on && mission.c;
-  if (build.on) { const n = BL().length, d = (build.item + dir + n) % n; command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; }
+  if (build.on) { const n = BL().length, d = (build.item + dir + n) % n; command(KD(d)); return; }
   for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
 }
 document.addEventListener('keydown', e => {
@@ -167,7 +168,7 @@ function wheelClose(take) {
   if (!wh.on) return;
   wh.on = S.wheel = false; wheelEl.hidden = true; document.body.classList.remove('wheel');
   const s = wh.list[wh.slot], it = s.length ? s[wsub[wh.slot] || 0] : s;
-  if (take && it !== (build.on ? build.item : S.weapon)) command(it > 9 ? 'Minus' : 'Digit' + (it + 1) % 10);
+  if (take && it !== (build.on ? build.item : S.weapon)) command(KD(it));
 }
 
 export function command(c) {   // one key press, from the keyboard or a touch button
@@ -185,8 +186,8 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if (c === 'KeyP' && on) { S.view = (S.view + 1) % VIEWS.length; say('VIEW: ' + VIEWS[S.view].toUpperCase(), 1.4); tone('square', 700, 900, .05, .03); drawBar(); }
   else if (c === 'KeyN' && on) { S.torch = !S.torch; say(S.torch ? 'TORCH ON' : 'TORCH OFF', 1); tone('square', S.torch ? 900 : 500, 700, .04, .03); }
   else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level % SKI + (c === 'BracketRight' ? 1 : SKI - 1)) % SKI);
-  else if (/^Digit\d$/.test(c) || c === 'Minus') {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
-    const d = c === 'Minus' ? 10 : (+c[5] + 9) % 10;
+  else if (/^Digit\d$/.test(c) || c === 'Minus' || c === 'Equal' && build.on) {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
+    const d = c === 'Equal' ? 11 : c === 'Minus' ? 10 : (+c[5] + 9) % 10;
     if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BL().length) { if (build.free && build.item === d) sandNext(); else { build.item = d; tone('square', 950, 700, .04, .025); } } }   // in the open builder, picking the same thing again is the next size of it
     else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
@@ -197,6 +198,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     else if (c === 'KeyX') dropFlare();
     else if (c === 'KeyB' && S.mode === 'foot' && (!mission.on || mission.waves)) buildToggle();
     else if (c === 'KeyK' && build.on && build.free) sandClear();
+    else if (c === 'Enter' && S.mode === 'foot') sandFight();
     else if (c === 'KeyY') squadOrder();
     else if (c === 'KeyU') {
       if (stressAllowed()) setStressView(!S.stressView, false);
@@ -253,9 +255,9 @@ const ICON = {
 tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyY', 'squad', 'Squad'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
-const sandName = () => { const b = SBUILDS[build.item]; return b.pre ? PREFAB[build.kind].name : b.name + (build.size > 1 ? ' ×' + build.size : ''); };
-const sandBar = () => SBUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}"><span style="display:contents${b.c && i !== build.item ? ';color:' + b.c : ''}">${ICON[b.icon]}</span><u>${i > 9 ? '-' : (i + 1) % 10}</u>${i === build.item && !b.pre && build.size > 1 ? `<i>×${build.size}</i>` : ''}</span>`).join('')
-  + (SCENES[S.level].sand ? `<span class="slot" data-k="KeyK">${ICON.clear}</span>` : '') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('Tab', SBUILDS[build.item].pre ? 'Next' : 'Size')}${hint('B', 'Done')}${SCENES[S.level].sand ? hint('K', 'Empty the lot') : ''}</div>`);
+const sandName = () => { const b = SBUILDS[build.item]; return b.gar ? GARR[build.gar].name : b.pre ? PREFAB[build.kind].name : b.name + (build.size > 1 ? ' ×' + build.size : ''); };
+const sandBar = () => BL().map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}" data-k="${KD(i)}"><span style="display:contents${b.c && i !== build.item ? ';color:' + b.c : ''}">${ICON[b.icon]}</span><u>${i > 10 ? '=' : i > 9 ? '-' : (i + 1) % 10}</u>${i === build.item && !b.pre && !b.gar && build.size > 1 ? `<i>×${build.size}</i>` : ''}</span>`).join('')
+  + (SCENES[S.level].sand ? `<span class="slot" data-k="KeyK">${ICON.clear}</span><span class="slot" data-k="Enter">${ICON.blow}</span>` : '') + (touchUI ? '' : `<div class="chips">${hint('Tab', SBUILDS[build.item].pre || SBUILDS[build.item].gar ? 'Next' : 'Size')}${hint('B', 'Done')}${SCENES[S.level].sand ? hint('K', 'Empty') + hint('Enter', 'Fight') : ''}</div>`);
 
 export function drawBar() {
   const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;

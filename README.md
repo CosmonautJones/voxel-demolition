@@ -164,7 +164,7 @@ win, scored by time with three stars, four are toys, and the last is an empty lo
 | Proving ground | A wall of each material, a cabin, a house, a tower, a glasshouse, fuel and cars. Every weapon, nothing to win |
 | Volcano | A cone of rock with a lake of lava in its crater and a timber village at its foot. Break the rim |
 | Matter lab | The sand silo, water tank and lava crucible from Free play |
-| Sandbox | An empty lot and the builder. What you build is kept, and a reset stands it back up |
+| Sandbox | An empty lot and the builder. What you build is kept, a reset stands it back up, and Enter turns it into a fight |
 
 A job can ration what you fire (`ammo` on the job): each charge planted and each rocket counts, a chip on the HUD shows
 what is left, and the job fails twelve seconds after the last one is spent if the target still stands.
@@ -198,6 +198,14 @@ it. On the **Sandbox** site what you build is kept, in the browser, as the list 
 again however badly it was wrecked. K twice (or the bin at the end of the row) empties the lot for good. On the
 other sites the builder works the same but nothing is kept: a reset gives the site back as it was made.
 
+**A fight of your own.** On the Sandbox the row has a twelfth thing, **Defenders** (the = key; Tab steps through
+them): six soldiers, a gun on a post of its own, a tank that patrols a square from where you put it, and three
+allies who fight on your side. While you build they are only figures in a box, red for theirs and blue for yours.
+Enter, or the bolt at the end of the row, starts the fight: the site is rebuilt from the list, the figures come
+alive, you can be hurt, and every weapon and machine is yours. It is won when every soldier, gun and tank is down.
+R, or Start on the result, goes back to building with everything standing again. The eraser over a figure takes
+those defenders off the list. Enter does nothing until at least one enemy has been put down.
+
 Because the list holds what was put down and not what is standing, blocks you laid on top of rubble are laid in the
 same places when it plays back, and fall if nothing is under them there.
 
@@ -206,7 +214,12 @@ still; single blocks, a 4-block cube, painting with the button held, the eraser,
 through the same calls the mouse makes; a blast and a reset brought back exactly what the list held; K twice left
 an empty lot and an empty list; the paid builder on Last stand still offers its five things, and a campaign job
 does not open the builder. One screenshot was looked at. Nobody has built anything by hand, and the touch and
-controller paths were not tried.
+controller paths were not tried. The fight was run by script the same day: two squads, a gun, a tank and three
+allies put down through the mouse's calls came alive on Enter (12 soldiers, 1 gun, 1 tank counted); with the
+allies there the twelve soldiers were dead inside ten seconds without the player firing; without them the player
+standing still was down to 58 health after twelve seconds; killing the rest by script gave the win and its
+result line, and Start and R both went back to building. How hard or how fair such a fight is has not been judged
+by anyone.
 
 ## The stronghold
 

@@ -86,6 +86,7 @@ export const SBUILDS = [
   { name: 'Glass', icon: 'block', m: GLASS, c: '#93c8ec' }, { name: 'Steel', icon: 'block', m: STEEL, c: '#8894a6' }, { name: 'Fuel', icon: 'drum', m: FUEL, c: '#e0432f' },
   { name: 'Sand', icon: 'grain', k: 0, c: '#dcb967' }, { name: 'Water', icon: 'drop', k: 1, c: '#4d8df0' }, { name: 'Lava', icon: 'flame', k: 2, c: '#ff7a1a' },
   { name: 'Building', icon: 'house', pre: true, c: '' }, { name: 'Erase', icon: 'erase', del: true, c: '' },
+  { name: 'Defenders', icon: 'squad', gar: true, c: '#ff5a48' },   // the Sandbox only: who the fight there is against, and with
 ];
 
 export const NPC = 160;

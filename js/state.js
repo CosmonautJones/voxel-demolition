@@ -16,7 +16,7 @@ export const mission = {
   wn: 8, thin: 0, broke: false, boss: 0,   // waves on this site; sirens silenced; all of them silenced; the last wave's titan: 1 due, 2 here
 };
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
-export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0, tap: null, free: false, size: 1, kind: 0, hold: false };   // free: the builder where nothing is at stake; size: its brush, in blocks; kind: which building; hold: the button is still down   // tap: where on the screen a finger asked for the thing to go
+export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0, tap: null, free: false, size: 1, kind: 0, gar: 0, hold: false };   // free: the builder where nothing is at stake; size: its brush, in blocks; kind: which building; hold: the button is still down   // tap: where on the screen a finger asked for the thing to go
 
 export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 export const fuelQ = [];
@@ -132,6 +132,7 @@ export const hooks = {
   addTurret: () => {},
   addSoldier: () => false,
   addMate: () => {},
+  sandMark: () => {},
   addVehicle: () => {},
   say: () => {},
   isActionHot: () => false,

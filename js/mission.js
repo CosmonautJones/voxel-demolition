@@ -9,7 +9,7 @@ import { scene, camera } from './render.js';
 import { tone, boom, sample, voice } from './audio.js';
 import { W, LS, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
-import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, SBOX, sandDo, sandFits, sandKeep } from './buildings.js';
+import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, GARR, SBOX, sandDo, sandFits, sandKeep } from './buildings.js';
 import { explode, aimP, aimD, aim, shots, shoot, charges, detQueue } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts, blocked } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
@@ -586,6 +586,7 @@ export function resetMissionEntities() {
   for (const V of vehicles) scene.remove(V.g);
   for (const m of sapM) scene.remove(m); sapM.length = 0;
   for (const m of mines) scene.remove(m); mines.length = 0;
+  for (const m of marks) scene.remove(m.g); marks.length = 0;
   build.on = false; ghost.visible = false; mates.length = 0; squad.hold = false; for (const m of mtM) m.count = 0;
   turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
   npcN = npcM.count = npcL.count = npcR.count = 0;
@@ -689,7 +690,7 @@ export function buildDo(item, vx, vz, ax) {
 // ───────────────────────── the open builder: a brush of blocks or loose matter, whole buildings, an eraser
 const sb = { x: 0, y: 0, z: 0, key: -1, fit: false, last: -1 }; let clrT = 0;
 export function sandNext() {   // a bigger brush (1, 2, 4, 8 blocks across), or the next building
-  const Bd = build; if (SBUILDS[Bd.item].pre) Bd.kind = (Bd.kind + 1) % PREFAB.length; else Bd.size = Bd.size >= 8 ? 1 : Bd.size * 2;
+  const Bd = build; if (SBUILDS[Bd.item].gar) Bd.gar = (Bd.gar + 1) % GARR.length; else if (SBUILDS[Bd.item].pre) Bd.kind = (Bd.kind + 1) % PREFAB.length; else Bd.size = Bd.size >= 8 ? 1 : Bd.size * 2;
   sb.key = -1; tone('square', 520 + Bd.size * 40, 700, .05, .03); hooks.drawBar();
 }
 export function sandClear() {   // the Sandbox emptied for good. Asked twice, because there is no way back
@@ -697,11 +698,36 @@ export function sandClear() {   // the Sandbox emptied for good. Asked twice, be
   const now = performance.now(); if (now - clrT > 3000) { clrT = now; hooks.say(touchUI ? 'TAP IT AGAIN TO EMPTY THE WHOLE LOT' : 'K AGAIN EMPTIES THE WHOLE LOT', 2.6); return; }
   clrT = 0; SBOX.ops.length = 0; sandKeep(); hooks.reset();
 }
+// The Sandbox's defenders while you are still building: a figure of each where it will stand, in a box of its side's colour
+const marks = [], markGeo = new THREE.BoxGeometry(1, 1, 1), markMat = [0xff4a3a, 0x4a9bff].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .22, depthWrite: false }));
+export function sandMark(n, wx, wz) {
+  const G = GARR[n], g = new THREE.Group(), box = new THREE.Mesh(markGeo, markMat[n === 3 ? 1 : 0]); box.scale.set(G.w, G.h, n === 2 ? 5.4 : G.w); box.position.y = G.h / 2 + .02; g.add(box);
+  if (n === 2) tankParts(g, ETANK);
+  else if (n === 1) { const t = new THREE.Group(), head = new THREE.Group(), gun = new THREE.Group(); vox(t, TURG[0]); head.position.y = .45; t.add(head); vox(head, TURG[1]); gun.position.y = .3; head.add(gun); vox(gun, TURG[2]); t.scale.setScalar(1.3); g.add(t); }
+  else for (let k = 0, c = n ? 3 : 6; k < c; k++) { const a = n ? 1.57 : k * 1.05, r = n ? (k - 1) * 1.2 : 1.2; const fx = n ? r : Math.cos(a) * r, fz = n ? 0 : Math.sin(a) * r; vox(g, SOLG, fx, 0, fz); vox(g, LEGG, fx - .15, .8, fz); vox(g, LEGG, fx + .15, .8, fz); }   // a leg hangs from the hip, 0.8 m up
+  g.position.set(wx, n === 1 ? 2.2 : 0, wz); scene.add(g); marks.push({ g, vx: Math.floor(wx * INV), vz: Math.floor(wz * INV) });
+}
+function sandUnmark(x0, x1, z0, z1) {   // the eraser over a mark takes those defenders off the list
+  let k = 0; for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i]; if (m.vx >= x0 - 3 && m.vx <= x1 + 3 && m.vz >= z0 - 3 && m.vz <= z1 + 3) { scene.remove(m.g); marks.splice(i, 1); k++; } }
+  if (k) for (let a = SBOX.ops, i = a.length - 5; i >= 0; i -= 5) if (a[i] === 11 && a[i + 1] >= x0 - 3 && a[i + 1] <= x1 + 3 && a[i + 3] >= z0 - 3 && a[i + 3] <= z1 + 3) a.splice(i, 5);
+  return k;
+}
+export function sandFight() {   // the Sandbox as a battle: what was built stands, and the marks come alive
+  if (!SCENES[S.level].sand || mission.on) return;
+  let n = 0; for (let a = SBOX.ops, k = 0; k < a.length; k += 5) if (a[k] === 11 && a[k + 4] !== 3) n++;
+  if (!n) { hooks.say(touchUI ? 'PUT SOME DEFENDERS DOWN FIRST' : 'PUT SOME DEFENDERS DOWN FIRST: THE = KEY IN THE BUILDER', 3); return; }
+  S.sandFight = true; hooks.reset();
+}
 function sandStep() {
   const Bd = build, it = SBUILDS[Bd.item], tap = Bd.tap, t = aim(tap ? 44 : 34, tap); Bd.tap = null;
   if (t < 0) { ghost.visible = false; Bd.ok = false; return; }
   const px = pl.x * INV, py = pl.y * INV, pz = pl.z * INV;
-  if (it.pre) {
+  if (it.gar) {
+    if (!SCENES[S.level].sand) { Bd.item = 0; return; }
+    const G = GARR[Bd.gar]; sb.x = Math.floor(aimP.x * INV); sb.y = 0; sb.z = Math.floor(aimP.z * INV);
+    Bd.ok = aimP.y < .5 && sb.x >= 8 && sb.z >= 8 && sb.x <= W.NX - 9 && sb.z <= W.NZ - 9 && !(Bd.gar === 1 && Math.abs(px - sb.x) < 6 && Math.abs(pz - sb.z) < 6);
+    ghost.scale.set(G.w, G.h, Bd.gar === 2 ? 5.4 : G.w); ghost.position.set((sb.x + .5) * VS, G.h / 2 + .02, (sb.z + .5) * VS);
+  } else if (it.pre) {
     const p = PREFAB[Bd.kind]; sb.x = Math.floor(aimP.x * INV) - (p.bx >> 1); sb.y = 0; sb.z = Math.floor(aimP.z * INV) - (p.bz >> 1);
     const key = sb.x + sb.z * 4096 + Bd.kind * 16777216; if (key !== sb.key) { sb.key = key; sb.fit = sandFits(p, sb.x, sb.z); }
     Bd.ok = aimP.y < .5 && sb.fit && !(px > sb.x - 3 && px < sb.x + p.bx + 3 && pz > sb.z - 3 && pz < sb.z + p.bz + 3);   // not on top of yourself
@@ -718,16 +744,17 @@ function sandStep() {
   }
   ghost.visible = true; ghost.material.color.setHex(!Bd.ok ? 0xff4a3a : it.del ? 0xffb03a : 0x5dff7a);
   if (tap) { Bd.cd = 0; buildPlace(); }
-  else if (Bd.hold && Bd.cd <= 0 && !it.pre && sb.x + sb.y * 1024 + sb.z * 1048576 !== sb.last) buildPlace();   // held down, it paints: one more wherever the brush has moved to
+  else if (Bd.hold && Bd.cd <= 0 && !it.pre && !it.gar && sb.x + sb.y * 1024 + sb.z * 1048576 !== sb.last) buildPlace();   // held down, it paints: one more wherever the brush has moved to
 }
 function sandPlace() {
-  const Bd = build, it = SBUILDS[Bd.item]; Bd.cd = it.pre ? .3 : .06; sb.last = sb.x + sb.y * 1024 + sb.z * 1048576;
+  const Bd = build, it = SBUILDS[Bd.item]; Bd.cd = it.pre || it.gar ? .3 : .06; sb.last = sb.x + sb.y * 1024 + sb.z * 1048576;
   if (!Bd.ok) { tone('square', 200, 150, .08, .05); return; }
   if (!it.del && LS.m.count > LS.max - (it.pre ? 150000 : 1000)) { hooks.say('NO ROOM FOR MORE BLOCKS', 1.4); return; }
-  const n = it.pre ? Bd.kind : Bd.size, k = sandDo(Bd.item, sb.x, sb.y, sb.z, n); if (!k) return;
-  if (SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
-  const s = it.pre ? PREFAB[n] : null, q = { x: (sb.x + (s ? s.bx : n) / 2) * VS, y: (sb.y + (s ? 4 : n / 2)) * VS, z: (sb.z + (s ? s.bz : n) / 2) * VS };
+  const n = it.gar ? Bd.gar : it.pre ? Bd.kind : Bd.size, um = it.del && SCENES[S.level].sand ? sandUnmark(sb.x, sb.x + n - 1, sb.z, sb.z + n - 1) : 0, k = sandDo(Bd.item, sb.x, sb.y, sb.z, n); if (um) sandKeep(); if (!k && !um) return;
+  if (k && SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
   S.structDirty = true; nav.fhT = nav.fldT = 0; sb.key = -1;
+  const s = it.pre ? PREFAB[n] : null; if (it.gar) { const q = { x: (sb.x + .5) * VS, y: 1, z: (sb.z + .5) * VS }; if (!sample('place', .5, q, .05)) tone('square', 300, 520, .06, .04, q, .05); return; }
+  const q = { x: (sb.x + (s ? s.bx : n) / 2) * VS, y: (sb.y + (s ? 4 : n / 2)) * VS, z: (sb.z + (s ? s.bz : n) / 2) * VS };
   if (it.del) tone('square', 420, 180, .07, .04, q, .05); else if (!sample('place', s ? .6 : .3, q, .05, s ? .8 : 1.3 - .1 * Math.log2(n), 90)) tone('square', 300, 520, .06, .04, q, .05);
   if (s || n > 2) puff(q.x, q.y, q.z, s ? 14 : 5, 1.2, 1.5);
 }
@@ -779,6 +806,7 @@ export function missionEnd(win, why) {
   later(3.6, () => {
     const t = M.t | 0, clock = `${(t / 60) | 0}:${String(t % 60).padStart(2, '0')}`; resEl.hidden = false; resEl.className = win ? '' : 'lost';
     S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; hooks.onPause();
+    if (C && C.sand) { resEl.textContent = (win ? `Every defender down in ${clock}.` : `Lost after ${clock}${why ? ': ' + why.toLowerCase() : ''}.`) + ' Start goes back to building.'; hooks.drawMenu(); return; }
     if (C && (C.sk || C.act)) {   // a skirmish or an activity with a job: the time is the score, and the best is the shortest
       const key = 't' + (C.act ? 'a.' + C.name : S.skKey), was = S.best[key] || 0, rec = win && (!was || t < was), mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`; if (rec) { S.best[key] = t; save(); }
       if (C.act) { const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1; resEl.textContent = win ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s.${rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.'}` : `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`; hooks.drawMenu(); return; }
@@ -1004,7 +1032,7 @@ export function stepMission(dt) {
       if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
       else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');
       else if (!M.ammo && !charges.length && !detQueue.length && !shots.length && M.t - (M.dryT = M.dryT || M.t) > 12) missionEnd(false, 'NOTHING LEFT TO FIRE');   // the ration is spent and the dust has had time to settle
-      else if (M.war ? !npcN && !M.resR && !M.redQ : M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
+      else if (M.c && M.c.sand ? M.t > 1 && !npcN && M.guns >= M.guns0 && M.wrecks >= M.veh0 : M.war ? !npcN && !M.resR && !M.redQ : M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
     }
   }
   for (let i = turrets.length - 1; i >= 0; i--) {

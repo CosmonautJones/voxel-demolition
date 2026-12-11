@@ -617,7 +617,10 @@ export const PREFAB = [
 ];
 // The Sandbox is kept as the list of things put down in it, five numbers each: which, where (x, y, z) and how big or
 // which building. Building the site plays the list back, so what was made stands again however badly it was wrecked.
-export const SBOX = { ops: [], max: 24000 };
+// Who a Sandbox fight is against, and with. While you build they are only marks; Enter starts the fight and they are real.
+export const GARR = [{ name: 'Six soldiers', w: 2.6, h: 1.9 }, { name: 'Gun post', w: 1.5, h: 2.9 }, { name: 'Tank', w: 3.2, h: 2.3 }, { name: 'Three allies', w: 3.2, h: 1.9 }];
+export const SBOX = { ops: [], max: 24000, fight: false,
+  job: { name: 'Sandbox fight', brief: 'Put every defender down. R goes back to building.', w: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], can: 'EQTGFHZ', hull: true, sand: true } };
 try { const a = JSON.parse(localStorage.getItem('voxsand') || '[]'); if (Array.isArray(a) && a.length % 5 === 0 && a.length <= SBOX.max * 5 && a.every(Number.isInteger)) SBOX.ops = a; } catch (e) {}
 let keepT = 0;
 export function sandKeep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem('voxsand', JSON.stringify(SBOX.ops)); } catch (e) {} }, 400); }
@@ -629,6 +632,20 @@ export function sandFits(p, x, z) {   // a building wants bare ground under all 
 export function sandDo(it, x, y, z, n) {   // put one thing down, or take a cube of blocks away; says how many blocks that changed
   const o = SBUILDS[it]; if (!o) return 0;
   B.PX = B.PZ = 0; B.paint = [.36, .4, .46]; B.brick = BRICKS[0];
+  if (o.gar) {
+    if (!GARR[n] || x < 8 || z < 8 || x > W.NX - 9 || z > W.NZ - 9) return 0;
+    const wx = (x + .5) * VS, wz = (z + .5) * VS, lim = v => Math.max(4, Math.min(W.NX * VS - 4, v));
+    if (n === 1) {   // the gun stands on a post of its own, and dies with it
+      for (let b = 0; b <= 10; b++) for (let c = z - 3; c <= z + 3; c++) for (let a = x - 3; a <= x + 3; a++) if (W.mat[idx(a, b, c)]) return 0;
+      B.paint = [.2, .22, .24]; afill(x - 3, x + 3, 0, 1, z - 3, z + 3, CONC); afill(x - 1, x + 1, 2, 10, z - 1, z + 1, STEEL);
+    }
+    if (!SBOX.fight) { hooks.sandMark(n, wx, wz); return 1; }
+    if (n === 0) for (let k = 0; k < 6; k++) hooks.addSoldier(wx + Math.cos(k * 1.05) * 1.2, wz + Math.sin(k * 1.05) * 1.2);
+    else if (n === 1) hooks.addTurret(1, x, 10, z);
+    else if (n === 2) hooks.addVehicle(true, [[wx, wz], [lim(wx + 8), wz], [lim(wx + 8), lim(wz + 8)], [wx, lim(wz + 8)]], 0);
+    else for (let k = 0; k < 3; k++) hooks.addMate(wx + (k - 1) * 1.2, wz, false);
+    return 1;
+  }
   if (o.pre) {
     const p = PREFAB[n]; if (!p || !sandFits(p, x, z)) return 0;
     B.brick = BRICKS[(x * 7 + z * 13) % BRICKS.length]; p.f(x, z); B.PX = B.PZ = 0; B.brick = BRICKS[0]; return 1;

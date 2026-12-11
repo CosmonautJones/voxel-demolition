@@ -41,7 +41,7 @@ import {
   getNpcArray, getFldH, resizeNav, resetMissionEntities, heroPos,
   buildToggle, buildDo, stepBuild, stepMines, missionStart, hurt,
   blastHero, addTurret, addVehicle, vehDie, npcHear, addSoldier,
-  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder, nK, deathCam,
+  npcKill, npcBlast, npcScare, dropFlare, stepMission, getGibs, mates, squad, addMate, squadOrder, nK, deathCam, sandMark,
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
@@ -97,14 +97,15 @@ function reset() {
   if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
-  const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : S.actC;
+  SBOX.fight = !!S.sandFight && !!SCENES[S.level].sand && S.camp < 0; S.sandFight = false;   // the Sandbox as a battle: asked for once, and a reset goes back to building
+  const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : S.actC || (SBOX.fight ? SBOX.job : null);
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
   bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
   for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
   solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
   drawHud();
-  if (SCENES[S.level].sand) say(touchUI ? 'BUILD OPENS THE BUILDER' : 'B OPENS THE BUILDER. R STANDS IT ALL BACK UP', 4);
+  if (SCENES[S.level].sand && !SBOX.fight) say(touchUI ? 'BUILD OPENS THE BUILDER' : 'B OPENS THE BUILDER. R STANDS IT ALL BACK UP', 4);
 }
 
 function setLevel(i) { S.camp = -1; S.actC = null; S.level = i; reset(); drawMenu(); }
@@ -136,6 +137,7 @@ Object.assign(hooks, {
   addTurret,
   addSoldier,
   addMate,
+  sandMark,
   addVehicle,
   say,
   isActionHot: () => !!(chunks.length || shots.length || S.nuke || hole.on || titan.on || S.mode !== 'foot'),
