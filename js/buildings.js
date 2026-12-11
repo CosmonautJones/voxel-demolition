@@ -634,7 +634,7 @@ export const CAMP = [
     build: () => [40, 85, 130].forEach((ox, k) => track(k === 1 ? 'Middle tower' : k ? 'East tower' : 'West tower', k === 1 ? .5 : 0, k === 1 ? 0 : .3, () => tower(OX + ox, OZ + 48, 13, 24, 6))) },
   { name: 'Rush job', site: 0, brief: 'Flatten the office block before the inspectors arrive.', w: [0], can: 'EQ', stress: true, limit: 240, par: [100, 170], whole: ['Office block', .5, 0] },
   { name: 'Strike', site: 6, brief: 'Fly in and destroy the bunker, the radar and the fuel depot.', w: [0, 1, 7, 8, 10], can: 'EQFZ', start: 'jet', hull: true, par: [100, 200] },
-  { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [70, 110] },
+  { name: 'Rampage', site: 6, brief: 'You are the brute. Flatten the base before the clock runs out.', w: [], can: '', start: 'brute', hull: true, limit: 150, par: [25, 50] },   // a leap and a dive on each target ends it in about 15 s, so the stars are for finding that out
   { name: 'Stronghold', site: 7, brief: 'Take the fortress apart: citadel, hangars, fuel depot and radar.', w: [0, 1, 2, 7, 8, 10], can: 'EQFZH', start: 'jet', hull: true, par: [300, 480] },
   { name: 'Last stand', site: 8, brief: 'Eight waves are coming for the headquarters. Build, fight, keep it standing.', w: [0, 1, 2, 7, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
   { name: 'Titan', site: 4, brief: 'Kill the titan before half the city is gone.', w: [1, 2, 3, 4, 7], can: 'F', par: [30, 50], whole: ['City', 0, .5], titan: true },   // left alone it has half the city in about a minute, so the stars are for speed inside that
