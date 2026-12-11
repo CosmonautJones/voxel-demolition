@@ -687,7 +687,7 @@ export function skSetup(k) {   // write the chosen site into the skirmish slot u
   if (k.mode === 3) return null;
   if (m.war) {   // two sides at opposite ends of the site. Harder is more of them, never tougher ones
     sc.dmg = 1; sc.build = () => {
-      base.build(); const Wm = W.NX * VS, Zm = W.NZ * VS, free = (x, z) => [.3, 1.3, 2.6, 4.5, 7, 10, 14].every(y => !solidW(x, y, z) && !solidW(x + .4, y, z) && !solidW(x - .4, y, z) && !solidW(x, y, z + .4) && !solidW(x, y, z - .4));   // open ground, with nothing over it
+      base.build(); const Wm = W.NX * VS, Zm = W.NZ * VS, top = W.yUse * VS, free = (x, z) => { for (let y = .35; y < top; y += VS) if (solidW(x, y, z)) return false; for (let a = -.3; a < .31; a += .1) for (let b = -.3; b < .31; b += .1) if (solidW(x + a, .35, z + b) || solidW(x + a, 1, z + b) || solidW(x + a, 1.7, z + b)) return false; return true; };   // open ground with nothing at all over it, and room for you to stand: a room indoors, or a place astride a thin wall, is neither
       const line = z0 => { const P = []; for (let t = 0; t < 3000 && P.length < 60; t++) { const x = Wm / 2 + (Math.random() - .5) * Math.min(Wm - 12, 52), z = z0 + (Math.random() - .5) * 9; if (free(x, z)) P.push([x, z]); } return P; };
       const mine = line(Zm - 8), theirs = line(8), foe = Math.round(k.army * [.75, 1, 1.3][d]);   // thirty of each side on the field at most: the rest wait at their end and come in as others fall
       for (const p of mine.slice(0, Math.min(k.army, 30) - 1)) hooks.addMate(p[0], p[1], false); for (const p of theirs.slice(0, Math.min(foe, 30))) hooks.addSoldier(p[0], p[1]);
