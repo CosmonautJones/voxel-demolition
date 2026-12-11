@@ -45,7 +45,7 @@ import {
 } from './mission.js';
 import {
   active, isPaused, onPause, press, say, setStressView, drawBar, drawHud, drawMenu,
-  syncSettingsUI, hideMarkers, updateMarkers, getMarkers,
+  syncSettingsUI, hideMarkers, updateMarkers, getMarkers, padPoll,
 } from './ui.js';
 
 const msgEl = document.getElementById('msg');
@@ -210,6 +210,7 @@ function hear(seen, dt) {   // where the game is heard from: the camera, or half
 }
 function frame(now) {
   requestAnimationFrame(frame); const f0 = performance.now();
+  padPoll(now);
   const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
   const paused = isPaused();
   if (paused && !S.wasPaused) onPause();

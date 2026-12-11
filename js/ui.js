@@ -479,6 +479,52 @@ tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.d
     else if (t === 'camp' && S.camp < 0) { const k = CAMP.findIndex((c, i) => !(S.stars[i] > 0) && (!i || S.stars[i - 1] > 0 || c.open)); hooks.setMission(k < 0 ? 0 : k); }   // the first job not yet done
     else drawMenu(); } });
 
+// ───────────────────────── controller
+// A gamepad sits on the same hooks as the keyboard and the touch buttons, read once a frame. Nothing here does
+// anything until one is plugged in. Left stick moves (pushed right over, you run), right stick looks, RT fires and
+// LT is the second button. A tap on a bumper is the next or the last weapon, and RB held opens the weapon wheel for
+// the right stick to steer. On the menu the d-pad walks the buttons and A presses the lit one.
+const PADK = { 0: 'Space', 1: 'KeyB', 2: 'KeyE', 3: 'KeyQ', 8: 'KeyP', 10: 'ShiftLeft', 11: 'KeyN', 12: 'KeyF', 13: 'KeyZ', 14: 'KeyH', 15: 'KeyX' }, padWas = [];
+let padT = 0, padStick = false, padFocus = null, padRb = 0, padNo = false;
+const padMenu = d => {
+  const list = [...startEl.querySelectorAll('button:not([disabled])')].filter(b => b.offsetWidth);
+  if (!list.length) return;
+  if (padFocus) padFocus.style.outline = '';
+  padFocus = list[(list.indexOf(padFocus) + d + list.length) % list.length]; padFocus.style.outline = '2px solid #ffb020'; padFocus.scrollIntoView({ block: 'nearest' });
+};
+const padBusy = () => { if (S.replay) { toggleReplay(); return true; } if (S.cine) { endCine(); return true; } return S.wheel; };
+addEventListener('gamepadconnected', () => say('CONTROLLER CONNECTED', 1.6));
+export function padPoll(now) {
+  const dt = Math.min(.05, (now - padT) / 1000); padT = now;
+  let gp = null; if (padNo) return;
+  try { for (const g of navigator.getGamepads ? navigator.getGamepads() : []) if (g && g.connected && g.mapping === 'standard') { gp = g; break; } } catch (e) { padNo = true; }   // a frame the page is embedded in may refuse controllers outright
+  if (!gp) return;
+  const down = i => !!(gp.buttons[i] && gp.buttons[i].pressed), hit = i => down(i) && !padWas[i], rel = i => !down(i) && padWas[i];
+  const dz = v => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84;
+  if (isPaused()) {
+    if (hit(12) || hit(14)) padMenu(-1); else if (hit(13) || hit(15)) padMenu(1);
+    else if (hit(0) && padFocus && padFocus.offsetWidth && !padFocus.disabled) padFocus.click();
+    else if (hit(0) || hit(9)) grab();
+  } else {
+    const mx = dz(gp.axes[0]), my = dz(gp.axes[1]), lx = dz(gp.axes[2]), ly = dz(gp.axes[3]);
+    if (mx || my || padStick) { S.tS = mx; S.tF = -my; padStick = !!(mx || my); }
+    if (S.wheel) wheelAim(lx * 185, ly * 185);
+    else if (lx || ly) {   // squared, so a small push is a fine aim
+      const k = 3.2 * settings.sens * (1 - .45 * S.adsT) * dt, p0 = pl.pitch;
+      pl.yaw -= lx * Math.abs(lx) * k; pl.pitch = clampv(pl.pitch - ly * Math.abs(ly) * k * .7 * (settings.invY ? -1 : 1), -1.5, 1.5);
+      if (pl.pitch < p0) S.kick = Math.max(0, S.kick - (p0 - pl.pitch));
+    }
+    if (hit(7) && !padBusy()) press(0); if (rel(7)) S.firing = false;
+    if (hit(6) && !padBusy()) press(2); if (rel(6)) S.ads = false;
+    if (hit(4) && S.mode === 'foot' && !S.wheel) cycle(-1);
+    if (hit(5)) padRb = now; else if (down(5) && padRb && now - padRb > 230) { padRb = 0; wheelOpen(); }
+    if (rel(5)) { if (S.wheel) wheelClose(true); else if (padRb && S.mode === 'foot') cycle(1); padRb = 0; }
+    for (const i in PADK) { const c = PADK[i]; if (hit(+i)) { keys[c] = true; command(c); } else if (rel(+i)) keys[c] = false; }
+    if (hit(9)) command('Escape');
+  }
+  for (let i = 0; i < 16; i++) padWas[i] = down(i);
+}
+
 // ───────────────────────── touch controls
 if (touchUI) {
   document.body.classList.add('touch');

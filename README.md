@@ -69,6 +69,27 @@ The pill in the top-left corner shows the site and its structure load: how close
 
 If the page cannot capture the mouse (for example inside an embedded frame), it falls back to a free cursor plus the arrow keys.
 
+### Controller
+
+A gamepad with the standard layout works as soon as it is plugged in; nothing needs setting up.
+
+| Input | Action |
+| --- | --- |
+| Left stick | Move. Pushed right over, you run |
+| Right stick | Look |
+| RT / LT | Fire / the second button (heavy smash, aim, bomb, slam or dive) |
+| A | Jump (as the brute, leap; in the jet, bomb) |
+| B | Brute hand beams; on a wave job, build mode |
+| X / Y | Plant a charge / set the charges off |
+| LB / RB | Last / next weapon. Hold RB for the weapon wheel and steer it with the right stick |
+| D-pad | Up jet, down tank, left brute, right flares |
+| Left stick click | Run; in the jet, roll |
+| Right stick click | Torch |
+| Back / View | Change the view |
+| Start / Menu | Pause, and start again |
+
+On the menu the d-pad walks the buttons and A presses the lit one. The settings sliders, the engineer, the titan and the squad order still need the keyboard or the mouse. A browser does not start sound from a controller alone, so click or press a key once.
+
 ### Touch screens
 
 On a phone or tablet the page switches to touch controls (add `?touch` to the address to force them). Landscape works best.
