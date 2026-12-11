@@ -283,7 +283,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   }
   const cc = clampv(z | 0, 0, FZ - 1) * FX + clampv(x | 0, 0, FX - 1);
   for (let k = 0; k < 5; k++) {   // they do not walk through each other: the last one seen in this square or the next pushes this one off
-    const j = zCell[cc + (k === 1 ? 1 : k === 2 ? -1 : k === 3 ? FX : k === 4 ? -FX : 0)]; if (!(j >= 0) || j === i || j >= npcN) continue;
+    const j = zCell[cc + (k === 1 ? 1 : k === 2 ? -1 : k === 3 ? FX : k === 4 ? -FX : 0)]; if (!(j >= 0) || j === i || j >= npcN || (nP[j * NS + 16] === 9 && nP[o + 16] !== 9)) continue;   // nor is one that has woken held back by one still standing where it was: it could be shut in behind it for good, and the last wave never end
     const px = x - nP[j * NS], pz = z - nP[j * NS + 2], p2 = px * px + pz * pz; if (p2 >= .3 || p2 < 1e-4) continue;
     const p = Math.sqrt(p2), m = (.55 - p) * .5 / p; if (!solidW(x + px * m, y + lo, z + pz * m)) { x += px * m; z += pz * m; }
   }
@@ -306,7 +306,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   }
   const f = nav.fld[cc]; let tx = q.x, tz = q.z;
   if (prey) { tx = prey.x; tz = prey.z; }
-  else if (!air && f !== 65535 && f <= d * 1.6 + 6 && d > 1.6) { fieldStep(x, z, 0, q.x, q.z); tx = nav.fsx; tz = nav.fsz; }   // by the path map, unless there is no way or it is a long way round
+  else if (!air && f !== 65535 && f > 1 && f <= d * 1.6 + 6 && d > 1.6) { fieldStep(x, z, 0, q.x, q.z); tx = nav.fsx; tz = nav.fsz; }   // by the path map, unless there is no way or it is a long way round; where the map ends (you are beside it, or have walked off the site) it comes straight at you
   const gx = tx - x, gz = tz - z, g = Math.hypot(gx, gz) + .01, ux = gx / g, uz = gz / g;
   const v = (crawl ? (arms ? 1.1 : .55) : 1.7) * nP[o + 17] * (nP[o + 12] > 0 ? 1.4 : 1), sx = ux * v * dt, sz = uz * v * dt;
   const free = (ax, az, up) => !solidW(ax, y + lo + up, az) && !solidW(ax, y + hi + up, az);

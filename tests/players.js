@@ -7,7 +7,7 @@
 //   __ring(0..2)  __through(2)   charges round or through a building        (First contract, Clean drop, Rush job)
 //   __strike(3 | 5, { roll })    the jet jobs                                  (Strike, Stronghold)
 //   __stomp(4)                   the war machine, leap and dive               (Rampage)
-//   __defend(6, { hunt: true, rk: 1.5, guard: true, away: 11 })               (Last stand; wins about one run in three)
+//   __defend(6, { hunt: true, rk: 1.5, guard: true, away: 11 })               (Last stand; lost 17 runs of 17 on 2026-12-11)
 //   __defend(8, { rk: 1.5 })     __defend(10, { rk: 2 })                      (Quarantine, The long night)
 //   __titan(weapon, part)  __sky()  __dawn()                                  (Titan, Skyline, Daybreak)
 //   __day()                      Daybreak's titan fight alone: sirens and the dead are cleared by test hooks
