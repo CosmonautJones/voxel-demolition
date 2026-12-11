@@ -130,6 +130,21 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
   }
 }
 
+// One piece of what has lost its support: every voxel joined to i0, left in cb[0..n) in the order a stack visits them.
+// It is a function of its own, working in cb (the piece from the front, the stack from the back), because written out
+// inside solve() it ran unoptimised the first time a page brought anything big down: 151 ms for one 27,000-voxel piece.
+function piece(i0, mat, sup, N) {
+  const end = cb.length; let n = 0, sp = end; cb[--sp] = i0; sup[i0] = -1;
+  while (sp < end) {
+    const v = cb[sp++]; cb[n++] = v;
+    for (let k = 0; k < 6; k++) {
+      const q = v + NB[k]; if (q < 0 || q >= N) continue;
+      const mn = mat[q]; if (mn && mn !== GLASS && !LOOSE[mn] && sup[q] === 0) { sup[q] = -1; cb[--sp] = q; }
+    }
+  }
+  return n;
+}
+
 export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
   let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false;
@@ -195,19 +210,12 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
       if (m0 === GLASS) { glassN++; gx += i0 % NX + .5; gy += ((i0 / NXZ) | 0) + .5; gz += (((i0 / NX) | 0) % NZ) + .5; }
       shed(i0, 1.2, 0, 0, 0, .8); delVox(i0); continue;
     }
-    const comp = [], stack = [i0]; sup[i0] = -1;
-    while (stack.length) {
-      const v = stack.pop(); comp.push(v);
-      for (let k = 0; k < 6; k++) {
-        const n = v + NB[k]; if (n < 0 || n >= N) continue;
-        const mn = mat[n]; if (mn && mn !== GLASS && !LOOSE[mn] && sup[n] === 0) { sup[n] = -1; stack.push(n); }
-      }
-    }
-    const m = comp.length; released += m;
+    const m = piece(i0, mat, sup, N); released += m;
     if (m <= 4 || (chunks.length >= MAX_CHUNKS && m < 80)) {
       rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
-      for (const v of comp) { shed(v, 1, 0, 0, 0, .7); delVox(v); } continue;
+      for (let k = 0; k < m; k++) { const v = cb[k]; shed(v, 1, 0, 0, 0, .7); delVox(v); } continue;
     }
+    const comp = cb.subarray(0, m);   // a view, not a copy: nothing below uses cb while the piece is let go
     if (chunks.length >= MAX_CHUNKS * 2 && m < 4000) {
       rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
       pancake(comp); continue;
