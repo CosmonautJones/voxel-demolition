@@ -381,17 +381,18 @@ export function squadOrder() {
 
 function mateHurt(m, d) {
   if (m.st) return; m.hp -= d; m.hitT = 0;
-  if (mission.war) { blood(m.x, m.y + 1.1, m.z, 0, 1, 0, 5); if (m.hp <= 0) { m.hp = 0; m.st = 4; m.tg = false; wet('gore', m.x, m.y, m.z, .8); hooks.drawHud(); } return; }   // in a war nobody is helped up
+  if (mission.war) { blood(m.x, m.y + 1.1, m.z, 0, 1, 0, 5); if (m.hp <= 0) { m.hp = 0; m.st = 4; m.rev = 0; m.tg = false; wet('gore', m.x, m.y, m.z, .8); hooks.drawHud(); } return; }   // in a war nobody is helped up
   if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); }
 }
 
 // ───────────────────────── all-out war: two sides, the same health, the same rifle
-const warAcc = a => a < 10 ? .14 : a < 22 ? .05 : .025;       // the chance that a round lands, by range
+const warAcc = a => a < 10 ? .16 : a < 22 ? .07 : .035;      // the chance that a round lands, by range
 const warDmg = () => Math.random() < .1 ? 100 : 34;         // three rounds put anyone down, and one in ten is to the head
 const warBlast = f => 40 + 160 * (1 - f);                   // a blast, by how far out in it you stood
 const WAR_SEE = () => .4 + Math.random() * .6;                  // how long anyone takes to fire on someone just seen
 const WAR_CD = () => 1.4 + Math.random() * 1.4;                  // and between one burst and the next
 let warSnd = .3, byMate = false;
+function warSpot(P) { for (let t = 0; t < 8; t++) { const p = P[(Math.random() * P.length) | 0]; if (p && !solidW(p[0], .5, p[1]) && !solidW(p[0], 1.3, p[1])) return p; } return null; }   // somewhere at a side's own end that is still open ground
 
 function warField() {   // where each side is headed: the one of the other side nearest its own middle
   let cx = pl.x, cz = pl.z, n = 1, b = -1, bd = 1e9, rx = 0, rz = 0; for (const m of mates) if (!m.st) { cx += m.x; cz += m.z; n++; }
@@ -430,10 +431,15 @@ function warFoe(i, dt) {   // one of theirs: it shoots the nearest of yours it c
 
 function warSwap() {   // you are dead: the nearest of your side still standing is you now, and what you were lies where it fell
   let b = null, bd = 1e9; for (const m of mates) if (!m.st) { const d = (m.x - pl.x) ** 2 + (m.z - pl.z) ** 2; if (d < bd) { bd = d; b = m; } }
-  if (!b) return false;
-  const x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw; wet('gore', x, y, z, .8); blood(x, y + 1.1, z, 0, 1, 0, 8);
+  const x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw, P = SCENES[S.level].warB;
+  if (!b) {   // nobody standing: you come in as one of the reserves, if there are any
+    const p = mission.resB > 0 && (warSpot(P) || P[0]); if (!p) return false;
+    wet('gore', x, y, z, .8); blood(x, y + 1.1, z, 0, 1, 0, 8); mission.resB--; pl.x = p[0]; pl.y = 0; pl.z = p[1]; pl.pitch = 0; pl.vx = pl.vy = pl.vz = 0; hero.hp = 100; hero.hitT = .7; S.stopT = .2;
+    mission.fell++; hooks.say('YOU FELL. YOU COME IN WITH THE RESERVES', 2.2); if (!sample('death', .4)) tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); return true;
+  }
+  wet('gore', x, y, z, .8); blood(x, y + 1.1, z, 0, 1, 0, 8);
   pl.x = b.x; pl.y = b.y; pl.z = b.z; pl.yaw = b.yaw; pl.pitch = 0; pl.vx = pl.vy = pl.vz = 0; hero.hp = b.hp; hero.hitT = .7; S.stopT = .2;
-  b.x = x; b.y = y; b.z = z; b.yaw = yaw; b.hp = 0; b.st = 4; b.tg = false;
+  b.x = x; b.y = y; b.z = z; b.yaw = yaw; b.hp = 0; b.st = 4; b.rev = 0; b.tg = false;
   mission.fell++; hooks.say('YOU FELL. YOU ARE ' + b.name.toUpperCase() + ' NOW', 2.2); if (!sample('death', .4)) tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); return true;
 }
 function mateUp(m, hp) { m.st = 0; m.hp = hp; m.rev = 0; m.hitT = 0; m.hx = m.x; m.hz = m.z; hooks.drawHud(); }
@@ -446,7 +452,10 @@ function stepMates(dt, live, q, air) {
       const px = pl.x - m.x, pz = pl.z - m.z, pd = Math.hypot(px, pz) + .01;
       if (m.st === 3) { kn = 1; if (!air && pd < 3 && Math.abs(pl.y - m.y) < 2.5) { mateUp(m, 100); mission.score += 250; hooks.say(m.name.toUpperCase() + ' JOINS YOU', 2); tone('square', 620, 930, .18, .06); } }
       else if (m.st === 2) { if (!air && pd < 2 && Math.abs(pl.y - m.y) < 2) { if ((m.rev += dt) > 2.2) { mateUp(m, 50); hooks.say(m.name.toUpperCase() + ' IS BACK UP', 1.6); tone('square', 520, 780, .12, .05); } } else m.rev = 0; }
-      else if (m.st === 4) { if (m.y > 0 && !solidW(m.x, m.y - .05, m.z)) m.y = Math.max(0, m.y - 7 * dt); }
+      else if (m.st === 4) {
+        if (m.y > 0 && !solidW(m.x, m.y - .05, m.z)) m.y = Math.max(0, m.y - 7 * dt);
+        if (mission.resB > 0 && (m.rev += dt) > 6) { const p = warSpot(SCENES[S.level].warB); if (p) { mission.resB--; m.x = m.hx = p[0]; m.z = m.hz = p[1]; m.y = 0; m.hp = 100; m.st = 0; m.rev = m.det = m.n = 0; m.cd = 1; } else m.rev = 5; }   // one of the reserves comes in at your end
+      }
       else {
         if ((m.hitT += dt) > 4 && m.hp < 100 && !mission.war) m.hp = Math.min(100, m.hp + 4 * dt);
         if ((m.scan -= dt) <= 0) {   // what to shoot: the nearest of the dead it has a clear line to, looked for a few times a second
@@ -656,7 +665,8 @@ export function stepMines() {
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = SCENES[S.level].cash || 200; M.q = []; M.hq = null;
-  M.war = !!(C && C.war); nav.fhT = 0; M.fell = 0; M.side0 = mates.length + 1; if (M.war) for (let i = 0; i < npcN; i++) nP[i * NS + 4] = Math.random() * .5;
+  M.war = !!(C && C.war); nav.fhT = 0; M.fell = M.resB = M.resR = M.redQ = 0; M.rq = []; M.side0 = mates.length + 1; if (M.war) { const n = SCENES[S.level].warN; M.side0 = n[0]; M.resB = Math.max(0, n[0] - mates.length - 1); M.resR = Math.max(0, n[1] - npcN); }
+  if (M.war) for (let i = 0; i < npcN; i++) nP[i * NS + 4] = Math.random() * .5;
   M.dmg = SCENES[S.level].dmg || 1; M.ammo = C && C.ammo || -1; M.dryT = 0; RQ.length = 0; radT = 0; if (C && C.radio) for (const r of C.radio) r.done = false;
   M.wn = M.zom ? (SCENES[S.level].zw || ZWAVES).length : WAVES.length; M.thin = M.boss = 0; M.broke = false; if (M.zom) for (let i = 0; i < npcN; i++) zomBorn(i);
   if (M.waves && !M.zom && M.targets.length) { let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (const c of M.targets[0].cells) { const x = c % W.NX, z = ((c / W.NX) | 0) % W.NZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } M.hq = { x0: x0 * VS, x1: (x1 + 1) * VS, z0: z0 * VS, z1: (z1 + 1) * VS, cx: (x0 + x1 + 1) * VS / 2, cz: (z0 + z1 + 1) * VS / 2 }; nav.fhT = 0; }
@@ -673,7 +683,7 @@ export function missionEnd(win, why) {
     if (C && (C.sk || C.act)) {   // a skirmish or an activity with a job: the time is the score, and the best is the shortest
       const key = 't' + (C.act ? 'a.' + C.name : S.skKey), was = S.best[key] || 0, rec = win && (!was || t < was), mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`; if (rec) { S.best[key] = t; save(); }
       if (C.act) { const st = t <= C.par[0] ? 3 : t <= C.par[1] ? 2 : 1; resEl.textContent = win ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)} ${C.name} done in ${clock}. Three stars under ${C.par[0]} s.${rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.'}` : `${C.name} failed after ${clock}${why ? ': ' + why.toLowerCase() : ''}. Start tries again.`; hooks.drawMenu(); return; }
-      resEl.textContent = `${C.name} on ${SCENES[S.level].name}, ${SKDIFF[S.sk.diff].toLowerCase()}: ${win ? 'won in ' + clock : 'lost after ' + clock + (why ? ', ' + why.toLowerCase() : '')}.${win ? rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.' : ''}${C.war ? ` You shot ${M.kills} and fell ${M.fell} ${M.fell === 1 ? 'time' : 'times'}. ${(hero.hp > 0 ? 1 : 0) + mates.filter(m => !m.st).length} of your ${M.side0} are still standing.` : ''} Start goes again.`;
+      resEl.textContent = `${C.name} on ${SCENES[S.level].name}, ${SKDIFF[S.sk.diff].toLowerCase()}: ${win ? 'won in ' + clock : 'lost after ' + clock + (why ? ', ' + why.toLowerCase() : '')}.${win ? rec ? was ? ' A new best, it was ' + mmss(was) + '.' : '' : ' Best ' + mmss(was) + '.' : ''}${C.war ? ` You shot ${M.kills} and fell ${M.fell} ${M.fell === 1 ? 'time' : 'times'}. ${(hero.hp > 0 ? 1 : 0) + mates.filter(m => !m.st).length + M.resB} of your ${M.side0} are left.` : ''} Start goes again.`;
       hooks.drawMenu(); return;
     }
     if (C) {
@@ -824,6 +834,7 @@ export function npcKill(i, ex, ez, pw = 1, how = 0, hx = 0, hy = 1.2, hz = 0) { 
   for (let k = 0; k < 8; k++) emit(x + (Math.random() - .5) * .3, y + .5 + Math.random() * .9, z + (Math.random() - .5) * .3, ux * (.3 + Math.random()) + Math.random() * 3 - 1.5, 1.5 + Math.random() * 4.5, uz * (.3 + Math.random()) + Math.random() * 3 - 1.5, .5 + Math.random() * .2, .015, .015, .3 + Math.random() * .25, false);
   }
   if (i !== last) { nP.copyWithin(o, last * NS, last * NS + NS); nS[i] = nS[last]; }
+  if (mission.war && mission.resR > 0) { mission.resR--; mission.redQ++; mission.rq.push(6); }   // one of their reserves is on the way: six seconds, the same as yours
   if (!byMate || !mission.war) { mission.kills++; if (mission.on) scored(mission.zom ? 'Zombie' : 'Soldier', 10); } if (mission.waves) mission.cash += 5;   // in a war the ones your side shot are not yours
 }
 
@@ -869,7 +880,7 @@ export function stepMission(dt) {
     hooks.say(C ? C.name.toUpperCase() : SCENES[S.level].near ? 'TEN WAVES. HOLD OUT, OR SILENCE THE SIRENS' : M.zom ? (touchUI ? 'THEY ARE COMING. TAP BUILD FOR TRAPS' : 'THEY ARE COMING. B FOR TRAPS') : M.waves ? (touchUI ? 'HOLD THE HEADQUARTERS. TAP BUILD' : 'HOLD THE HEADQUARTERS. B TO BUILD') : S.level === 7 ? 'DESTROY THE STRONGHOLD' : 'DESTROY THE BASE', 3);
   }
   const live = M.begun && !M.over && act, q = heroPos(hq), air = S.mode === 'jet';
-  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if (M.hq && (nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } if (M.war && (nav.fhT -= dt) <= 0) { nav.fhT = 1; warField(); } }
+  if (live) { M.t += dt; for (let i = 0; i < sapM.length; i++) if (sapM[i].userData.t > 0) sapM[i].userData.t = Math.max(0, sapM[i].userData.t - dt); if (M.waves) { stepWaves(dt); if (M.hq && (nav.fhT -= dt) <= 0) { nav.fhT = 1; fieldBuild(0, 0, fldH, M.hq); } } if (M.war && (nav.fhT -= dt) <= 0) { nav.fhT = 1; warField(); } if (M.war) for (let i = M.rq.length - 1; i >= 0; i--) if ((M.rq[i] -= dt) <= 0) { const p = warSpot(SCENES[S.level].warR); if (p && addSoldier(p[0], p[1])) { M.rq.splice(i, 1); M.redQ--; nP[(npcN - 1) * NS + 4] = Math.random() * .5; } else M.rq[i] = 1; } }   // their reserves come in at their end
   if (hero.lockT > 0) hero.lockT -= dt; hero.hitT -= dt; if (hero.debrisT > 0) hero.debrisT -= dt;
   if (live && !air && !M.war && hero.hitT < -4 && hero.hp < 100) hero.hp = Math.min(100, hero.hp + 5 * dt);   // nobody mends in a war
   warSnd = Math.min(.35, 5 / (npcN + mates.length + 1));
@@ -893,7 +904,7 @@ export function stepMission(dt) {
       if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
       else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');
       else if (!M.ammo && !charges.length && !detQueue.length && !shots.length && M.t - (M.dryT = M.dryT || M.t) > 12) missionEnd(false, 'NOTHING LEFT TO FIRE');   // the ration is spent and the dust has had time to settle
-      else if (M.war ? !npcN : M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
+      else if (M.war ? !npcN && !M.resR && !M.redQ : M.c && M.c.titan ? M.t > 6 && (!titan.on || titan.state === T_DEAD) : !M.waves && !left) missionEnd(true);
     }
   }
   for (let i = turrets.length - 1; i >= 0; i--) {

@@ -394,7 +394,7 @@ export function updateMarkers() {
       }
     }
   }
-  if (M.war && M.begun && !M.over && getNpcN() < 4) for (let i = 0; i < getNpcN() && used < MAX_MK; i++) emitMk('obj', 'mk', 'Last of them', nP[i * NS], nP[i * NS + 1] + 2.3, nP[i * NS + 2], null);   // the last few of theirs are marked, so the end is not a search
+  if (M.war && M.begun && !M.over && getNpcN() < 4 && !M.resR && !M.redQ) for (let i = 0; i < getNpcN() && used < MAX_MK; i++) emitMk('obj', 'mk', 'Last of them', nP[i * NS], nP[i * NS + 1] + 2.3, nP[i * NS + 2], null);   // the last few of theirs are marked, so the end is not a search
   if (!M.waves || M.zom) {
     for (let i = 0; i < M.targets.length && used < MAX_MK; i++) {
       const T = M.targets[i];
@@ -422,7 +422,7 @@ export function drawHud() {
     const M = mission, r = M.limit ? Math.max(0, Math.ceil(M.limit - M.t)) : -1;
     objEl.innerHTML = (M.waves && M.begun ? `<span>Wave ${Math.max(1, M.wave)} of ${M.wn}</span><span>${M.rest > 0 ? 'Next in ' + Math.ceil(M.rest) : M.foe + ' left'}</span><span class="keep">Cash ${M.cash}</span>${mates.some(m => m.st < 3) ? `<span class="keep">Squad ${mates.filter(m => !m.st).length} of ${mates.filter(m => m.st < 3).length}${squad.hold ? ', holding' : ''}</span>` : ''}` : '') + (r < 0 ? '' : `<span${r < 20 ? ' class="warn"' : ''}>${(r / 60) | 0}:${String(r % 60).padStart(2, '0')}</span>`)
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
-      + (M.war ? `<span class="keep">Yours ${(hero.hp > 0 ? 1 : 0) + mates.filter(m => !m.st).length}</span><span class="keep">Theirs ${getNpcN()}</span>` : '') + (M.c && M.c.titan ? '<span>Titan</span>' : '') + (M.ammo >= 0 ? `<span${M.ammo ? '' : ' class="warn"'}>${M.ammo} left</span>` : '');
+      + (M.war ? `<span class="keep">Yours ${(hero.hp > 0 ? 1 : 0) + mates.filter(m => !m.st).length + M.resB}</span><span class="keep">Theirs ${getNpcN() + M.resR + M.redQ}</span>` : '') + (M.c && M.c.titan ? '<span>Titan</span>' : '') + (M.ammo >= 0 ? `<span${M.ammo ? '' : ' class="warn"'}>${M.ammo} left</span>` : '');
   }
   oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oMusic').classList.toggle('on', S.musicOn); hudQ('oTod').textContent = TOD[S.tod].name;
   drawBar();
@@ -463,7 +463,7 @@ export function drawMenu() {
     const seg = (label, key, names, vals) => `<div class="seg"><span>${label}</span>${names.map((n, i) => { const v = vals ? vals[i] : i; return `<button data-o="${key}:${v}"${k[key] === v ? ' class="on"' : ''}>${n}</button>`; }).join('')}</div>`;
     scenesEl.innerHTML = '<h3>Rules</h3>' + SKMODES.map((o, i) => `<button class="col${i === k.mode ? ' on' : ''}" data-m="${i}"><b>${o.name}</b><span>${o.note}</span></button>`).join('')
       + '<h3>Site</h3>' + m.sites.map(i => { const b = S.best[(m.timed ? 't' : '') + `sk${k.mode}.${i}.${k.diff}${m.war ? '.' + k.army : ''}`]; return `<button class="col${i === k.site ? ' on' : ''}" data-s="${i}"><b>${SCENES[i].name}</b><span>${b ? 'Best ' + (m.timed ? mmss(b) : b.toLocaleString('en-US')) : SITE_NOTE[i]}</span></button>`; }).join('')
-      + seg('Difficulty', 'diff', SKDIFF) + (m.opts.includes('squad') && k.site !== 11 ? seg('Squad', 'squad', ['None', 'Three', 'Six'], [0, 3, 6]) : '') + (m.opts.includes('ride') ? seg('Start', 'ride', SKRIDE) : '') + (m.opts.includes('boss') ? seg('Last wave', 'boss', ['No titan', 'Titan'], [0, 1]) : '') + (m.opts.includes('army') ? seg('Each side', 'army', ['Twelve', 'Twenty-four', 'Forty'], [12, 24, 40]) : '');
+      + seg('Difficulty', 'diff', SKDIFF) + (m.opts.includes('squad') && k.site !== 11 ? seg('Squad', 'squad', ['None', 'Three', 'Six'], [0, 3, 6]) : '') + (m.opts.includes('ride') ? seg('Start', 'ride', SKRIDE) : '') + (m.opts.includes('boss') ? seg('Last wave', 'boss', ['No titan', 'Titan'], [0, 1]) : '') + (m.opts.includes('army') ? seg('Each side', 'army', ['Twenty-four', 'Sixty', 'One twenty'], [24, 60, 120]) : '');
     ledeEl.textContent = m.brief; storyEl.hidden = true; return;
   }
   scenesEl.innerHTML = free ? SCENES.slice(0, SKI).map((c, i) => c.act ? '' : `<button data-i="${i}"${S.camp < 0 && i === S.level ? ' class="on"' : ''}><b>${c.name}</b><span>${SITE_NOTE[i]}${S.best[i] ? ', best ' + S.best[i].toLocaleString('en-US') : ''}</span></button>`).join('')

@@ -10,7 +10,7 @@ export const keys = {};
 
 export const mission = {
   on: false, begun: false, over: false, win: false, t: 0, targets: [],
-  kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0, war: false, fell: 0, side0: 1,
+  kills: 0, guns: 0, wrecks: 0, men0: 0, guns0: 0, veh0: 0, chk: 0, score: 0, war: false, fell: 0, side0: 1, resB: 0, resR: 0, redQ: 0, rq: [],
   c: null, hull: true, limit: 0, waves: false, zom: false, wave: 0, age: 0, foe: 0, rest: 0, cash: 200, q: [], hq: null, spT: 0, told: false,
   ammo: -1, dryT: 0,   // shots and charges left on a job that rations them (-1: no ration), and when you ran dry
   wn: 8, thin: 0, broke: false, boss: 0,   // waves on this site; sirens silenced; all of them silenced; the last wave's titan: 1 due, 2 here
@@ -38,7 +38,7 @@ export const S = {
   glowOn: !touchUI,
   musicOn: true,
   act: 0, actC: null,   // the activity you last chose, and its job
-  sk: { mode: 0, site: 4, diff: 1, squad: 3, ride: 0, boss: 0, army: 24 }, skKey: '', skC: null,   // the skirmish you last set up, the name its best is kept under, and its job
+  sk: { mode: 0, site: 4, diff: 1, squad: 3, ride: 0, boss: 0, army: 60 }, skKey: '', skC: null,   // the skirmish you last set up, the name its best is kept under, and its job
   best: {},      // the best score on each wave site, by its number
 
   structDirty: false,

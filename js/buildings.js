@@ -669,11 +669,11 @@ export const SKMODES = [
   { name: 'Assault', note: 'Destroy every target', brief: 'Destroy every marked target, on foot or in the machine you pick.', sites: [6, 7], opts: ['ride'], timed: true },
   { name: 'Hold the line', note: 'Soldiers and tanks', brief: 'Eight waves of soldiers and tanks are coming for the headquarters. Build, fight, keep it standing.', sites: [8], opts: ['squad'] },
   { name: 'Wrecking race', note: 'Flatten it fast', brief: 'Bring the site down against the clock with the hammer, charges, rockets and guns.', sites: [1, 0, 2, 3], opts: [], timed: true },
-  { name: 'All-out war', note: 'Two armies, the same health', brief: 'Two armies, and nobody is tougher than anybody else: three rounds put down any soldier on the field, you included. When you fall you carry on as the nearest of your side. It ends when one side has nobody left.', sites: [4, 5, 2, 3, 0], opts: ['army'], timed: true, war: true },
+  { name: 'All-out war', note: 'Two armies, the same health', brief: 'Two armies, and nobody is tougher than anybody else: three rounds put down any soldier on the field, you included. When you fall you carry on as the nearest of your side. Reserves come in from each end until there are none. It ends when one side has nobody left.', sites: [4, 5, 2, 3, 0], opts: ['army'], timed: true, war: true },
 ];
 export function skSetup(k) {   // write the chosen site into the skirmish slot under the chosen rules; returns the job that goes with it, or null where the site's own waves are the whole game
   k.mode = SKMODES[k.mode] ? k.mode | 0 : 0; const m = SKMODES[k.mode];
-  if (!m.sites.includes(k.site)) k.site = m.sites[0]; k.diff = k.diff === 0 || k.diff === 2 ? k.diff : 1; k.squad = k.squad === 0 || k.squad === 6 ? k.squad : 3; k.ride = k.ride > 0 && k.ride < 4 ? k.ride | 0 : 0; k.boss = k.boss ? 1 : 0; k.army = k.army === 12 || k.army === 40 ? k.army : 24;
+  if (!m.sites.includes(k.site)) k.site = m.sites[0]; k.diff = k.diff === 0 || k.diff === 2 ? k.diff : 1; k.squad = k.squad === 0 || k.squad === 6 ? k.squad : 3; k.ride = k.ride > 0 && k.ride < 4 ? k.ride | 0 : 0; k.boss = k.boss ? 1 : 0; k.army = k.army === 24 || k.army === 120 ? k.army : 60;
   const base = SCENES[k.site], d = k.diff, sc = { ...base, hidden: true, dmg: [.6, 1, 1.6][d] }, job = { name: m.name, brief: m.brief, w: [0, 1, 2, 3, 4, 5, 6, 8, 10], can: 'EQTGFHZ', hull: true, sk: true };
   const squad = () => {   // the squad forms up a few steps behind where you start. The dead city brings its own
     if (k.site === 11 || !m.opts.includes('squad')) return;
@@ -688,8 +688,10 @@ export function skSetup(k) {   // write the chosen site into the skirmish slot u
   if (m.war) {   // two sides at opposite ends of the site. Harder is more of them, never tougher ones
     sc.dmg = 1; sc.build = () => {
       base.build(); const Wm = W.NX * VS, Zm = W.NZ * VS, free = (x, z) => [.3, 1.3, 2.6, 4.5, 7, 10, 14].every(y => !solidW(x, y, z) && !solidW(x + .4, y, z) && !solidW(x - .4, y, z) && !solidW(x, y, z + .4) && !solidW(x, y, z - .4));   // open ground, with nothing over it
-      const line = (z0, n, put) => { for (let t = 0, c = 0; t < 1500 && c < n; t++) { const x = Wm / 2 + (Math.random() - .5) * Math.min(Wm - 12, 52), z = z0 + (Math.random() - .5) * 9; if (free(x, z)) { put(x, z); c++; } } };
-      line(Zm - 8, k.army - 1, (x, z) => hooks.addMate(x, z, false)); line(8, Math.round(k.army * [.75, 1, 1.3][d]), (x, z) => hooks.addSoldier(x, z));
+      const line = z0 => { const P = []; for (let t = 0; t < 3000 && P.length < 60; t++) { const x = Wm / 2 + (Math.random() - .5) * Math.min(Wm - 12, 52), z = z0 + (Math.random() - .5) * 9; if (free(x, z)) P.push([x, z]); } return P; };
+      const mine = line(Zm - 8), theirs = line(8), foe = Math.round(k.army * [.75, 1, 1.3][d]);   // thirty of each side on the field at most: the rest wait at their end and come in as others fall
+      for (const p of mine.slice(0, Math.min(k.army, 30) - 1)) hooks.addMate(p[0], p[1], false); for (const p of theirs.slice(0, Math.min(foe, 30))) hooks.addSoldier(p[0], p[1]);
+      sc.warB = mine; sc.warR = theirs; sc.warN = [k.army, foe];
       const open = (x, z) => { const ux = Wm / 2 - x, uz = Zm / 2 - z, l = Math.hypot(ux, uz) || 1; let d = 0; while (d < 30 && !solidW(x + ux / l * d, 1.3, z + uz / l * d)) d++; return d; };   // how far you can see towards the middle from here
       let px = Wm / 2, pz = Zm - 8, far = -1; for (let t = 0; t < 160; t++) { const x = Wm / 2 + (Math.random() - .5) * 30, z = Zm - 8 + (Math.random() - .5) * 9, c = free(x, z) ? open(x, z) : -1; if (c > far) { far = c; px = x; pz = z; } }   // you start where a street runs on ahead, not facing a wall
       sc.spawn = [px / VS, pz / VS, W.NX / 2, W.NZ / 2];
