@@ -271,7 +271,7 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   mesh.quaternion.copy(q); mesh.position.set(mx, my, mz).applyQuaternion(q).add(o);
   scene.add(mesh);
   const c = { mesh, n, L, M, H: Hh, mass, r: Math.sqrt(r2) + VS, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
-    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0 };
+    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0, id: 0 };
   chunks.push(c); return c;
 }
 
@@ -399,6 +399,46 @@ export function chunkHitsLocal(L, n, es, lx, ly, lz, r2) {
 
 let cStride = 1;
 
+// Where the falling bodies are, so that one cannot pass through another: a grid of cells two voxels across, each holding
+// the number of the first body to put a voxel there this step. A body looks its own voxels up as it marks them, so
+// every pair that meets is found once, by whichever of the two is stepped second.
+let dyn = new Uint8Array(0), dNX = 0, dynN = 0;
+const dynL = new Int32Array(131072), oL = new Uint8Array(256), oN = new Int32Array(256), oS = new Float64Array(256 * 9), cM = new THREE.Matrix3(), cC = new THREE.Matrix3(); let pushJ = 0;   // oS: for each body met, the sums of x, y, z and of their six products over the voxels that met it
+
+function push(a, b, x, y, z) {   // takes out of both what speed they close at, at this point and along tN; returns that speed (below zero: closing) and leaves the blow in pushJ
+  const pa = a.mesh.position, pb = b.mesh.position; pushJ = 0;
+  tR.set(x - pa.x, y - pa.y, z - pa.z); tT.set(x - pb.x, y - pb.y, z - pb.z);
+  tV.copy(a.om).cross(tR).add(a.vel).sub(tW.copy(b.om).cross(tT)).sub(b.vel);
+  const vn = tV.dot(tN); if (vn >= 0) return vn;               // already parting
+  tA.copy(tR).cross(tN); invInertiaMul(a, tA); tA.cross(tR); let k = 1 / a.mass + Math.max(0, tA.dot(tN));
+  tA.copy(tT).cross(tN); invInertiaMul(b, tA); tA.cross(tT); k += 1 / b.mass + Math.max(0, tA.dot(tN));
+  const j = pushJ = -vn / k;
+  a.vel.addScaledVector(tN, j / a.mass); tA.copy(tR).cross(tN).multiplyScalar(j); invInertiaMul(a, tA); a.om.add(tA);
+  b.vel.addScaledVector(tN, -j / b.mass); tA.copy(tT).cross(tN).multiplyScalar(-j); invInertiaMul(b, tA); b.om.add(tA);
+  return vn;
+}
+function collide(a, b, x, y, z) {   // two falling bodies overlap around (x, y, z), cC holding how the overlap is spread and cM its inverse: neither goes on into the other, and a hard enough blow breaks them
+  // Which way they push apart: from b's middle towards a's, with whatever lies along the overlap taken out of it. Two
+  // floors overlap in a flat patch, so that leaves straight up; two walls cross in a line, so it leaves square to the line.
+  tN.copy(a.mesh.position).sub(b.mesh.position).applyMatrix3(cM); const l = tN.length(); if (!(l > 1e-9)) return;
+  tN.multiplyScalar(1 / l);
+  let vn = push(a, b, x, y, z), j = pushJ;
+  // Stopped at the middle of the overlap they can still turn about it, one side of it sinking in: so again at that side.
+  tv.copy(a.om).sub(b.om); tv.crossVectors(tN, tv); const g = tv.length();
+  if (g > 1e-3) {
+    tv.multiplyScalar(1 / g); const sp = 1.5 * Math.sqrt(Math.max(0, tv2.copy(tv).applyMatrix3(cC).dot(tv)));
+    if (sp > VS) { vn = Math.min(vn, push(a, b, x - tv.x * sp, y - tv.y * sp, z - tv.z * sp)); j += pushJ; }
+  }
+  if (vn > -1.2) return;                                       // one lying on the other: no blow to speak of
+  a.dv += j / a.mass; b.dv += j / b.mass; tP.set(x, y, z);
+  const d = tP.distanceTo(camera.position), e2 = Math.min(1, j / 3000);
+  S.shake = Math.min(.05, S.shake + e2 * .05 / (1 + d * .15));
+  boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70, tP, 0);
+  if (Math.random() < .5) puff(x, y, z, 2 + (e2 * 8 | 0), .8 + e2 * 2, 1 + e2 * 2);
+  if (vn > -FRACT_V) return;
+  for (let s = 0; s < 2; s++) { const c = s ? b : a; if (!c.dead && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && c.dv > .8) fracture(c, tP.set(x, y, z), -vn); }
+}
+
 export function stepChunk(c, dt) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat;
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
@@ -408,7 +448,7 @@ export function stepChunk(c, dt) {
   const r00 = e[0], r10 = e[1], r20 = e[2], r01 = e[4], r11 = e[5], r21 = e[6], r02 = e[8], r12 = e[9], r22 = e[10];
   // contact sampling: every voxel of the body against the ground plane and the static grid
   let cn = 0, ax = 0, ay = 0, az = 0, nx = 0, ny = 0, nz = 0, gd = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
-  const st = n < 600 ? 1 : cStride, k0 = (c.ph = (c.ph + 1) % st);
+  const st = n < 600 ? 1 : cStride, k0 = (c.ph = (c.ph + 1) % st), me = c.id, dNXZ = dNX * dNX; let on = 0;
   for (let k = k0, o = k0 * 3; k < n; k += st, o += 3 * st) {
     const lx = L[o], ly = L[o + 1], lz = L[o + 2];
     const wy = p.y + r10 * lx + r11 * ly + r12 * lz;
@@ -421,12 +461,28 @@ export function stepChunk(c, dt) {
     }
     const cx = Math.floor(wx * INV), cz = Math.floor(wz * INV);
     if (cx < 0 || cx >= NX || cz < 0 || cz >= NZ) continue;
+    if (me) {
+      const di = ((wy * INV) >> 1) * dNXZ + (cz >> 1) * dNX + (cx >> 1), d = dyn[di];
+      if (!d) { if (dynN < 131072) { dynL[dynN++] = di; dyn[di] = me; } }
+      else if (d !== me) { if (!oN[d]) oL[on++] = d; oN[d]++; const q = d * 9; oS[q] += wx; oS[q + 1] += wy; oS[q + 2] += wz; oS[q + 3] += wx * wx; oS[q + 4] += wy * wy; oS[q + 5] += wz * wz; oS[q + 6] += wx * wy; oS[q + 7] += wx * wz; oS[q + 8] += wy * wz; }
+    }
     const cy = Math.floor((wy - .3 * VS) * INV), i = (cy * NZ + cz) * NX + cx;
     if (!mat[i]) continue;
     const dx = wx - (cx + .5) * VS, dy = wy - (cy + .5) * VS, dz = wz - (cz + .5) * VS, l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6;
     nx += dx / l; ny += dy / l; nz += dz / l; cK[cn] = k; cS[cn] = i; cn++; ax += wx; ay += wy - HALF; az += wz;
     if (wx < bx0) bx0 = wx; if (wx > bx1) bx1 = wx; if (wz < bz0) bz0 = wz; if (wz > bz1) bz1 = wz;
   }
+  for (let a = 0; a < on; a++) {   // the other falling bodies it has run into
+    const d = oL[a], q = d * 9, f = 1 / oN[d], x = oS[q] * f, y = oS[q + 1] * f, z = oS[q + 2] * f, b = chunks[d - 1];
+    const xy = oS[q + 6] * f - x * y, xz = oS[q + 7] * f - x * z, yz = oS[q + 8] * f - y * z;
+    cC.set(oS[q + 3] * f - x * x, xy, xz, xy, oS[q + 4] * f - y * y, yz, xz, yz, oS[q + 5] * f - z * z); cM.copy(cC);
+    cM.elements[0] += .02; cM.elements[4] += .02; cM.elements[8] += .02; cM.invert();
+    oN[d] = 0; oS.fill(0, q, q + 9);
+    if (!b || b.dead || c.dead) continue;
+    if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (z < bz0) bz0 = z; if (z > bz1) bz1 = z;   // it is propped there as well as on the ground
+    collide(c, b, x, y, z);
+  }
+  if (c.dead) return;
   // falling debris vs soldiers, vehicles, and ground-mode player (checked before ground impulse/fracture)
   const combat = hooks.getCombat(), npcN = combat.npcN, nP = combat.nP, vehicles = combat.vehicles;
   const hitPl = mission.on && mission.begun && !mission.over && mission.hull && S.mode !== 'jet' && hero.debrisT <= 0;
@@ -541,6 +597,9 @@ export function stepChunk(c, dt) {
 export function stepChunks(dt) {
   let tot = 0; for (const c of chunks) tot += c.n;
   cStride = Math.max(1, Math.ceil(tot / 60000));
+  for (let i = 0; i < dynN; i++) dyn[dynL[i]] = 0; dynN = 0;
+  const nx = (W.NX + 1) >> 1; if (nx !== dNX) { dNX = nx; if (dyn.length < nx * nx * (NY >> 1)) dyn = new Uint8Array(nx * nx * (NY >> 1)); }
+  for (let i = 0; i < chunks.length; i++) chunks[i].id = i < 255 ? i + 1 : 0;
   for (let i = chunks.length - 1; i >= 0; i--) if (!chunks[i].dead) stepChunk(chunks[i], dt);
   let j = 0; for (let i = 0; i < chunks.length; i++) if (!chunks[i].dead) chunks[j++] = chunks[i];
   chunks.length = j;
