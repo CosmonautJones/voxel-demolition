@@ -79,6 +79,19 @@ let ground, paveTex;
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1000, 1000); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
   m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m); ground = m; paveTex = t;
+  // streets between the far towers, drawn on the ground itself: the towers stand on a 34 m grid, so a street runs down every line between them.
+  // uSt: the middle of that grid (x, z), how far out the towers were cleared, and whether this ground has streets at all (sand has none)
+  const stU = { value: new THREE.Vector4(CX0, CZ0, 0, 1) };
+  m.material.onBeforeCompile = s => {
+    s.uniforms.uSt = stU;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;').replace('#include <map_fragment>', `#include <map_fragment>
+{vec2 sp=vWp.xz-uSt.xy,sd=abs(fract(sp/34.)-.5)*34.;float sm=min(sd.x,sd.y),sM=max(sd.x,sd.y),fw=fwidth(sm)+.001;
+float stOn=uSt.w*step(48.,max(abs(sp.x),abs(sp.y)))*step(uSt.z,length(sp)),road=stOn*(1.-smoothstep(2.6-fw,2.6+fw,sm)),kerb=stOn*(1.-smoothstep(3.-fw,3.+fw,sm))*(1.-road);
+float stFar=1.-smoothstep(90.,200.,distance(vWp.xz,cameraPosition.xz)),dash=road*stFar*(1.-smoothstep(.1-fw,.1+fw,sm))*step(.5,fract((sd.x<sd.y?sp.y:sp.x)/5.))*step(3.4,sM);
+diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);}`);
+  };
+  m.onBeforeRender = () => { stU.value.set(CX0 + R.skyMesh.position.x, CZ0 + R.skyMesh.position.z, R.skyR || 0, R.env === 'desert' ? 0 : 1); };
 }
 
 export const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX0 * VS, NZ0 * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));

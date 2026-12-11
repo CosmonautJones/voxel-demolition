@@ -369,7 +369,7 @@ never use the limit, so the 21 checkpoints still match.
 
 - A standing building that gets hit takes damage but is not pushed over.
 - Falling pieces collide with the ground and with standing structure, not with each other, the titan or the jet.
-- The backdrop skyline is scenery and cannot be destroyed.
+- The backdrop skyline is scenery and cannot be destroyed. The streets between its towers are drawn on the ground in the shader, one down every line of its 34 m grid, and are scenery too.
 - The ground is not destructible, and debris does not hurt the player.
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
