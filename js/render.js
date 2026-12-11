@@ -110,6 +110,7 @@ export function paintRoads(lots, lotW, nx = NX0) {   // asphalt, lane dashes dow
     for (let t = -3; t <= lotW + 3; t += 8) { g.strokeRect((lx - 3) * k, (lz + t) * k, (lotW + 6) * k, 0); g.strokeRect((lx + t) * k, (lz - 3) * k, 0, (lotW + 6) * k); }
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (roads.material.map) roads.material.map.dispose();   // the outgoing layout's picture, or every change of site keeps one on the graphics card
   roads.material.map = t; roads.material.needsUpdate = true;
 }
 

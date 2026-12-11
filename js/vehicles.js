@@ -79,9 +79,10 @@ export const JETG = (() => {
   return voxGeo(.2, [0x8d959e, 0x2a2f36, 0x15324c, 0x737b85, 0xf2c230, 0xe8e6df], L);
 })();
 
+const jetGlow = new THREE.BoxGeometry(.44, .44, .06);   // one for every jet: models come and go with each airstrike and each parked aircraft, and a box of their own was never freed
 export function jetModel() {
   const g = new THREE.Group(); vox(g, JETG);
-  for (const x of [-.3, .3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.44, .44, .06), hotMat); b.position.set(x, -.1, 4.22); g.add(b); }
+  for (const x of [-.3, .3]) { const b = new THREE.Mesh(jetGlow, hotMat); b.position.set(x, -.1, 4.22); g.add(b); }
   return g;
 }
 
