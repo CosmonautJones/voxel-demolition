@@ -641,7 +641,7 @@ export const CAMP = [
   { name: 'Quarantine', site: 10, brief: 'The outpost is sealed with you inside. Eight waves of the dead. Build traps and hold out.', w: [0, 1, 8, 10], can: 'EQ', hull: true, par: [330, 420] },
   { name: 'Skyline', site: 5, brief: 'A second titan is loose in the metropolis. Kill it from the jet before the clock runs out.', w: [1, 2, 3, 4, 7], can: 'F', start: 'jet', hull: true, limit: 240, par: [90, 160], titan: true },   // no share of the city to keep: one tower falling is a sixth of it
   { name: 'The long night', site: 11, brief: 'Ten waves in a dead city. Hold out with your squad, or go north and silence the three sirens.', w: [0, 1, 2, 8, 10], can: 'EQ', hull: true, par: [600, 900], open: true },   // open: there from the start
-  { name: 'Daybreak', site: 11, brief: 'Take the frame north. Break the three sirens, then kill what answers them.', w: [], can: '', start: 'brute', hull: true, par: [240, 420] },
+  { name: 'Daybreak', site: 11, brief: 'Take the frame north. Break the three sirens, then kill what answers them.', w: [], can: '', start: 'brute', hull: true, par: [150, 240] },   // a steady run is about two minutes: the sirens go in a leap and a dive each, the rest is the fight
 ];
 for (const c of CAMP) Object.assign(c, TALE[c.name]);   // the story each job carries: briefing, radio lines, what it leaves behind
 

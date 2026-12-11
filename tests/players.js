@@ -9,7 +9,8 @@
 //   __stomp(4)                   the war machine, leap and dive               (Rampage)
 //   __defend(6, { hunt: true, rk: 1.5, guard: true, away: 11 })               (Last stand; wins about one run in three)
 //   __defend(8, { rk: 1.5 })     __defend(10, { rk: 2 })                      (Quarantine, The long night)
-//   __titan(weapon, part)  __sky()  __day()                                   (Titan, Skyline, Daybreak)
+//   __titan(weapon, part)  __sky()  __dawn()                                  (Titan, Skyline, Daybreak)
+//   __day()                      Daybreak's titan fight alone: sirens and the dead are cleared by test hooks
 import * as UI from '../js/ui.js';
 import * as ST from '../js/state.js';
 import * as MS from '../js/mission.js';
@@ -204,4 +205,24 @@ window.__defend = async (mi, opt = {}) => {
   window.__hqlog = log; for (const k in keys) keys[k] = false; S.firing = false; for (let i = 0; i < 180; i++) DEMO.tick(dt);
   const T0 = DEMO.titan;
   return ['job ' + (mi + 1) + ' defender', M.win ? 'WIN' : (M.over ? 'LOST' : 'timeout'), 'at ' + M.t.toFixed(0) + ' s', 'wave ' + M.wave + ' (starts ' + waveAt.join(',') + ')', 'enemies gone ' + gone + ', most at once ' + peak, 'bursts ' + shotsMg + ', shotgun ' + shotsSg + ', rockets ' + rk, 'health min ' + Math.round(minHp) + ' end ' + Math.round(H.hp), 'tanks wrecked ' + M.wrecks + ', walked round ' + walked.toFixed(0) + ' s', 'titan fought ' + titanT.toFixed(0) + ' s, airstrikes ' + strikes + ', its health ' + (T0.on ? T0.hp : 'gone') + ' ' + parts(T0), 'squad up ' + (DEMO.mates || []).filter(m => m.st === 0).length + '/' + (DEMO.mates || []).length, 'targets ' + M.targets.map(q => q.name + ' ' + Math.round(q.pct * 100) + '%').join(', '), document.getElementById('res').innerText.replace(/\s+/g, ' ').slice(0, 90)].join(' | ');
+};
+
+// Daybreak (job 12) from start to finish with nothing but the machine's moves: leaps and dives on each siren, walks through the dead, then walks up to the titan's nearer leg and punches it
+window.__dawn = async (opt = {}) => {
+  await open(11); const M = DEMO.mission, T = DEMO.titan, pl = DEMO.pl, H = DEMO.hero; if (!UI.active()) S.freeLook = true;
+  let t = 0, n = 0, jumps = 0, dives = 0, punches = 0, minHp = 100, cur = null, air = false, dove = false, born = -1, hold = 0; const doneAt = {};
+  while (!M.over && t < (opt.max || 480)) {
+    for (const q of M.targets) if (q.done && !(q.name in doneAt)) doneAt[q.name] = Math.round(M.t);
+    if (!cur || cur.done) { cur = null; let bd = 1e9; for (const g of M.targets) if (!g.done) { const d = Math.hypot(g.cx - pl.x, g.cz - pl.z); if (d < bd) { bd = d; cur = g; } } }
+    for (const k in keys) keys[k] = false; hold -= dt;
+    if (S.mode === 'brute') {
+      if (cur) { const dx = cur.cx - pl.x, dz = cur.cz - pl.z, h = Math.hypot(dx, dz); pl.yaw = Math.atan2(-dx, -dz); pl.pitch = -.3; keys.KeyW = h > 1.2;
+        if (pl.ground) { air = dove = false; if (h < (opt.near ?? 4)) { keys.Space = true; jumps++; } }
+        else { air = true; if (!dove && pl.vy < 4) { UI.press(2); dove = true; dives++; } } }
+      else if (T.on && T.hp > 0) { if (born < 0) born = t; const A = T.legL, B = T.legR; partPos(A, v); partPos(B, v2); const P = (!B.n || (A.n && Math.hypot(v.x - pl.x, v.z - pl.z) < Math.hypot(v2.x - pl.x, v2.z - pl.z))) ? v : v2; const dx = P.x - pl.x, dz = P.z - pl.z, h = Math.hypot(dx, dz); pl.yaw = Math.atan2(-dx, -dz); pl.pitch = Math.atan2(P.y - (pl.y + 5.6), h); keys.KeyW = h > 4.5; if (h < 8 && hold <= 0) { UI.press(0); punches++; hold = .25; } }
+    }
+    DEMO.tick(dt); t += dt; n++; if (H.hp < minHp) minHp = H.hp; if (!(n % 600)) await wait(0);
+  }
+  for (const k in keys) keys[k] = false; S.firing = false; for (let i = 0; i < 240; i++) DEMO.tick(dt);
+  return ['job 12 machine, start to finish', M.win ? 'WIN' : (M.over ? 'LOST' : 'timeout'), 'at ' + M.t.toFixed(0) + ' s', 'jumps ' + jumps + ', dives ' + dives + ', punches ' + punches, 'titan came at ' + born.toFixed(0) + ' s, health ' + T.hp + ' ' + parts(T), 'hull min ' + Math.round(minHp), 'sirens ' + M.targets.map(q => q.name + ' ' + Math.round(q.pct * 100) + '%' + (q.name in doneAt ? ' @' + doneAt[q.name] : '')).join(', '), document.getElementById('res').innerText.replace(/\s+/g, ' ').slice(0, 90)].join(' | ');
 };
