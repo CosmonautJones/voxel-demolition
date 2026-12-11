@@ -143,10 +143,11 @@ The Skirmish tab sets up a game of your own: pick the rules, a site they work on
 - **Assault:** destroy every target on the enemy base or the stronghold, starting on foot, in the jet, as the brute or in a tank.
 - **Hold the line:** the wave defence of Last stand, with an optional squad.
 - **Wrecking race:** bring half, six tenths or seven tenths of a building down against a clock with the hammer, charges, rockets and guns.
+- **All-out war:** two armies of twelve, twenty-four or forty start at opposite ends of a site and fight until one side has nobody left. Everyone has the same health, you included: three rifle rounds, or one to the head, put any soldier down, a shotgun blast at close range kills, a blast does the same damage to all, and nobody mends. Both sides aim, fire and advance by the same rules. When you fall you carry on as the nearest of your side still standing, with the health that soldier had, and you lose only when you fall with nobody left to become. Y tells your side to hold or advance. The last three of theirs are marked. Harder is more of them (0.75, 1 or 1.3 times your number), never tougher ones.
 
 Difficulty (easy, normal, hard) scales the damage you take to 0.6, 1 or 1.6 times, the size of the zombie waves to 0.6, 1 or 1.5 times, and the clocks and shares above. Each combination of rules, site and difficulty keeps its own best: a score for the wave games, a time for the others. A skirmish is built by writing the chosen site, with the rules laid over it, into one hidden slot at the end of the site list, so the rest of the game runs it like any other site.
 
-Checked by script only: each of the five starts, runs and ends with its result and best. None of the numbers has been tuned by play, and a squad on Hold the line is not shot at by soldiers, so it is stronger there than it should be.
+Checked by script only: each of the six starts, runs and ends with its result and best. All-out war was also run about a hundred times with the player standing still: the two sides win about evenly, a battle of twenty-four a side lasts about a minute that way, and no battle stalled once the fan-out was limited to the opening seconds. None of the numbers has been tuned by play, and a squad on Hold the line is not shot at by soldiers, so it is stronger there than it should be.
 
 ## Activities
 

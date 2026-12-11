@@ -109,7 +109,7 @@ function reset() {
 function setLevel(i) { S.camp = -1; S.actC = null; S.level = i; reset(); drawMenu(); }
 function setActivity(i) { const a = ACTV[i] || ACTV[0]; S.camp = -1; S.act = ACTV.indexOf(a); S.actC = a.job || null; S.level = a.site; reset(); drawMenu(); }
 function setMission(k) { S.camp = k; S.level = CAMP[k].site; reset(); drawMenu(); }
-function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.skKey = `sk${S.sk.mode}.${S.sk.site}.${S.sk.diff}`; S.level = SKI; S.todSite = -1; reset(); drawMenu(); }
+function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.skKey = `sk${S.sk.mode}.${S.sk.site}.${S.sk.diff}${S.skC && S.skC.war ? '.' + S.sk.army : ''}`; S.level = SKI; S.todSite = -1; reset(); drawMenu(); }
 
 // ───────────────────────── wire upward hooks before any runtime code runs
 Object.assign(hooks, {
