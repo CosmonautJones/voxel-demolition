@@ -163,7 +163,7 @@ export function runTimers(dt) {
 try {
   const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
   if (sv && typeof sv === 'object') {
-    if (Array.isArray(sv.stars)) { S.stars = sv.stars; if (sv.cv !== 2) { const o = sv.stars, n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs
+    if (Array.isArray(sv.stars)) { const o = sv.stars.map(v => v > 0 ? Math.min(3, v | 0) : 0); S.stars = o; if (sv.cv !== 2) { const n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs. Whole stars from 0 to 3 only: the menu draws 3 - n empty ones, and a larger number stopped the game from starting
     if (sv.tab === 'free' || sv.tab === 'sk' || sv.tab === 'act') S.menuTab = sv.tab;
     if (Number.isInteger(sv.act) && sv.act >= 0) S.act = sv.act;
     if (sv.sk && typeof sv.sk === 'object') for (const key of Object.keys(S.sk)) if (Number.isFinite(sv.sk[key])) S.sk[key] = sv.sk[key];

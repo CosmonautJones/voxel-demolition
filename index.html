@@ -164,6 +164,7 @@
     body.touch #hud{top:calc(64px + env(safe-area-inset-top))} body.touch #boss{top:calc(104px + env(safe-area-inset-top))}   /* under the one row of buttons */
     #scenes{grid-template-columns:repeat(2,1fr)} #start dl{grid-template-columns:repeat(2,1fr)}
     #touch #tfire{bottom:calc(96px + env(safe-area-inset-bottom))} #talt{bottom:calc(84px + env(safe-area-inset-bottom))} #tjump{bottom:calc(192px + env(safe-area-inset-bottom))} #touch #tbeam,#touch #tswap{bottom:calc(156px + env(safe-area-inset-bottom))}   /* clear of the full-width weapon row */
+    body.touch #note{bottom:calc(262px + env(safe-area-inset-bottom))}   /* above the buttons: at its usual height the brief lay under Smash and Fire */
   }
   #markers{position:fixed;inset:0;overflow:hidden;pointer-events:none}
   .mk{position:fixed;left:0;top:0;display:none;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:rgba(var(--ink),.74);border:1px solid var(--haz);color:var(--chalk);font-size:13px;font-weight:600;white-space:nowrap;letter-spacing:.03em;box-shadow:0 1px 6px rgba(0,0,0,.45);will-change:transform;pointer-events:none}
@@ -228,8 +229,8 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=38","./js/audio.js":"./js/audio.js?v=38","./js/buildings.js":"./js/buildings.js?v=38","./js/cinema.js":"./js/cinema.js?v=38","./js/constants.js":"./js/constants.js?v=38","./js/fx.js":"./js/fx.js?v=38","./js/matter.js":"./js/matter.js?v=38","./js/mission.js":"./js/mission.js?v=38","./js/physics.js":"./js/physics.js?v=38","./js/render.js":"./js/render.js?v=38","./js/state.js":"./js/state.js?v=38","./js/story.js":"./js/story.js?v=38","./js/ui.js":"./js/ui.js?v=38","./js/vehicles.js":"./js/vehicles.js?v=38","./js/weapons.js":"./js/weapons.js?v=38","./js/world.js":"./js/world.js?v=38"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=39","./js/audio.js":"./js/audio.js?v=39","./js/buildings.js":"./js/buildings.js?v=39","./js/cinema.js":"./js/cinema.js?v=39","./js/constants.js":"./js/constants.js?v=39","./js/fx.js":"./js/fx.js?v=39","./js/matter.js":"./js/matter.js?v=39","./js/mission.js":"./js/mission.js?v=39","./js/physics.js":"./js/physics.js?v=39","./js/render.js":"./js/render.js?v=39","./js/state.js":"./js/state.js?v=39","./js/story.js":"./js/story.js?v=39","./js/ui.js":"./js/ui.js?v=39","./js/vehicles.js":"./js/vehicles.js?v=39","./js/weapons.js":"./js/weapons.js?v=39","./js/world.js":"./js/world.js?v=39"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
-<script type="module" src="./js/main.js?v=38"></script>
+<script type="module" src="./js/main.js?v=39"></script>
 </body>
 </html>
