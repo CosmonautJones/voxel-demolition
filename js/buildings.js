@@ -2,11 +2,11 @@
 import { TALE } from './story.js';
 import * as THREE from 'three';
 import {
-  VS, H, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
-  HP0, BRICKS, LOT, CARS, DWAVES, ZWAVES, hash3,
+  VS, H, NY, OX, OZ, AIR, CONC, BRICK, WOOD, GLASS, STEEL, FUEL,
+  HP0, BRICKS, LOT, CARS, DWAVES, ZWAVES, SBUILDS, hash3,
 } from './constants.js';
 import { mission, lamps, hooks } from './state.js';
-import { W, idx, addVox, delVox, solidW, matter } from './world.js';
+import { W, idx, addVox, delVox, solidW, colTop, matter } from './world.js';
 import { fires } from './fx.js';
 
 const cT = new THREE.Color(), SRGB = THREE.SRGBColorSpace;
@@ -604,6 +604,50 @@ function volcano() {   // a cone of dark rock with a lake of lava in its crater,
   for (const [x, z] of [[146, 190], [196, 188]]) afill(x, x + 1, 0, 3, z, z + 1, FUEL);
 }
 
+// ───────────────────────── the builder: what it can put down, and the Sandbox's own list of what has been
+// A whole building: its footprint and height in blocks, and what makes it with its corner at x, z
+export const PREFAB = [
+  { name: 'Wall', bx: 20, bz: 2, top: 8, f: (x, z) => afill(x, x + 19, 0, 7, z, z + 1, CONC, .92) },
+  { name: 'Cabin', bx: 18, bz: 18, top: 15, f: cabin },
+  { name: 'House', bx: 32, bz: 32, top: 47, f: house },
+  { name: 'Tower', bx: 24, bz: 24, top: 4 * H + 4, f: (x, z) => tower(x, z, 24, 24, 4) },
+  { name: 'Tall tower', bx: 24, bz: 24, top: 8 * H + 4, f: (x, z) => tower(x, z, 24, 24, 8) },
+  { name: 'Office block', bx: 62, bz: 47, top: 3 * H + 4, f: office },
+  { name: 'High-rise', bx: 31, bz: 31, top: 13 * H + 1, f: (x, z) => highrise(x, z, 31, 31, 13, 14, STEEL) },
+];
+// The Sandbox is kept as the list of things put down in it, five numbers each: which, where (x, y, z) and how big or
+// which building. Building the site plays the list back, so what was made stands again however badly it was wrecked.
+export const SBOX = { ops: [], max: 24000 };
+try { const a = JSON.parse(localStorage.getItem('voxsand') || '[]'); if (Array.isArray(a) && a.length % 5 === 0 && a.length <= SBOX.max * 5 && a.every(Number.isInteger)) SBOX.ops = a; } catch (e) {}
+let keepT = 0;
+export function sandKeep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem('voxsand', JSON.stringify(SBOX.ops)); } catch (e) {} }, 400); }
+export function sandFits(p, x, z) {   // a building wants bare ground under all of it
+  if (x < 3 || z < 3 || x + p.bx > W.NX - 4 || z + p.bz > W.NZ - 4) return false;
+  for (let b = 0; b < p.bz; b++) for (let a = 0; a < p.bx; a++) if (W.mat[idx(x + a, 0, z + b)] || colTop(x + a, z + b)) return false;
+  return true;
+}
+export function sandDo(it, x, y, z, n) {   // put one thing down, or take a cube of blocks away; says how many blocks that changed
+  const o = SBUILDS[it]; if (!o) return 0;
+  B.PX = B.PZ = 0; B.paint = [.36, .4, .46]; B.brick = BRICKS[0];
+  if (o.pre) {
+    const p = PREFAB[n]; if (!p || !sandFits(p, x, z)) return 0;
+    B.brick = BRICKS[(x * 7 + z * 13) % BRICKS.length]; p.f(x, z); B.PX = B.PZ = 0; B.brick = BRICKS[0]; return 1;
+  }
+  if (!(n >= 1 && n <= 8)) return 0;
+  const x0 = Math.max(3, x), x1 = Math.min(W.NX - 5, x + n - 1), y0 = Math.max(0, y), y1 = Math.min(NY - 3, y + n - 1), z0 = Math.max(3, z), z1 = Math.min(W.NZ - 5, z + n - 1); let k = 0;
+  if (o.k != null) {   // loose matter is put in place awake, so it pours from where it was left
+    k = matter.fill(o.k, x0, x1, y0, y1, z0, z1);
+    if (k) for (let b = y0; b <= y1; b++) for (let c = z0; c <= z1; c++) for (let a = x0; a <= x1; a++) matter.wake(idx(a, b, c));
+    return k;
+  }
+  for (let b = y0; b <= y1; b++) for (let c = z0; c <= z1; c++) for (let a = x0; a <= x1; a++) {
+    const i = idx(a, b, c);
+    if (o.del) { if (W.mat[i]) { delVox(i); k++; } } else if (!W.mat[i]) { put(a, b, c, o.m); k++; }
+  }
+  return k;
+}
+function sandBuild() { const a = SBOX.ops; for (let k = 0; k + 4 < a.length; k += 5) sandDo(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]); }
+
 export const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
@@ -626,6 +670,7 @@ export const SCENES = [
   { name: 'Killing floor', build: killfloor, spawn: [160, 176, 160, 60], ext: 48, mission: true, waves: true, zom: true, clear: 205, env: 'desert', tod: 1, mist: true, zw: [60, 90, 120, 150], rest: 30, cash: 1500, act: true },   // cash: what you start with
   { name: 'Proving ground', build: proving, spawn: [160, 262, 160, 150], ext: 48, clear: 205, env: 'desert', act: true },
   { name: 'Volcano', build: volcano, spawn: [160, 268, 160, 110], ext: 48, clear: 205, act: true },
+  { name: 'Sandbox', build: sandBuild, spawn: [160, 262, 160, 150], ext: 48, clear: 205, act: true, sand: true },   // sand: what is built here is kept
 ];
 
 export const CAMP = [
@@ -656,6 +701,7 @@ export const ACTV = [
   { name: 'Proving ground', note: 'One of everything to shoot', brief: 'A wall of each material, a cabin, a house, a tower, a glasshouse, fuel and cars. Nothing to win. Every weapon and machine.' },
   { name: 'Volcano', note: 'Lava over a timber village', brief: 'A lake of lava sits in the crater. Break the rim and see where it runs.' },
   { name: 'Matter lab', note: 'Sand, water, lava, fire', brief: 'A sand silo, a water tank, a crucible of lava and a hose that sprays all three.' },
+  { name: 'Sandbox', note: 'Build it, break it, bring it back', brief: 'An empty lot and the builder: blocks of every material, sand, water, lava and whole buildings. Wreck what you make, and a reset stands it all back up.' },
 ];
 for (const a of ACTV) { a.site = SCENES.findIndex(s => s.name === a.name); if (a.job) a.job.name = a.name; }
 

@@ -1,16 +1,16 @@
 // ───────────────────────── mission lifecycle, waves, tower defence, turrets, vehicles, soldiers, flow field
 import * as THREE from 'three';
 import {
-  VS, INV, CONC, GLASS, RUB, STEEL, FUEL, LAVA, G, NX0, NZ0, WAVES, ZWAVES, WSP, BUILDS, NPC, NS, SOLP, T_DEAD,
+  VS, INV, NY, CONC, GLASS, RUB, STEEL, FUEL, LAVA, G, NX0, NZ0, WAVES, ZWAVES, WSP, BUILDS, SBUILDS, NPC, NS, SOLP, T_DEAD,
   clampv, wrapA,
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene, camera } from './render.js';
 import { tone, boom, sample, voice } from './audio.js';
-import { W, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
+import { W, LS, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
-import { B, put, SCENES, CAMP, SKI, SKDIFF } from './buildings.js';
-import { explode, aimP, aim, shots, shoot, charges, detQueue } from './weapons.js';
+import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, SBOX, sandDo, sandFits, sandKeep } from './buildings.js';
+import { explode, aimP, aimD, aim, shots, shoot, charges, detQueue } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts, blocked } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
 
@@ -653,8 +653,9 @@ export function sapCharge(x, y, z) {
 }
 
 export function buildToggle() {
-  if (!build.on && !(mission.on && mission.waves && S.mode === 'foot' && !mission.over)) return;
-  build.on = !build.on; build.tap = null; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
+  const free = !mission.on;   // with no mission running it is the open builder: every material, nothing to pay
+  if (!build.on && !(S.mode === 'foot' && (free || mission.waves && !mission.over))) return;
+  build.on = !build.on; build.free = free; build.hold = false; if (build.item >= (free ? SBUILDS : BUILDS).length) build.item = 0; build.tap = null; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
   if (build.on && touchUI) hooks.say('TAP THE GROUND TO PLACE', 1.8);
 }
 
@@ -685,8 +686,55 @@ export function buildDo(item, vx, vz, ax) {
   S.structDirty = true; nav.fhT = nav.fldT = 0; if (!sample('place', .5, bpos, .05)) boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
 }
 
+// ───────────────────────── the open builder: a brush of blocks or loose matter, whole buildings, an eraser
+const sb = { x: 0, y: 0, z: 0, key: -1, fit: false, last: -1 }; let clrT = 0;
+export function sandNext() {   // a bigger brush (1, 2, 4, 8 blocks across), or the next building
+  const Bd = build; if (SBUILDS[Bd.item].pre) Bd.kind = (Bd.kind + 1) % PREFAB.length; else Bd.size = Bd.size >= 8 ? 1 : Bd.size * 2;
+  sb.key = -1; tone('square', 520 + Bd.size * 40, 700, .05, .03); hooks.drawBar();
+}
+export function sandClear() {   // the Sandbox emptied for good. Asked twice, because there is no way back
+  if (!SCENES[S.level].sand) return;
+  const now = performance.now(); if (now - clrT > 3000) { clrT = now; hooks.say(touchUI ? 'TAP IT AGAIN TO EMPTY THE WHOLE LOT' : 'K AGAIN EMPTIES THE WHOLE LOT', 2.6); return; }
+  clrT = 0; SBOX.ops.length = 0; sandKeep(); hooks.reset();
+}
+function sandStep() {
+  const Bd = build, it = SBUILDS[Bd.item], tap = Bd.tap, t = aim(tap ? 44 : 34, tap); Bd.tap = null;
+  if (t < 0) { ghost.visible = false; Bd.ok = false; return; }
+  const px = pl.x * INV, py = pl.y * INV, pz = pl.z * INV;
+  if (it.pre) {
+    const p = PREFAB[Bd.kind]; sb.x = Math.floor(aimP.x * INV) - (p.bx >> 1); sb.y = 0; sb.z = Math.floor(aimP.z * INV) - (p.bz >> 1);
+    const key = sb.x + sb.z * 4096 + Bd.kind * 16777216; if (key !== sb.key) { sb.key = key; sb.fit = sandFits(p, sb.x, sb.z); }
+    Bd.ok = aimP.y < .5 && sb.fit && !(px > sb.x - 3 && px < sb.x + p.bx + 3 && pz > sb.z - 3 && pz < sb.z + p.bz + 3);   // not on top of yourself
+    ghost.scale.set(p.bx * VS, p.top * VS, p.bz * VS); ghost.position.set((sb.x + p.bx / 2) * VS, p.top * VS / 2 + .02, (sb.z + p.bz / 2) * VS);
+  } else {
+    const n = Bd.size, P = [aimP.x * INV, aimP.y * INV, aimP.z * INV], D = [aimD.x, aimD.y, aimD.z], c = [0, 0, 0]; let a = 1, near = 9;
+    for (let k = 0; k < 3; k++) { const f = Math.abs(P[k] - Math.round(P[k])); if (f < near) { near = f; a = k; } c[k] = Math.floor(P[k]) - ((n - 1) >> 1); }   // the face that was hit is the one the point lies in
+    const b = Math.round(P[a]), out = D[a] < 0;
+    c[a] = !!it.del === out ? b - n : b;   // a block goes on the near side of that face; the eraser bites into the far side
+    sb.x = c[0]; sb.y = Math.max(0, c[1]); sb.z = c[2];
+    Bd.ok = sb.x >= 3 && sb.z >= 3 && sb.x + n <= W.NX - 4 && sb.z + n <= W.NZ - 4 && sb.y + n <= NY - 2
+      && (!!it.del || !(px + 2 > sb.x && px - 2 < sb.x + n && pz + 2 > sb.z && pz - 2 < sb.z + n && py + 9 > sb.y && py < sb.y + n));   // and never round your own legs
+    ghost.scale.setScalar(n * VS + .02); ghost.position.set((sb.x + n / 2) * VS, (sb.y + n / 2) * VS, (sb.z + n / 2) * VS);
+  }
+  ghost.visible = true; ghost.material.color.setHex(!Bd.ok ? 0xff4a3a : it.del ? 0xffb03a : 0x5dff7a);
+  if (tap) { Bd.cd = 0; buildPlace(); }
+  else if (Bd.hold && Bd.cd <= 0 && !it.pre && sb.x + sb.y * 1024 + sb.z * 1048576 !== sb.last) buildPlace();   // held down, it paints: one more wherever the brush has moved to
+}
+function sandPlace() {
+  const Bd = build, it = SBUILDS[Bd.item]; Bd.cd = it.pre ? .3 : .06; sb.last = sb.x + sb.y * 1024 + sb.z * 1048576;
+  if (!Bd.ok) { tone('square', 200, 150, .08, .05); return; }
+  if (!it.del && LS.m.count > LS.max - (it.pre ? 150000 : 1000)) { hooks.say('NO ROOM FOR MORE BLOCKS', 1.4); return; }
+  const n = it.pre ? Bd.kind : Bd.size, k = sandDo(Bd.item, sb.x, sb.y, sb.z, n); if (!k) return;
+  if (SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
+  const s = it.pre ? PREFAB[n] : null, q = { x: (sb.x + (s ? s.bx : n) / 2) * VS, y: (sb.y + (s ? 4 : n / 2)) * VS, z: (sb.z + (s ? s.bz : n) / 2) * VS };
+  S.structDirty = true; nav.fhT = nav.fldT = 0; sb.key = -1;
+  if (it.del) tone('square', 420, 180, .07, .04, q, .05); else if (!sample('place', s ? .6 : .3, q, .05, s ? .8 : 1.3 - .1 * Math.log2(n), 90)) tone('square', 300, 520, .06, .04, q, .05);
+  if (s || n > 2) puff(q.x, q.y, q.z, s ? 14 : 5, 1.2, 1.5);
+}
+
 export function stepBuild(dt) {
   const Bd = build, M = mission; Bd.cd -= dt;
+  if (Bd.free) { if (M.on || S.mode !== 'foot' || S.cine) { Bd.on = Bd.hold = false; ghost.visible = false; hooks.drawBar(); } else sandStep(); return; }
   if (!(M.on && M.waves && S.mode === 'foot' && !M.over && !S.cine)) { Bd.on = false; ghost.visible = false; hooks.drawBar(); return; }
   const tap = Bd.tap, t = aim(tap ? 26 : 16, tap), it = BUILDS[Bd.item]; Bd.tap = null; Bd.ax = Math.abs(Math.sin(pl.yaw)) < Math.abs(Math.cos(pl.yaw));
   Bd.vx = Math.floor(aimP.x * INV); Bd.vz = Math.floor(aimP.z * INV);
@@ -697,7 +745,7 @@ export function stepBuild(dt) {
 }
 
 export function buildPlace() {
-  const Bd = build; if (Bd.cd > 0) return; Bd.cd = .22;
+  const Bd = build; if (Bd.cd > 0) return; if (Bd.free) { sandPlace(); return; } Bd.cd = .22;
   if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { tone('square', 200, 150, .08, .05); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
   hooks.drawBar();
 }

@@ -79,6 +79,14 @@ export const BUILDS = [
   { name: 'Fuel drum', cost: 25, icon: 'drum', w: .6, h: 1 },
   { name: 'Fire pit', cost: 45, icon: 'pit', w: 2.6, h: .22 },
 ];
+// What the builder offers where nothing is at stake (Free play, the toys, the Sandbox): a block of each material, the
+// three kinds of loose matter, a whole building, and a way to take things away again. c: the colour its icon is drawn in.
+export const SBUILDS = [
+  { name: 'Concrete', icon: 'block', m: CONC, c: '#c3c0b6' }, { name: 'Brick', icon: 'block', m: BRICK, c: '#cf6a4c' }, { name: 'Timber', icon: 'block', m: WOOD, c: '#e2cf9f' },
+  { name: 'Glass', icon: 'block', m: GLASS, c: '#93c8ec' }, { name: 'Steel', icon: 'block', m: STEEL, c: '#8894a6' }, { name: 'Fuel', icon: 'drum', m: FUEL, c: '#e0432f' },
+  { name: 'Sand', icon: 'grain', k: 0, c: '#dcb967' }, { name: 'Water', icon: 'drop', k: 1, c: '#4d8df0' }, { name: 'Lava', icon: 'flame', k: 2, c: '#ff7a1a' },
+  { name: 'Building', icon: 'house', pre: true, c: '' }, { name: 'Erase', icon: 'erase', del: true, c: '' },
+];
 
 export const NPC = 160;
 export const NS = 18;

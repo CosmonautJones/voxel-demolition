@@ -20,7 +20,7 @@ import {
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
-import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV } from './buildings.js';
+import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
   hammer, gun, sgun, mgun, hands, radio, uplink, cosmic, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
@@ -104,6 +104,7 @@ function reset() {
   solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
   drawHud();
+  if (SCENES[S.level].sand) say(touchUI ? 'BUILD OPENS THE BUILDER' : 'B OPENS THE BUILDER. R STANDS IT ALL BACK UP', 4);
 }
 
 function setLevel(i) { S.camp = -1; S.actC = null; S.level = i; reset(); drawMenu(); }
@@ -260,7 +261,7 @@ window.DEMO = {
   get mat() { return W.mat; },
   SCENES,
   shoot, airstrike, meteors, nukeCall, nukeDetonate, titanSpawn, titanHit, boardJet, jetNuke, brute, bruteToggle, tankToggle, myTank, hole, holeOpen,
-  mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcKill, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
+  mission, hero, turrets, vehicles, hurt, dropFlare, jetRoll, npcBlast, npcKill, npcHear, matter, hose: k => { S.hoseKind = k; }, ids: { AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA }, PREFAB, sandbox: SBOX, sandDo, sandFits, build, buildDo, buildToggle, BUILDS, mines, SQ, fire, WAVES, addSoldier,
   npc: getNpcArray,
   mates, squad, squadOrder,
   gibs: getGibs,

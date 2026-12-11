@@ -42,7 +42,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 | T | AI demolition engineer: aim at a building and it plans and fires the cut |
 | G | Wake the titan (again to dismiss it) |
 | F | Board the jet, or eject from it |
-| B | Build mode (Last stand, Outbreak, Dead city) |
+| B | Build mode: paid defences on Last stand, Outbreak and Dead city; the open builder wherever no mission is running |
 | Y | Squad: hold here, or come with me (Dead city) |
 | X | Drop flares (strike mission) |
 | Shift (in the jet) | Barrel roll: missiles already in the air go for where you were |
@@ -79,7 +79,7 @@ A gamepad with the standard layout works as soon as it is plugged in; nothing ne
 | Right stick | Look |
 | RT / LT | Fire / the second button (heavy smash, aim, bomb, slam or dive) |
 | A | Jump (as the brute, leap; in the jet, bomb) |
-| B | Brute hand beams; on a wave job, build mode |
+| B | Brute hand beams; on a wave job or with no mission running, build mode |
 | X / Y | Plant a charge / set the charges off |
 | LB / RB | Last / next weapon. Hold RB for the weapon wheel and steer it with the right stick |
 | D-pad | Up jet, down tank, left brute, right flares |
@@ -151,8 +151,8 @@ Checked by script only: each of the six starts, runs and ends with its result an
 
 ## Activities
 
-The fourth tab on the menu. Eight small sites, each built to show one thing the engine does. Four have something to
-win, scored by time with three stars, and four are toys.
+The fourth tab on the menu. Nine small sites, each built to show one thing the engine does. Four have something to
+win, scored by time with three stars, four are toys, and the last is an empty lot to build on.
 
 | Activity | What it is |
 | --- | --- |
@@ -164,6 +164,7 @@ win, scored by time with three stars, and four are toys.
 | Proving ground | A wall of each material, a cabin, a house, a tower, a glasshouse, fuel and cars. Every weapon, nothing to win |
 | Volcano | A cone of rock with a lake of lava in its crater and a timber village at its foot. Break the rim |
 | Matter lab | The sand silo, water tank and lava crucible from Free play |
+| Sandbox | An empty lot and the builder. What you build is kept, and a reset stands it back up |
 
 A job can ration what you fire (`ammo` on the job): each charge planted and each rocket counts, a chip on the HUD shows
 what is left, and the job fails twelve seconds after the last one is spent if the target still stands.
@@ -176,6 +177,36 @@ and then lies one block deep on flat ground, which is why the village stands at 
 Checked by script only: every site stands still at the start, and each of the four jobs was won once (six charges on
 three pairs of piers; twenty charges on the tower's wall panels; a blast on a middle tank; sixteen charges on the
 high-rise's ground-floor columns). The times for three stars are guesses, and nobody has played these by hand.
+
+## The Sandbox and the open builder
+
+B opens the builder wherever no mission is running: the Free play sites that are not missions, the four toys, and
+the Sandbox. Nothing costs anything. The bottom row offers eleven things (keys 1 to 9, 0 and -):
+
+- **Concrete, brick, timber, glass, steel, fuel:** a cube of blocks against whatever face you are aiming at, up to
+  34 m away. Tab, or picking the same thing again, changes the cube: 1, 2, 4 or 8 blocks across. Hold the button and
+  move, and it paints. Blocks only ever go into empty space, and never round your own legs.
+- **Sand, water, lava:** a cube of loose matter, put down awake, so it pours from where you left it.
+- **Building:** a wall, cabin, house, four-storey tower, eight-storey tower, office block or thirteen-storey steel
+  high-rise, the same ones the sites are made of. Tab steps through them. A building wants bare ground under all of
+  it; the ghost turns red where it will not go.
+- **Erase:** takes a cube of blocks away. What that leaves hanging falls, as anything else would.
+
+Everything put down is real structure: the solver holds it up or lets it go, and every weapon and machine works on
+it. On the **Sandbox** site what you build is kept, in the browser, as the list of things you put down (at most
+24,000 of them). Building the site plays the list back, so R, or coming back another day, stands the whole thing up
+again however badly it was wrecked. K twice (or the bin at the end of the row) empties the lot for good. On the
+other sites the builder works the same but nothing is kept: a reset gives the site back as it was made.
+
+Because the list holds what was put down and not what is standing, blocks you laid on top of rubble are laid in the
+same places when it plays back, and fall if nothing is under them there.
+
+Checked by script only, 2026-12-11: each of the seven buildings comes out the size its ghost shows and stands
+still; single blocks, a 4-block cube, painting with the button held, the eraser, water and a cabin were put down
+through the same calls the mouse makes; a blast and a reset brought back exactly what the list held; K twice left
+an empty lot and an empty list; the paid builder on Last stand still offers its five things, and a campaign job
+does not open the builder. One screenshot was looked at. Nobody has built anything by hand, and the touch and
+controller paths were not tried.
 
 ## The stronghold
 
