@@ -518,6 +518,17 @@ in one array, where two arrays made every lookup two fetches from memory. Removi
 before and 12 to 13 after (three runs each; the first run on the new code took 19). The frame as a whole was not
 measurably shorter in the two runs timed (44 and 55 ms), so the hitch when a tower lets go is still there.
 
+**The frame a tower lets go, split in three.** Timed part by part, that frame was the search and the look (about
+17 ms), 16,000 panes of glass breaking at once (8 to 10 ms) and 62,000 blocks coming out of the grid (14 to 20 ms). A
+piece of 8,000 blocks or more now leaves the grid on the frame after the one that found it, and no more than 5,000
+panes break in one frame: the rest follow, a frame at a time, heard when the first ones go. Nothing else is solved
+until what is owed has been let go. On Metropolis, three runs of the same ten blasts: worst step 39, 22 and 29 ms,
+against 42 to 55 before; the two frames of a tower letting go were 19 to 30 ms and 11 to 26 ms. No voxel was left
+hanging after any run, on that site or on the five others and two activities where it was counted. What is left over
+25 ms is a single look that takes in two or three towers at once (23 to 38 ms, four frames in 1,800); splitting one
+was not tried, because a structure that changed between its halves could be passed over. Script time in a hidden
+pane; not measured in a visible window, and nobody has played it.
+
 ## Known limits
 
 - Loose matter: water is drawn as see-through blocks, not a surface, and a pool settles a little bumpy. A few per cent of the sand thrown by a blast is lost. Lava does not hurt you or the soldiers. Soldiers treat water as a wall.

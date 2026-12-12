@@ -145,8 +145,8 @@ export function touch(x, z, soft) {
   if (x < tX0[t]) tX0[t] = x; if (x > tX1[t]) tX1[t] = x; if (z < tZ0[t]) tZ0[t] = z; if (z > tZ1[t]) tZ1[t] = z;
 }
 
-export const hk = { on: false, x0: 0, x1: 0, z0: 0, z1: 0 };   // the look a structural change is owed: the solver takes it on the frame after the one that re-solved the support
-export function anyDirty() { if (hk.on) return true; for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0 || pX1[t] >= 0) return true; return false; }
+export const hk = { on: false, x0: 0, x1: 0, z0: 0, z1: 0, n: 0 };   // the look a structural change is owed: the solver takes it on the frame after the one that re-solved the support. n: buildings found unsupported and not yet let go
+export function anyDirty() { if (hk.on || hk.n) return true; for (let t = 0; t < W.TT; t++) if (tX1[t] >= 0 || pX1[t] >= 0) return true; return false; }
 
 // Ambient occlusion, baked per voxel when a site is built
 export function bakeAO() {

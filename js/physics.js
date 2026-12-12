@@ -28,6 +28,8 @@ const bX = new Int16Array(LS.max), bZ = new Int16Array(LS.max), bM = new Uint8Ar
 const BS = BEAR.map(b => b * STRENGTH);                                                        // what a voxel of each material can bear
 const cb = new Int32Array(LAYERS.reduce((n, L) => n + L.max, 0)), cEnd = [];
 const LOOK_MAX = 120000; let lookAcc = 0;   // a look takes on no further footprint once it holds this many voxels: the rest wait for the next frame
+const OWE_MIN = 8000, pend = [];   // a piece this big is let go on the frame after the one that found it: finding it and taking it out of the grid were 45 to 55 ms together
+const GLASS_MAX = 5000, glq = [];   // and no more panes than this break in one frame: a tower's 16,000 at once were 8 to 10 ms. The rest wait here, a frame at a time
 let warmN = 0, tipped = false, gatherN = 0;   // warmN: voxels looked at so far to warm the code up; tipped: a look has let part of a structure go; gatherN: solves counted
 const PUT_OFF = 1.5; let lookWait = PUT_OFF;   // how long a put-off look waits: longer after one that proved dear   // seconds a look at the sections waits when only loose matter has moved                   // every structure's voxels end to end, and where each one stops
 
@@ -151,7 +153,8 @@ function piece(i0, mat, sup, N) {
 export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
   let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false, gx0 = 1, gx1 = 0, gz0 = 1, gz1 = 0;
-  if (all) { hk.on = false; tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
+  if (all) { hk.on = false; hk.n = pend.length = glq.length = 0; tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
+  else if (pend.length || glq.length) { letGo(); return true; }
   else {
     let first = -1, due = false;
     // A structural change is re-solved on one frame and its structures are looked at on the next: together they were
@@ -227,12 +230,13 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
     }
   }
   if (!list.length) return true;
-  let released = 0, rx = 0, ry = 0, rz = 0, glassN = 0, gx = 0, gy = 0, gz = 0;
+  let released = 0, rx = 0, ry = 0, rz = 0, glassN = 0, gx = 0, gy = 0, gz = 0, shedN = 0;
   for (const i0 of list) {
     const m0 = mat[i0]; if (!m0 || sup[i0] < 0) continue;
     if (m0 > FUEL) { matter.wake(i0); continue; }   // sand and liquid fall by their own rules
     if (m0 === GLASS || m0 === RUB) {
       if (m0 === GLASS) { glassN++; gx += i0 % NX + .5; gy += ((i0 / NXZ) | 0) + .5; gz += (((i0 / NX) | 0) % NZ) + .5; }
+      if (++shedN > GLASS_MAX && !all) { glq.push(i0); continue; }   // heard now, broken over the next few frames
       shed(i0, 1.2, 0, 0, 0, .8); delVox(i0); continue;
     }
     const m = piece(i0, mat, sup, N); released += m;
@@ -245,10 +249,15 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
       rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
       pancake(comp); continue;
     }
+    if (m >= OWE_MIN && !all) {
+      rx += (i0 % NX + .5) * VS * m; ry += (((i0 / NXZ) | 0) + .5) * VS * m; rz += ((((i0 / NX) | 0) % NZ) + .5) * VS * m;
+      pend.push(cb.slice(0, m)); continue;
+    }
     const c = releaseBody(comp, 1);
     rx += c.mesh.position.x * m; ry += c.mesh.position.y * m; rz += c.mesh.position.z * m;
     if (m > 5000) hooks.bigFall(c, m);
   }
+  hk.n = pend.length + glq.length;
   if (glassN > 0) playMatImpact(GLASS, glassN, { x: gx / glassN * VS, y: gy / glassN * VS, z: gz / glassN * VS }, clampv(0.4 + glassN / 60, 0.4, 1.1));
   if (released > 150) {   // a little coming down is rubble; a lot is the building going
     const at = { x: rx / released, y: ry / released, z: rz / released }, big = released > 1500;
@@ -261,6 +270,17 @@ export function shadeNow() { const pk = S.peakLoad; LS.stress.fill(0); LS.blk.fi
 // A page's first looks at a big structure ran in code the browser had not yet made fast: 29 ms for a 100,000-voxel tower
 // that takes 2.5 ms a few looks later, and it fell on the first blast. A fresh site is looked at a few more times as it
 // loads, until enough has gone through for the fast code to be there.
+function letGo() {   // what the frame before found and left: a building first (its voxels have kept the mark the search gave them, -1), then glass
+  const mat = W.mat, sup = W.sup;
+  if (!pend.length) {
+    for (let k = Math.max(0, glq.length - GLASS_MAX); k < glq.length; k++) { const i = glq[k], m = mat[i]; if ((m === GLASS || m === RUB) && sup[i] <= 0) { shed(i, 1.2, 0, 0, 0, .8); delVox(i); } }
+    glq.length = Math.max(0, glq.length - GLASS_MAX); hk.n = glq.length; return;
+  }
+  const P = pend.shift(); hk.n = pend.length + glq.length; let n = 0;
+  for (let k = 0; k < P.length; k++) { const i = P[k], m = mat[i]; if (sup[i] === -1 && m && m !== GLASS && !LOOSE[m]) P[n++] = i; }   // what that one frame took out of it, or put in its place, is not part of it
+  if (n > 4) { const c = releaseBody(P.subarray(0, n), 1); if (n > 5000) hooks.bigFall(c, n); }
+  else for (let k = 0; k < n; k++) { shed(P[k], 1, 0, 0, 0, .7); delVox(P[k]); }
+}
 function warm() { const pk = S.peakLoad; for (let k = 0; k < 3 && warmN < 1.5e6; k++) { analyse(1, W.NX - 2, 1, W.NZ - 2); warmN += LS.m.count + 1; } S.peakLoad = pk; }
 export function solveAll() { solve(true); warm(); const pk = S.peakLoad; for (let n = 0; n < 32 && solve(); n++); S.peakLoad = pk; }
 

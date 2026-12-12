@@ -13,7 +13,7 @@ import {
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo, loop, music, setEar } from './audio.js';
 import {
   W, inst, ihReset, LS, LG, LAYERS, tX0, tX1, tZ0, tZ1, hX0, hX1, hZ0, hZ1, setGrid,
-  resizeLayer, anyDirty, bakeAO, uploadLayers, damageSphere, matter, rayLong,
+  resizeLayer, anyDirty, hk, bakeAO, uploadLayers, damageSphere, matter, rayLong,
 } from './world.js';
 import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
@@ -188,7 +188,7 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
   if (steps === 4) acc = 0;
   if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
   S.solveWait -= rdt; S.clock += rdt;
-  if (S.structDirty && S.solveWait <= 0) {
+  if (S.structDirty && (S.solveWait <= 0 || hk.n)) {   // hk.n: a building is waiting to be let go, and that does not wait
     const t0 = performance.now(); solve(); S.solveMs = performance.now() - t0; S.solveWait = Math.min(.45, S.solveMs * .003);
     S.structDirty = anyDirty(); if (!S.structDirty) S.blast = null;
   } else if (!S.structDirty) S.blast = null;
