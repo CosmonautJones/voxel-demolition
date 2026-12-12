@@ -6,7 +6,15 @@ module.exports=async page=>{
   await page.click('#openStorm');
   await page.waitForFunction(()=>document.querySelector('#riftTime').textContent==='0 / 25');
   const initial=await page.evaluate(()=>[DEMO.stats().voxels,DEMO.chunks.length,DEMO.check().bad]);
-  check(initial[0]>200000 && !initial[1] && !initial[2],'unstable spawn '+initial);
+  check(initial[0]>310000 && !initial[1] && !initial[2],'unstable spawn '+initial);
+  await page.mouse.move(480,300);
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(560,340);
+  await page.mouse.up({button:'right'});
+  const view=()=>page.evaluate(async()=>{const {storm}=await import('./js/storm.js');return storm.angle;});
+  check(Math.abs(await view()-.33)>.1 && await page.evaluate(()=>!DEMO.chunks.length),'orbit disturbed city');
+  await page.keyboard.press('Home');
+  check(await view()===.33,'camera reset');
   await page.click('#riftStress');
   await page.waitForFunction(()=>DEMO.stressStats().nonZero>0);
   await page.click('#riftStress');

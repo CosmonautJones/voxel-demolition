@@ -176,3 +176,14 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  #rift #timeline button{padding:7px}
  #rift #riftBest{display:none}
 }
+
+#rift.city #riftField{touch-action:none}
+#rift.city #riftHint,#rift.city #riftNumbers{background:#060e1dd9;border:1px solid #ffffff26;border-radius:8px;padding:7px 13px}
+#rift.city #riftNumbers{text-align:center;gap:20px}
+#rift.city #riftNumbers span{color:#b6d6ef}
+#rift.city #riftNumbers strong{color:white;margin-top:3px}
+@media(max-width:700px),(max-height:500px){
+ #rift.city #riftNumbers{gap:8px;padding:4px 6px}
+ #rift.city #riftHint{padding:4px 7px}
+ #rift.city #cityTools button{padding:3px 0;font-size:17px}
+}

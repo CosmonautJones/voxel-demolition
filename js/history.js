@@ -58,7 +58,7 @@ function retain(frame,d){
 export function captureFrame(time,meta){
   if(time-last<.095&&last>=0)return;
   W.watch=watch;
-  const frame={time,meta,stats:{...collapse},bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
+  const frame={time,meta,stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
   retain(frame,1);history.push(frame);last=time;
   while(history.length>2&&(history.length>100||bytes>60*1024*1024))retain(history.shift(),-1);
 }
@@ -72,7 +72,7 @@ export function restoreFrame(frame){
     c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);c.age=age;
   }
   heights.set(frame.bed);bed.dirty=true;
-  Object.assign(collapse,frame.stats);
+  bed.depth=frame.depth;Object.assign(collapse,frame.stats);
 }
 function proxy(i,capacity){
   let m=mocks[i];
@@ -84,7 +84,8 @@ function proxy(i,capacity){
     m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array((capacity+2048)*3),3);
     scene.add(m);
   }
-  m.count=capacity;m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
+  m.count=capacity;
+  if(i===2)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
   return m;
 }
 const stone=new THREE.MeshStandardMaterial({flatShading:true,roughness:.9});
@@ -96,13 +97,27 @@ export function showFrame(){
   heights.set(frame.bed);bed.dirty=true;
   for(let t=0;t<2;t++){
     const list=frame.layers[t],m=proxy(t,list.reduce((sum,a)=>sum+a.length/3,0)),rgb=m.instanceColor.array;
-    let k=0;
-    for(const page of list)for(let j=0;j<page.length;j+=3,k++){
-      const i=page[j],color=page[j+2];
-      matrix.makeTranslation((i%W.NX+.5)*VS,(Math.floor(i/W.NXZ)+.5)*VS,(Math.floor(i/W.NX)%W.NZ+.5)*VS);
-      m.setMatrixAt(k,matrix);
-      rgb[3*k]=(color&255)/255;rgb[3*k+1]=((color>>8)&255)/255;rgb[3*k+2]=(color>>16)/255;
+    // Immutable history pages are shared across snapshots. Skip all matrix
+    // writes for unchanged pages, including when scrubbing backwards.
+    const prev=m.userData.pages||[];
+    let k=0,first=Infinity,end=0;
+    for(let block=0;block<list.length;block++){
+      const page=list[block];
+      if(page===prev[block]){k+=page.length/3;continue;}
+      first=Math.min(first,k);
+      for(let j=0;j<page.length;j+=3,k++){
+        const i=page[j],color=page[j+2];
+        matrix.makeTranslation((i%W.NX+.5)*VS,(Math.floor(i/W.NXZ)+.5)*VS,(Math.floor(i/W.NX)%W.NZ+.5)*VS);
+        m.setMatrixAt(k,matrix);
+        rgb[3*k]=(color&255)/255;rgb[3*k+1]=((color>>8)&255)/255;rgb[3*k+2]=(color>>16)/255;
+      }
+      end=k;
     }
+    if(end>first)for(const attr of [m.instanceMatrix,m.instanceColor]){
+      attr.addUpdateRange?.(first*attr.itemSize,(end-first)*attr.itemSize);
+      attr.needsUpdate=true;
+    }
+    m.userData.pages=list;
   }
   const moving=proxy(2,frame.bodies.reduce((sum,c)=>sum+c.shape.n,0));
   let k=0;

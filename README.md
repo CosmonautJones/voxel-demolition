@@ -6,12 +6,13 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=70#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=71#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![A chain collapse in Storm](shots/storm.jpg)
 
-Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers and 250,336 voxels. The distant skyline is scenery.
+Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 316,097 voxels. Each road has independent spans that can break away. Towers tend to fall away from the face you touch, with edge towers biased inward. The distant skyline is scenery.
 
+- Right-drag to orbit, use WASD to move and Q/E to lower or raise your view. Shift-drag to pan and scroll to zoom. On touchscreens, pan and pinch with two fingers. Home or the house button resets the view without restarting.
 - Toggle stress to inspect weakened supports. Impact speed, mass and material affect how sections break up. The street surface deforms and settled rubble can be hit again.
 - Slow the simulation to half or one-fifth speed. Open replay, drag to orbit, scrub back and choose **Resume here** to try a different approach. The rolling buffer keeps up to 100 snapshots within a memory budget. Dust and sound are transient.
 - Use **Record** to capture up to 30 seconds and save a clip in browsers supporting MediaRecorder. Recording stays on your device.

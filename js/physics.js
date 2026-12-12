@@ -151,10 +151,16 @@ function piece(i0, mat, sup, N) {
   return n;
 }
 
-export function solve(all) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
+export function solve(all, region=null) {   // re-solves the next dirty tile (or, for a freshly built scene, everything at once); false when there was nothing to do
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, yUse = W.yUse, mat = W.mat, sup = W.sup;
   let t = -1, dX0 = 1, dX1 = NX - 2, dZ0 = 1, dZ1 = NZ - 2, soft = 0, looked = false, gx0 = 1, gx1 = 0, gz0 = 1, gz1 = 0;
-  if (all) { hk.on = false; hk.n = pend.length = glq.length = 0; tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
+  // Synchronous local edits still use the normal support halo. Keep dirty
+  // tiles queued for the next tick. Deferred pieces carry negative marks
+  // and require a complete rebuild if interrupted by an immediate edit.
+  if(all && region && !pend.length && !glq.length){
+    dX0=region.x0;dX1=region.x1;dZ0=region.z0;dZ1=region.z1;
+  }
+  else if (all) { hk.on = false; hk.n = pend.length = glq.length = 0; tX0.fill(NX); tX1.fill(-1); tZ0.fill(NZ); tZ1.fill(-1); tSoft.fill(0); pX1.fill(-1); hX0.fill(NX); hX1.fill(-1); hZ0.fill(NZ); hZ1.fill(-1); lookWait = PUT_OFF; }
   else if (pend.length || glq.length) { letGo(); return true; }
   else {
     let first = -1, due = false;
