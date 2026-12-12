@@ -244,16 +244,24 @@ function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one a
 
 function zomDown(o, dx, dz, pw, head, burnt) {   // it is finished: what is left of it goes over where it stood, wounds and all
   if (zdead.length >= 40) zdead.shift();
-  // It goes down where there is room for it: the way it was sent if that is clear, or else the nearest way round that is.
-  // Laid out it is 1.8 m long (one that dragged itself: a metre ahead of its hips, most of one behind), and it used to lie through any wall it died beside
-  const x = nP[o], y = nP[o + 1], z = nP[o + 2]; let yaw = nP[o + 3];
-  const room = (ax, az, n) => { for (let k = .5; k <= n; k += .25) if (solidW(x + ax * k, y + .3, z + az * k)) return false; return true; };
-  for (let t = 0; t < 8; t++) {
-    const a = (t & 1 ? -1 : 1) * ((t + 1) >> 1) * .7854, c = Math.cos(a), sn = Math.sin(a);
-    if (nP[o + 14] & 3) { const fx = -Math.sin(yaw + a), fz = -Math.cos(yaw + a); if (room(fx, fz, 1) && room(-fx, -fz, .75)) { yaw += a; break; } }
-    else { const ex = dx * c - dz * sn, ez = dx * sn + dz * c; if (room(ex, ez, 1.75)) { dx = ex; dz = ez; break; } }
+  // It goes down where there is room for it: the way it was sent if that is clear, or else the nearest way round that is, or
+  // failing all of them the way with the most. Laid out it is 1.8 m long and half a metre wide (one that dragged itself: a
+  // metre ahead of its hips, most of one behind), and it used to lie through any wall it died beside.
+  const y = nP[o + 1], crawl = nP[o + 14] & 3; let x = nP[o], z = nP[o + 2], yaw = nP[o + 3], ty;
+  const blk = (px, pz) => solidW(px, y + .3, pz) || solidW(px, y + .7, pz);   // at two heights: a wall clawed out at the foot is still a wall
+  { let px = 0, pz = 0; for (let k = 0; k < 8; k++) { const ux = Math.cos(k * .7854), uz = Math.sin(k * .7854); if (blk(x + ux * .35, z + uz * .35)) { px -= ux; pz -= uz; } }   // first it comes off whatever it was up against
+    const pn = Math.hypot(px, pz); if (pn > .5 && !blk(x + px / pn * .4, z + pz / pn * .4)) { x += px / pn * .4; z += pz / pn * .4; } }
+  const room = (ax, az, n) => { for (let k = .2; k < n + .05; k += .2) for (let w = -.2; w < .25; w += .2) if (blk(x + ax * k - az * w, z + az * k + ax * w)) return (k - .2) / n; return 1; };   // how much of the length is clear, from its hips out, its width across
+  let best = -1, ba = 0;
+  for (let t = 0; t < 32 && best < 1; t++) {
+    const a = (t & 1 ? -1 : 1) * ((t + 1) >> 1) * .19635, c = Math.cos(a), sn = Math.sin(a), fx = -Math.sin(yaw + a), fz = -Math.cos(yaw + a);
+    const r = crawl ? Math.min(room(fx, fz, 1), room(-fx, -fz, .75)) : room(dx * c - dz * sn, dx * sn + dz * c, 1.75);
+    if (r > best) { best = r; ba = a; }
   }
-  zdead.push({ x, y, z, yaw, ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
+  if (crawl) yaw += ba;
+  else if (ba) {   // turned aside, it twists as it goes over, on to its back or its face, whichever is the less of a turn: its arms end in the air or the ground and not through what it stood at
+    const c = Math.cos(ba), sn = Math.sin(ba), ex = dx * c - dz * sn, ez = dx * sn + dz * c, bk = Math.atan2(ex, ez); ty = Math.abs(wrapA(bk - yaw)) < 1.5708 ? bk : bk + Math.PI; dx = ex; dz = ez; }
+  zdead.push({ x, y, z, yaw, ty, ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
 }
 
 // What a blow does to one of them. 1: it is wounded and comes on. 2: it is down and has left its body. 3: it is blown apart.
@@ -342,26 +350,25 @@ function zomDraw(dt) {   // the walking and the fallen, each drawn from the part
     const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], bits = nP[o + 14], crawl = bits & 3, pace = nP[o + 13], mv = pace > 0 ? 1 : 0, busy = pace < 0 ? 1 : 0;
     const ph = now * (crawl ? 5 : 3.2 + pace * 2) + i * 1.7, c = Math.cos(yaw), sn = Math.sin(yaw), sc = zLook(nP[o + 17], nP[o + 12] > 0, 0);
     _gy.setFromAxisAngle(UPV, yaw); _gs.setScalar(sc);
-    // Where it stands is one point at its hips, and that is all a wall stops. One on the ground props itself up with its arms
-    // held most of a metre out in front, so at a wall they and its head were drawn through to the far side. Now it rears up
-    // against what is in front of it, as far as it has to: back off its elbows, arms raised up the face of the wall.
-    let up = 0;
-    if (crawl) {
-      const arm = (bits & 12) !== 12, met = u => { const t = .6 - .65 * u, st = Math.sin(t) * sc, ct = Math.cos(t) * sc, a = 1.5 * u - t, ca = Math.cos(a) * sc, sa = Math.sin(a) * sc;
-        if (arm) for (let f = .7; f > 0; f -= .2) { const d = .5 * st + f * ca, h = y + .16 + .5 * ct + f * sa, ax = x - sn * d, az = z - c * d, lx = c * .25 * sc, lz = sn * .25 * sc; if (solidW(ax + lx, h, az - lz) || solidW(ax - lx, h, az + lz)) return true; }
-        for (let k = .25; k < 1.05; k += .25) { const d = .12 * ct + k * st; if (solidW(x - sn * d, y + .16 + k * ct - .12 * st, z - c * d)) return true; }
+    // Where it stands is one point at its hips, and that is all a wall stops. Its arms are held most of a metre out in front,
+    // and one on the ground props itself up on them, so at a wall arms and head were drawn through to the far side. Now it
+    // rears back from what is in front of it, as far as it has to, with its arms raised up the face of the wall.
+    let up = 0; const L0 = crawl ? .5 : .16, dL = crawl ? .65 : .26, A = crawl ? 1.5 : 1.7;
+    { const hb = y + (crawl ? .16 : .8 * sc), arm = (bits & 12) !== 12, met = u => { const t = L0 + .1 - dL * u, st = Math.sin(t) * sc, ct = Math.cos(t) * sc, a = A * u - t, ca = Math.cos(a) * sc, sa = Math.sin(a) * sc;
+        if (arm) for (let f = .7; f > 0; f -= .2) { const d = .5 * st + f * ca, h = hb + .5 * ct + f * sa, ax = x - sn * d, az = z - c * d, lx = c * .25 * sc, lz = sn * .25 * sc; if (solidW(ax + lx, h, az - lz) || solidW(ax - lx, h, az + lz)) return true; }
+        for (let k = .25; k < 1.05; k += .25) { const d = .12 * ct + k * st; if (solidW(x - sn * d, hb + k * ct - .12 * st, z - c * d)) return true; }
         return false; };
-      while (up < .99 && met(up)) up += .1;
-    }
-    _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, (crawl ? .65 * up - .5 : -.16) - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
+      while (up < .99 && met(up)) up += .1; }
+    _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, dL * up - L0 - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
     _gm.compose(_gp.set(x, y + (crawl ? .16 : .8 * sc + Math.abs(Math.cos(ph)) * .03 * mv), z), _gq, _gs).multiply(_gl.makeTranslation(0, -.8, 0));
-    zParts(bits, 1, up ? _gl.makeRotationX(1.5 * up).setPosition(0, 1.3 * (1 - Math.cos(1.5 * up)), -1.3 * Math.sin(1.5 * up)).premultiply(_gm) : _gm);   // the arms turn up at the shoulder
+    zParts(bits, 1, up ? _gl.makeRotationX(A * up).setPosition(0, 1.3 * (1 - Math.cos(A * up)), -1.3 * Math.sin(A * up)).premultiply(_gm) : _gm);   // the arms turn up at the shoulder
     const tuck = crawl && !up && (solidW(x + sn * .7, y + .3, z + c * .7) || solidW(x + sn * .4, y + .3, z + c * .4));   // no room behind it: the leg is drawn folded under it and not through the wall
     for (let s = -1; s < 2; s += 2) if (!(bits & (s < 0 ? 1 : 2)))   // a leg it still has walks, or trails behind one that drags itself
-      zPut(7, _gl.compose(_gp.set(x + s * .1 * sc * c, y + (crawl ? .14 : .8 * sc), z - s * .1 * sc * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? (tuck ? 1.45 : -1.45) : s * Math.sin(ph) * .55 * mv)), _gs));
+      zPut(7, _gl.compose(_gp.set(x + s * .1 * sc * c, y + (crawl ? .14 : .8 * sc), z - s * .1 * sc * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? (tuck ? 1.45 : -1.45) : s * Math.sin(ph) * .55 * mv * (1 - up))), _gs));
   }
   for (let i = zdead.length - 1; i >= 0; i--) {
     const b = zdead[i]; if ((b.t -= dt) <= 0) { zdead.splice(i, 1); continue; }
+    if (b.ty !== undefined) b.yaw += wrapA(b.ty - b.yaw) * Math.min(1, 12 * dt);
     const crawl = b.bits & 3, c = Math.cos(b.yaw), sn = Math.sin(b.yaw), sc = zLook(b.f, 0, b.burnt);
     if (b.ang < 1.5708) b.ang = Math.min(1.5708, b.ang + (b.w *= 1 + 2.2 * dt) * dt);
     if (!b.burnt) pool(b, b.y, dt);
