@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Demolition</title>
+<title>Voxel Demolition</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
@@ -184,22 +184,38 @@
   @keyframes mkp{from{box-shadow:0 0 0 0 rgba(255,75,51,.7)}to{box-shadow:0 0 12px 3px rgba(255,75,51,.9)}}
   @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none} #lock,.mk.crit{animation:none}}
 </style>
+<link rel="stylesheet" href="menu.css?v=66">
 </head>
 <body>
 <div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hStress" hidden><b>Stress</b><i></i><span>U</span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
-<div id="vig"></div><div id="markers"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
+<div id="chain" hidden><b></b><span></span><i></i></div><div id="vig"></div><div id="markers"></div><div id="lock" hidden>Missile lock</div><div id="hit"></div><div id="dir"></div><div id="feed"></div>
 <div id="boss" hidden><b>Titan</b><i><s></s></i><span></span></div><div id="note" hidden></div><div id="radio"></div>
 <div id="cross"></div><div id="wheel" hidden><div id="wbody"></div><i id="wdot"></i></div><div id="dock"><div id="wname"></div><div id="bar"></div></div>
 <div id="lbox"></div><canvas id="rep"></canvas><div id="replab">Replay</div><div id="flash"></div><div id="msg"></div>
 <div id="start"><div id="card">
+  <section id="feature">
+    <h1><i></i>Voxel <strong>Demolition</strong></h1>
+    <div id="brief">
+      <div id="eyebrow"></div><h2 id="missionName"></h2>
+      <p id="lede"></p><p id="story" hidden></p>
+      <div id="guide"></div>
+    </div>
+    <div id="actions"><button id="go" disabled>Loading…</button><button id="oReset">Rebuild</button></div>
+  </section>
+  <section id="console">
+  <nav id="sections" aria-label="Game menu"><button class="on" data-page="play">Play</button><button data-page="kit">Equipment</button><button data-page="prefs">Settings</button></nav>
+  <section id="play" class="pane">
   <p id="res" hidden></p>
-  <h1>Demolition</h1>
+
   <div id="tabs"><button data-t="camp">Campaign</button><button data-t="sk">Skirmish</button><button data-t="act">Activities</button><button data-t="free">Free play</button></div>
-  <p id="lede"></p>
-  <p id="story" hidden></p>
+
   <div id="scenes"></div>
-  <button id="go">Start</button>
-  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oMusic" class="on">Music</button><button id="oTod">Afternoon</button><button id="oReset">Rebuild this site</button></div>
+  </section>
+  <section id="kit" class="pane" hidden></section>
+  <section id="prefs" class="pane" hidden>
+  <h3>Display &amp; sound</h3>
+  <div id="opts"><button id="oCine" class="on">Cinematic camera</button><button id="oGlow">Glow</button><button id="oMusic" class="on">Music</button><button id="oTod">Afternoon</button><button id="quality">Shadows</button></div>
+  <h3>Controls &amp; volume</h3>
   <div id="sets">
     <label class="set-sl"><span>Look</span><input id="sSens" type="range" min="0.2" max="3" step="0.1" value="1"><b id="sSensV">1.0×</b></label>
     <label class="set-chk"><input id="sInvY" type="checkbox"><span>Invert Y</span></label>
@@ -226,16 +242,19 @@
     <li>Tap the site name for frame rate and block counts.</li>
     <li>Turn the phone sideways for more room.</li>
   </ul></details>
+  </section>
+  <div id="foot"><button id="cascade">Cascade</button><button id="moon">◒ &nbsp; Moon Base</button><button id="gravity">Gravity</button><span id="progress"></span></div>
+  </section>
 </div></div>
 <div id="touch"><div id="tstick"><div id="tknob"></div></div>
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=64","./js/audio.js":"./js/audio.js?v=64","./js/buildings.js":"./js/buildings.js?v=64","./js/cinema.js":"./js/cinema.js?v=64","./js/constants.js":"./js/constants.js?v=64","./js/fx.js":"./js/fx.js?v=64","./js/matter.js":"./js/matter.js?v=64","./js/mission.js":"./js/mission.js?v=64","./js/physics.js":"./js/physics.js?v=64","./js/render.js":"./js/render.js?v=64","./js/state.js":"./js/state.js?v=64","./js/story.js":"./js/story.js?v=64","./js/ui.js":"./js/ui.js?v=64","./js/vehicles.js":"./js/vehicles.js?v=64","./js/weapons.js":"./js/weapons.js?v=64","./js/world.js":"./js/world.js?v=64"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=66","./js/audio.js":"./js/audio.js?v=66","./js/buildings.js":"./js/buildings.js?v=66","./js/cinema.js":"./js/cinema.js?v=66","./js/constants.js":"./js/constants.js?v=66","./js/fx.js":"./js/fx.js?v=66","./js/matter.js":"./js/matter.js?v=66","./js/mission.js":"./js/mission.js?v=66","./js/physics.js":"./js/physics.js?v=66","./js/render.js":"./js/render.js?v=66","./js/state.js":"./js/state.js?v=66","./js/story.js":"./js/story.js?v=66","./js/ui.js":"./js/ui.js?v=66","./js/vehicles.js":"./js/vehicles.js?v=66","./js/weapons.js":"./js/weapons.js?v=66","./js/world.js":"./js/world.js?v=66"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
 <!-- every script named up front (after the import map, which has to come before any module is asked for), so they all load at once: found one by one, the 3D library was only asked for after two rounds of smaller files -->
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
-<link rel="modulepreload" href="./js/main.js?v=64"><link rel="modulepreload" href="./js/constants.js?v=64"><link rel="modulepreload" href="./js/state.js?v=64"><link rel="modulepreload" href="./js/render.js?v=64"><link rel="modulepreload" href="./js/audio.js?v=64"><link rel="modulepreload" href="./js/world.js?v=64"><link rel="modulepreload" href="./js/matter.js?v=64"><link rel="modulepreload" href="./js/fx.js?v=64"><link rel="modulepreload" href="./js/physics.js?v=64"><link rel="modulepreload" href="./js/buildings.js?v=64"><link rel="modulepreload" href="./js/story.js?v=64"><link rel="modulepreload" href="./js/cinema.js?v=64"><link rel="modulepreload" href="./js/weapons.js?v=64"><link rel="modulepreload" href="./js/vehicles.js?v=64"><link rel="modulepreload" href="./js/ai.js?v=64"><link rel="modulepreload" href="./js/mission.js?v=64"><link rel="modulepreload" href="./js/ui.js?v=64">
-<script type="module" src="./js/main.js?v=64"></script>
+<link rel="modulepreload" href="./js/main.js?v=66"><link rel="modulepreload" href="./js/constants.js?v=66"><link rel="modulepreload" href="./js/state.js?v=66"><link rel="modulepreload" href="./js/render.js?v=66"><link rel="modulepreload" href="./js/audio.js?v=66"><link rel="modulepreload" href="./js/world.js?v=66"><link rel="modulepreload" href="./js/matter.js?v=66"><link rel="modulepreload" href="./js/fx.js?v=66"><link rel="modulepreload" href="./js/physics.js?v=66"><link rel="modulepreload" href="./js/buildings.js?v=66"><link rel="modulepreload" href="./js/story.js?v=66"><link rel="modulepreload" href="./js/cinema.js?v=66"><link rel="modulepreload" href="./js/weapons.js?v=66"><link rel="modulepreload" href="./js/vehicles.js?v=66"><link rel="modulepreload" href="./js/ai.js?v=66"><link rel="modulepreload" href="./js/mission.js?v=66"><link rel="modulepreload" href="./js/ui.js?v=66">
+<script type="module" src="./js/main.js?v=66"></script>
 </body>
 </html>

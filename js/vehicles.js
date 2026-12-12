@@ -16,7 +16,7 @@ const tv = new THREE.Vector3();
 // ───────────────────────── player (on foot)
 export function spawnPlayer() {
   const s = SCENES[S.level].spawn;
-  pl.x = s[0] * VS; pl.y = 0; pl.z = s[1] * VS; pl.vx = pl.vy = pl.vz = 0;
+  pl.x = s[0] * VS; pl.y = 0; pl.z = s[1] * VS; pl.vx = pl.vy = pl.vz = 0; pl.ground = true;
   pl.yaw = Math.atan2(s[0] - s[2], s[1] - s[3]); pl.pitch = .12; pl.camY = 1.6;
   camera.position.set(pl.x, pl.camY, pl.z);
   camera.rotation.set(pl.pitch, pl.yaw, 0);
@@ -38,6 +38,13 @@ export function move(dx, dz) {
   return false;
 }
 
+// Preserve the game's jump tuning, but integrate constant acceleration exactly.
+function verticalTarget(dt) {
+  const dv = 19 * (G / 9.81) * dt;
+  const y = pl.y + (pl.vy - dv * .5) * dt;
+  pl.vy -= dv;
+  return y;
+}
 let stride = 0, foot = 0;
 export function updatePlayer(dt) {
   let t = 0; while (blocked(pl.x, pl.y, pl.z) && t++ < 60) pl.y += VS;
@@ -50,10 +57,24 @@ export function updatePlayer(dt) {
   if (keys.Space && pl.ground) { pl.vy = 6.2; pl.ground = false; }
   if (!move(pl.vx * dt, 0)) pl.vx = 0;
   if (!move(0, pl.vz * dt)) pl.vz = 0;
-  pl.vy -= 19 * dt; const ny = pl.y + pl.vy * dt, fell = pl.ground ? 0 : -pl.vy;
-  if (ny <= 0) { pl.y = 0; pl.vy = 0; pl.ground = true; }
-  else if (blocked(pl.x, ny, pl.z)) { if (pl.vy < 0) { pl.y = (Math.floor(ny * INV) + 1) * VS; pl.ground = true; } pl.vy = 0; }
-  else { pl.y = ny; pl.ground = false; }
+  const ny = verticalTarget(dt), fell = pl.ground ? 0 : -pl.vy;
+  // Walk the swept interval at most one cell at a time. A low frame rate or
+  // a long fall must not put the feet inside (or below) a single-voxel roof.
+  const steps = Math.max(1, Math.ceil(Math.abs(ny - pl.y) * INV));
+  const startY = pl.y;
+  pl.ground = false;
+  for (let j = 1; j <= steps; j++) {
+    const y = startY + (ny - startY) * (j / steps);
+    if (blocked(pl.x, Math.max(0,y), pl.z)) {
+      if (ny < startY) {
+        pl.y = (Math.floor((Math.max(0,y) + .001) * INV) + 1) * VS;
+        pl.ground = true;
+      }
+      pl.vy = 0; break;
+    }
+    if (y <= 0) { pl.y = pl.vy = 0; pl.ground = true; break; }
+    pl.y = y;
+  }
   if (pl.ground) {   // a footfall every stride, on sand or on something hard, and a thud after a drop
     const v = Math.hypot(pl.vx, pl.vz); S.walkT += dt * v / 4.3;
     if (fell > 5) { sample('land', Math.min(.6, fell * .045)); stride = 0; }
@@ -269,7 +290,7 @@ export function updateBrute(dt) {
   const combat = hooks.getCombat();
   if (combat.any) hooks.npcBlast(pl.x, pl.y + 2, pl.z, 2.4);
   if (smashed > 40) { S.shake = Math.min(.08, S.shake + .01); if (Math.random() < .25) boom(.35, 700, .2); }
-  pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
+  let ny = verticalTarget(dt), land = false;
   if (pl.vy <= 0) for (let yy = pl.y; ; yy = Math.max(ny, yy - VS)) {
     if (yy <= 0) { ny = 0; land = true; break; }
     if (bruteFloor(pl.x, yy, pl.z)) { ny = (Math.floor((yy - .02) * INV) + 1) * VS; land = true; break; }
@@ -379,7 +400,7 @@ export function updateTank(dt) {
   if (bruteCarve(pl.x, pl.y, pl.z, fx0 * Math.sign(K.spd || 1), fz0 * Math.sign(K.spd || 1), true) > 30) { S.shake = Math.min(.06, S.shake + .01); K.spd *= .96; if (Math.random() < .2) boom(.35, 500, .2); }
   const combat = hooks.getCombat();
   if (combat.any && Math.abs(K.spd) > 1.5) hooks.npcBlast(pl.x, pl.y + .8, pl.z, 1.9);
-  pl.vy -= 19 * dt; let ny = pl.y + pl.vy * dt, land = false;
+  let ny = verticalTarget(dt), land = false;
   if (pl.vy <= 0) for (let yy = pl.y; ; yy = Math.max(ny, yy - VS)) {
     if (yy <= 0) { ny = 0; land = true; break; }
     if (bruteFloor(pl.x, yy, pl.z)) { ny = (Math.floor((yy - .02) * INV) + 1) * VS; land = true; break; }

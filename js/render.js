@@ -42,17 +42,30 @@ vmScene.add(new THREE.HemisphereLight(0xffffff, 0x554b40, 1.3));
 export const SUN_DIR = new THREE.Vector3(-26, 27, -21).normalize();
 export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { uSun: { value: SUN_DIR }, uHor: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHalo: { value: new THREE.Vector3() }, uCloud: { value: new THREE.Vector3() }, uDisc: { value: new THREE.Vector3() }, uStar: { value: 0 } },
+  uniforms: { uSun: { value: SUN_DIR }, uHor: { value: new THREE.Vector3() }, uZen: { value: new THREE.Vector3() }, uHalo: { value: new THREE.Vector3() }, uCloud: { value: new THREE.Vector3() }, uDisc: { value: new THREE.Vector3() }, uMoon: { value: 0 }, uStar: { value: 0 } },
   vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `varying vec3 d;uniform vec3 uSun,uHor,uZen,uHalo,uCloud,uDisc;uniform float uStar;
+  fragmentShader: `varying vec3 d;uniform vec3 uSun,uHor,uZen,uHalo,uCloud,uDisc;uniform float uStar,uMoon;
     float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y);}
     void main(){
       vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,uSun),0.);
       vec3 c=mix(uHor,uZen,pow(h,.48));
       c+=uHalo*(pow(s,5.)*.22+pow(s,60.)*.7);
-      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8);}
+      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8*(1.-uMoon));}
       c+=uDisc*smoothstep(.9993,.9997,s);
+      if(uMoon>.5){
+        vec2 p=(n.xy-vec2(-.34,.265))/.104;
+        float r=dot(p,p);
+        if(n.z<0. && r<1.){
+          vec3 v=vec3(p,sqrt(1.-r));
+          vec2 uv=p*3.+v.z;
+          float land=smoothstep(.48,.56,vn(uv)+.18*vn(uv*4.)-.09);
+          vec3 earth=mix(vec3(.024,.19,.54),vec3(.18,.35,.21),land);
+          float cloud=vn(uv*vec2(1.8,5.)+vn(uv*3.)*1.7);
+          earth=mix(earth,vec3(.95),smoothstep(.53,.78,cloud));
+          c=earth*(.08+max(0.,dot(v,normalize(vec3(.9,.42,.4))))*2.)+vec3(.12,.44,1.)*pow(1.-v.z,3.);
+        }
+      }
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -93,7 +106,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),v
 if(uSt.w<.5){float dn=dsN(vWp.xz*.018)*.6+dsN(vWp.xz*.06+7.)*.3+dsN(vWp.xz*.25+19.)*.1,rip=dsN(vec2(vWp.x*.012+vWp.z*.004,vWp.z*.11));   // open sand: broad light and dark drifts, and long streaks the wind has combed
 diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,.95,.8),smoothstep(.45,.75,rip)*.5);}}`);
   };
-  m.onBeforeRender = () => { stU.value.set(CX0 + R.skyMesh.position.x, CZ0 + R.skyMesh.position.z, R.skyR || 0, R.env === 'desert' ? 0 : 1); };
+  m.onBeforeRender = () => { stU.value.set(CX0 + R.skyMesh.position.x, CZ0 + R.skyMesh.position.z, R.skyR || 0, R.env ? 0 : 1); };
 }
 
 export const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX0 * VS, NZ0 * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));
@@ -188,7 +201,9 @@ diffuseColor.rgb=mix(side,diffuseColor.rgb*(.95+.2*dsN(vMw.xz*.12)),vMt);}`);
   m.frustumCulled = false; m.visible = false; scene.add(m); return m;
 })();
 export function setEnv(env) {   // what lies round a site: '' is the city, 'desert' is open sand
-  const d = env === 'desert'; R.env = d ? 'desert' : '';
+  const d = !!env; R.env = env;
+  ground.material.color.setHex(env === 'moon' ? 0x7289cb : 0xffffff);
+  mesas.material.color.setHex(env === 'moon' ? 0x748fc2 : 0xffffff);
   ground.material.map = d ? sandTex : paveTex; ground.material.needsUpdate = true;
   R.skyMesh.visible = !d; mesas.visible = d; mesas.position.copy(R.skyMesh.position);
   setTod(S.tod);   // the haze takes the colour of the ground
@@ -306,6 +321,14 @@ export function setTod(i) {
   sun.color.setHex(T.sun[0]); sun.intensity = T.sun[1]; hemi.color.setHex(T.hemi[0]); hemi.groundColor.setHex(T.hemi[1]); hemi.intensity = R.HEMI = T.hemi[2];
   scene.fog.color.setHex(T.fog); if (R.env) scene.fog.color.lerp(SANDC, .4); renderer.toneMappingExposure = T.exp;
   glassMat.emissive.setRGB(1, .7, .36); glassMat.emissiveIntensity = T.win * .5; nightU.value = T.win;
+  U.uMoon.value = R.env === 'moon' ? 1 : 0;
+  if (U.uMoon.value) {
+    U.uHor.value.set(.018,.023,.04); U.uZen.value.set(.0004,.001,.005);
+    U.uHalo.value.set(.03,.03,.04); U.uStar.value = 1;
+    scene.fog.color.setHex(0x1b2235);
+    hemi.color.setHex(0xb3ceff); hemi.groundColor.setHex(0x9997aa); hemi.intensity = R.HEMI = .82;
+    sun.intensity = 3.6; sun.color.setHex(0xfff5e8); renderer.toneMappingExposure = 1.05;
+  }
   skyCube.update(renderer, scene); placeSun(); S.shadowDirty = true;
 }
 

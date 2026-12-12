@@ -680,6 +680,66 @@ export function sandDo(it, x, y, z, n) {   // put one thing down, or take a cube
 }
 function sandBuild() { const a = SBOX.ops; for (let k = 0; k + 4 < a.length; k += 5) sandDo(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]); }
 
+// A pressurised observatory, two habitation pods, a relay and photovoltaic arrays.
+// Every surface uses the same destructible grid as the city.
+function moonBase() {
+  const white = [.87,.89,.91], trim = [.95,.37,.06], graphite = [.21,.26,.32], solar = [.09,.29,.56];
+  B.PX = B.PZ = 0;
+  function box(x,y,z,w,h,d,paint) {
+    B.paint = paint;
+    for (let j=y;j<y+h;j++) for(let k=z;k<z+d;k++) for(let i=x;i<x+w;i++) put(i,j,k,STEEL);
+  }
+  for (const [x,z] of [[88,148],[196,148]]) {
+    for (let j=0;j<22;j++) {
+      for (let i=0;i<37;i++) for(let k=0;k<44;k++) {
+        if (j && j<21 && i!==0 && i!==36 && k && k<43) continue;
+        if (k===43 && i>13 && i<23 && j<13) continue;
+        B.paint = j===4 || j===15 ? trim : k%11===0 || j<3 ? graphite : white;
+        put(x+i,j,z+k,j>8 && j<14 && !(k===43 && j===13) && (i===0 || i===36 ? k%5>1 : i%5>1) ? GLASS : STEEL);
+      }
+    }
+    for (const a of [7,18,29]) for(const b of [8,22,35]) box(x+a,0,z+b,2,22,2,white);
+    box(x+10,22,z+9,17,3,15,graphite);
+    for(let i=0;i<4;i++) box(x+12+i*4,25,z+10,2,1,13,white);
+  }
+  for(let j=0;j<42;j++) {
+    const r = j<17 ? 24 : Math.round(24*Math.sqrt(1-((j-17)/26)**2));
+    for(let i=-r;i<=r;i++) for(let k=-r;k<=r;k++) {
+      const d = Math.hypot(i,k);
+      if(d>r || (j && d<r-3 && j<40) || (k>0 && Math.abs(i)<6 && j<13)) continue;
+      B.paint = j===14 || j===15 || j===30 ? trim : j<3 ? graphite : white;
+      put(160+i,j,141+k,j>16 && j<38 && j%3>0 && d>r-1.5 && Math.abs(Math.sin(Math.atan2(i,k)*8))>.48 ? GLASS : STEEL);
+    }
+  }
+  for(const a of [-6,6]) for(const b of [-6,6]) box(160+a,0,141+b,2,41,2,graphite);
+  for(const x of [63,257]) for(const z of [119,160,201]) {
+    for(const a of [-10,0,10]) for(const b of [-9,-6,0,6]) box(x+a,0,z+b,2,13-b/3,2,graphite);
+    for(let k=-9;k<=9;k++) box(x-14,12-Math.floor(k/3),z+k,29,2,1,k%6===0 ? white : solar);
+    for(let i=-14;i<=14;i+=7) for(let k=-9;k<=9;k++) box(x+i,14-Math.floor(k/3),z+k,1,1,1,graphite);
+  }
+  for(let j=0;j<74;j++) {
+    const w=8-Math.floor(j/12);
+    for(const a of [-1,1]) for(const b of [-1,1]) box(205+a*w,j,103+b*w,2,1,2,j%12<6?white:trim);
+    if(j%12===11) box(205-w,j,103-w,2*w+2,1,2*w+2,graphite);
+  }
+  box(204,72,102,3,17,3,white); box(204,89,102,3,3,3,trim);
+  for(let j=0;j<6;j++) for(const x of [142,178]) {
+    box(x,0,177+j*14,1,4,1,graphite); box(x,4,177+j*14,1,2,1,trim);
+  }
+}
+function cascade(trackTargets) {
+  const colors = [[.87,.29,.1],[.2,.56,.77],[.85,.64,.16]];
+  for (let i=0;i<3;i++) {
+    const x = 108 + 45*i;
+    const build = () => {
+      tower(x,140,13,24,5);
+      B.PX=x; B.PZ=140; B.paint=colors[i];
+      for (let j=0;j<13;j++) for (let y=72;y<=74;y++) put(j,y,23,STEEL);
+    };
+    if (trackTargets) track(['West','Center','East'][i],.45,0,build);
+    else build();
+  }
+}
 export const SCENES = [
   { name: 'Office block', build: () => office(OX + 59, OZ + 36), spawn: [OX + 82.5, OZ + 9, OX + 82.5, OZ + 36] },
   { name: 'Tower', build: () => tower(OX + 78, OZ + 48, 24, 24, 7), spawn: [OX + 84.5, OZ + 14, OX + 84.5, OZ + 48] },
@@ -703,6 +763,8 @@ export const SCENES = [
   { name: 'Proving ground', build: proving, spawn: [160, 262, 160, 150], ext: 48, clear: 205, env: 'desert', act: true },
   { name: 'Volcano', build: volcano, spawn: [160, 268, 160, 110], ext: 48, clear: 205, act: true },
   { name: 'Sandbox', build: sandBuild, spawn: [160, 262, 160, 150], ext: 48, clear: 205, act: true, sand: true },   // sand: what is built here is kept
+  { name: 'Moon Base', build: moonBase, spawn: [160,267,160,141], ext: 38, clear: 205, env: 'moon', gravity: 1.62, act: true },
+  { name: 'Cascade', build: () => cascade(false), spawn: [160,246,160,152], ext: 40, act: true, tod: 1 },
 ];
 
 export const CAMP = [
@@ -734,6 +796,11 @@ export const ACTV = [
   { name: 'Volcano', note: 'Lava over a timber village', brief: 'A lake of lava sits in the crater. Break the rim and see where it runs.' },
   { name: 'Matter lab', note: 'Sand, water, lava, fire', brief: 'A sand silo, a water tank, a crucible of lava and a hose that sprays all three.' },
   { name: 'Sandbox', note: 'Build it, break it, bring it back', brief: 'An empty lot and the builder: blocks of every material, sand, water, lava and whole buildings. Wreck what you make, and a reset stands it all back up.' },
+  { name: 'Moon Base', note: 'Lunar gravity · 0.17 g', brief: 'Explore the observatory. Jump over the airlocks and watch the glass canopy fall in lunar gravity.' },
+  { name: 'Cascade', note: 'Three towers · 10 second chain', job: {
+    ...AJOB, brief: 'Drop all three towers. Once the first falls, you have 10 seconds to finish the chain.',
+    limit: 120, par: [35,70], chain: 10, build: () => cascade(true)
+  } },
 ];
 for (const a of ACTV) { a.site = SCENES.findIndex(s => s.name === a.name); if (a.job) a.job.name = a.name; }
 

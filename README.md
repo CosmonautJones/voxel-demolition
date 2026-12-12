@@ -61,7 +61,7 @@ In the jet: it flies toward wherever you look, W and S are the throttle, left cl
 
 As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
-The menu has two tabs. **Campaign** is seven jobs, each unlocking the next. **Free play** is the sandbox with every site and tool.
+Open **Play** to choose Campaign, Skirmish, Activities or Free play. Campaign has 12 jobs across four acts. **Equipment** groups the existing tools by role. Number keys retain their bindings. **Settings** includes controls, volume, music and shadow quality.
 
 Sites: office block, tower, domino row, house, city (nine lots, 239,000 voxels), Metropolis (614,000 voxels, towers up to 57 m) and the enemy base, which is a mission.
 
@@ -151,8 +151,13 @@ Checked by script only: each of the six starts, runs and ends with its result an
 
 ## Activities
 
-The fourth tab on the menu. Nine small sites, each built to show one thing the engine does. Four have something to
-win, scored by time with three stars, four are toys, and the last is an empty lot to build on.
+Choose from eleven activities, including five timed challenges, a persistent Sandbox and Moon Base.
+
+**Cascade** gives you two minutes to bring down three towers. Each tower counts when 45% of its tracked cells are gone. The first starts a ten-second chain timer. Finish within both deadlines to record a time. Three stars take 35 seconds or less and two take 70 seconds or less. Choose Cascade in the footer for a quick start.
+
+![A Cascade tower colliding with its neighbour at dusk](shots/cascade.jpg)
+
+**Moon Base** has a breakable observatory, habitation pods, a relay mast and solar arrays. The gravity button cycles between the site default, Earth, Mars and Moon on unscored sites. Changes affect subsequent motion immediately and structural load on the next analysis. Campaign and scored scenarios use their own defaults.
 
 | Activity | What it is |
 | --- | --- |
@@ -570,11 +575,26 @@ left whole. One machine, one site, a script setting off the blasts; nobody has p
 - The ground is not destructible, and debris does not hurt the player.
 - Debris that leaves the world grid disappears.
 - Cars are parked scenery: they can be blown up, not driven.
-- Soldiers stay at ground level. They path round walls toward you on a one-metre map of open ground, but a run to cover or back to their post is a straight line, and a blocked one picks another direction. Their grenades burst on the first thing they touch, including the wall in front of the thrower's friends. Falling debris does not hurt them, the vehicles or you.
+- Soldiers stay at ground level. They path round walls toward you on a one-metre map of open ground, but a run to cover or back to their post is a straight line, and a blocked one picks another direction. Their grenades burst on the first thing they touch, including the wall in front of the thrower's friends. Large falling bodies can damage actors and vehicles. Small cosmetic fragments do not deal damage.
 - Difficulty, par times and time limits have only been checked by script, not by play.
 - The titan is tough: about 20 seconds of sustained rockets, or one nuke.
 - The brute cannot be hurt, cannot climb (it leaps instead) and stays inside the destructible grid. Falling debris passes through it.
 - The engineer's load model over-predicts on wide, low buildings, so those may need a second cut.
+
+## Standalone playtest
+
+Open Voxel-Demolition.html directly in a WebGL 2 browser. The distribution contains all game modules, art, audio and the Three.js license. The file uses the browser’s local storage. Progress from a hosted version does not transfer automatically. Keep a consistent file path for local play.
+
+To reproduce the standalone build from the repo root with Node 22, install dependencies in a disposable checkout, then run the build and regression suite.
+
+```sh
+npm install --no-save --no-package-lock esbuild@0.21.5 three@0.185.1 playwright@1.60.0
+npx playwright install chromium
+node tools/offline.cjs
+node tests/engine.cjs
+```
+
+Set CHROME_PATH to use an existing Chromium executable. The offline build uses Three.js r185. The existing web entry point still pins r160. Validate both before any hosted release. This build is for playtesting. Verify commercial rights to the existing recordings and music before public distribution.
 
 ## Running locally
 

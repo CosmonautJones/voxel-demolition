@@ -85,8 +85,8 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
   } };
   seed(x0, x1, z0, z1); let used = 0; if (more) for (; used < more.length && cn < LOOK_MAX; used += 4) seed(more[used], more[used + 1], more[used + 2], more[used + 3]);
   // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel.
-  //    The shading is only kept up while the stress view shows it: it was a third of the cost of a look, for colours nobody saw
-  const shade = S.stressView;
+  // Cache only on eligible jobs. A display toggle must never flush pending releases in solve(true).
+  const shade = S.trackStress;
   if (cn && shade) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
   // 3. Each one's sections, from the top down
   for (let ci = 0, c0 = 0; ci < cEnd.length; c0 = cEnd[ci++]) {
@@ -109,7 +109,7 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
       if (M < 30 || hi === bi) continue;
       const cx = SX / M, cz = SZ / M;
       for (let k = 0; k < KD; k++) { const p = cx * DCX[k] + cz * DCZ[k]; if (p > lvMax[o + k] + TIP_TOL || p < lvMin[o + k] - TIP_TOL) { fail = s; break; } }
-      const r = sectionStress(bi, hi, M, cx, cz);
+      const r = sectionStress(bi, hi, M * (G / 9.81), cx, cz);
       if (shade) for (let j = bi; j < hi; j++) {
         const bv = bearV[j];
         if (layerOf(mat[bv]) !== LS) continue;
@@ -266,7 +266,7 @@ export function solve(all) {   // re-solves the next dirty tile (or, for a fresh
   return true;
 }
 
-export function shadeNow() { const pk = S.peakLoad; LS.stress.fill(0); LS.blk.fill(1); LS.dirty = true; solve(true); S.peakLoad = pk; }   // the stress view has just come on: every structure is looked at afresh for its colours, and nothing else is to change
+
 // A page's first looks at a big structure ran in code the browser had not yet made fast: 29 ms for a 100,000-voxel tower
 // that takes 2.5 ms a few looks later, and it fell on the first blast. A fresh site is looked at a few more times as it
 // loads, until enough has gone through for the fast code to be there.
@@ -327,15 +327,22 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
 export function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat, hp = W.hp;
   const m = comp.length, SC = LS.m.instanceColor.array;
+  // A failed section may still be bearing on a few solid cells. Only count
+  // supported cells outside the released set (its own support flags are -1).
+  let contacts = 0, px = 0, pz = 0;
   const L = new Float32Array(m * 3), M = new Uint8Array(m), Hh = new Uint8Array(m), C = new Float32Array(m * 3);
   for (let k = 0; k < m; k++) {
     const i = comp[k], x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, ci = inst(i) * 3;
     L[k * 3] = (x + .5) * VS; L[k * 3 + 1] = (y + .5) * VS; L[k * 3 + 2] = (z + .5) * VS;
+    const below = i - NXZ;
+    if (shade === 1 && below >= 0 && W.sup[below] > 0 && mat[below] && !LOOSE[mat[below]] && mat[below] !== GLASS) {
+      contacts++; px += x; pz += z;
+    }
     M[k] = mat[i]; Hh[k] = hp[i]; C[k * 3] = SC[ci] * shade; C[k * 3 + 1] = SC[ci + 1] * shade; C[k * 3 + 2] = SC[ci + 2] * shade;
     delVox(i);
   }
   const c = spawnChunk(ZERO, IDQ, L, M, Hh, C, m, 0);
-  c.om.set((Math.random() - .5) * .3, (Math.random() - .5) * .1, (Math.random() - .5) * .3);
+  if (contacts) c.bearing = [(px/contacts+.5)*VS, (pz/contacts+.5)*VS];
   if (S.blast) kick(c, shade < 1 ? 1.4 : .45);   // a car wreck is thrown mostly upward
   return c;
 }
@@ -494,6 +501,19 @@ export function stepChunk(c, dt) {
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
   const p = c.mesh.position, q = c.mesh.quaternion, v = c.vel, w = c.om, L = c.L, n = c.n;
   v.y -= G * dt;
+  if (c.bearing) {
+    // One unilateral impulse at release, then the normal solver takes over.
+    // The angular Jacobian for an upward reaction is r cross (0,1,0).
+    const dx = c.bearing[0] - p.x, dz = c.bearing[1] - p.z;
+    c.bearing = null;
+    const closing = -(v.y + w.z*dx - w.x*dz);
+    if (closing > 0) {
+      tA.set(-dz,0,dx); invInertiaMul(c,tA);
+      const impulse = closing / (1/c.mass + Math.max(0, dx*tA.z - dz*tA.x));
+      v.y += impulse/c.mass;
+      w.addScaledVector(tA,impulse);
+    }
+  }
   m4.makeRotationFromQuaternion(q); const e = m4.elements;
   const r00 = e[0], r10 = e[1], r20 = e[2], r01 = e[4], r11 = e[5], r21 = e[6], r02 = e[8], r12 = e[9], r22 = e[10];
   // contact sampling: every voxel of the body against the ground plane and the static grid
@@ -609,7 +629,9 @@ export function stepChunk(c, dt) {
       if (F > CAP[c.M[k]] * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
     }
     if (vn < 0) {
-      const j = remaining ? -1.12 * vn * meff : Math.min(resist * TAU * .35, -vn * meff * .9);
+      // Suppress micro-bounces at rest and dissipate impact energy in crushed cells.
+      const rebound = .12 * clampv((-vn-.4)/1.6,0,1) * (1 - broke/cn);
+      const j = remaining ? -(1+rebound) * vn * meff : Math.min(resist * TAU * .35, -vn * meff * .9);
       tJ.copy(tN).multiplyScalar(j);
       if (remaining) {
         tT.copy(tV).addScaledVector(tN, -vn); const vt = tT.length();
@@ -639,18 +661,30 @@ export function stepChunk(c, dt) {
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
     if (stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }
   } else c.rest = 0;
-  if (c.age > 30) { stamp(c); return; }
+  if (c.age > 30 * Math.sqrt(9.81 / G)) { stamp(c); return; }
   p.addScaledVector(v, dt);
   const hx = w.x * dt * .5, hy = w.y * dt * .5, hz = w.z * dt * .5, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
   q.set(qx + hx * qw + hy * qz - hz * qy, qy + hy * qw + hz * qx - hx * qz, qz + hz * qw + hx * qy - hy * qx, qw - hx * qx - hy * qy - hz * qz).normalize();
 }
 
 export function stepChunks(dt) {
-  let tot = 0; for (const c of chunks) tot += c.n;
+  // Contact pairs only exist with two or more bodies. No broad-phase grid for an empty lot.
+  if (!chunks.length) return;
+  // Keep fast small bodies from stepping through thin floors. Bound the
+  // extra work on city collapses, where thousands of samples already run.
+  let tot = 0, speed = 0;
+  for (const c of chunks) {
+    tot += c.n;
+    speed = Math.max(speed, c.vel.length() + c.r*c.om.length());
+  }
+  const steps = Math.min(tot > 60000 ? 2 : 4, Math.max(1, Math.ceil(speed*dt/VS)));
+  for (let k=0;k<steps && chunks.length;k++) integrateBodies(dt/steps,tot);
+}
+function integrateBodies(dt,tot) {
   cStride = Math.max(1, Math.ceil(tot / 60000));
   for (let i = 0; i < dynN; i++) dyn[dynL[i]] = 0; dynN = 0;
-  const nx = (W.NX + 1) >> 1; if (nx !== dNX) { dNX = nx; if (dyn.length < nx * nx * (NY >> 1)) dyn = new Uint8Array(nx * nx * (NY >> 1)); }
-  for (let i = 0; i < chunks.length; i++) chunks[i].id = i < 255 ? i + 1 : 0;
+  const nx = (W.NX + 1) >> 1; if (chunks.length > 1 && nx !== dNX) { dNX = nx; if (dyn.length < nx * nx * (NY >> 1)) dyn = new Uint8Array(nx * nx * (NY >> 1)); }
+  for (let i = 0; i < chunks.length; i++) chunks[i].id = chunks.length > 1 && i < 255 ? i + 1 : 0;
   for (let i = chunks.length - 1; i >= 0; i--) if (!chunks[i].dead) stepChunk(chunks[i], dt);
   let j = 0; for (let i = 0; i < chunks.length; i++) if (!chunks[i].dead) chunks[j++] = chunks[i];
   chunks.length = j;

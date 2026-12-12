@@ -1,6 +1,18 @@
 # Project: voxel-demolition
 
-## Architecture
+## Release 66
+
+The release impulse uses the centroid of supported cells under a failing section and its inverse inertia. This approximates the first contact only. Subsequent collisions use the existing contact solver. Fast bodies take up to four smaller steps per 90 Hz tick, capped at two over 60,000 moving voxels. The simulation still uses sampled contacts and randomized material failure.
+
+For the browser integration checks, serve the repo locally and run the exported async function from tests/cascade.cjs with a Playwright page after window.DEMO loads. Use a fresh temporary browser context. The test builds a slab on opposite supports and verifies mirrored angular velocities and a spin-free drop. It also removes support cells on the actual Cascade site to test success, timeout and retry. This checks the solver and game rules independently of player skill.
+
+## Local engine pass · 2026-12-12
+
+The milestone table below is historical. M5 shipped in 89785ab. The standalone regression suite lives in tests/engine.cjs. It exercises scene construction and grid integrity, physics across frame rates, high-speed landings, collapse and rebuild, pause, input, graphics settings and gravity isolation. It does not play every job to completion.
+
+M6 remains open. The original Python suite was interrupted during the baseline run. Early failures included input, mission timing, pause audio and stress-view checks. Several tests assume earlier UI behavior, including a permanently exposed touch stress button. Retest the web entry point separately before release. The new standalone tests complement that suite.
+
+## Original architecture plan
 - Zero-build HTML5 / Three.js r160 voxel demolition game served as static files (GitHub Pages compatible, `<script type="importmap">` resolving `three` and `three/addons/` from jsDelivr CDN, local ES modules via relative `./js/*.js` paths).
 - Currently a single-file `index.html` (3,540 lines at commit `f52c2bc`) with zero inline HTML handlers and a `window.DEMO` simulation/test API.
 - Execution plan follows the user's agreed order:

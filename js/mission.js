@@ -355,8 +355,8 @@ function zomDraw(dt) {   // the walking and the fallen, each drawn from the part
     // rears back from what is in front of it, as far as it has to, with its arms raised up the face of the wall.
     let up = 0; const L0 = crawl ? .5 : .16, dL = crawl ? .65 : .26, A = crawl ? 1.5 : 1.7;
     { const hb = y + (crawl ? .16 : .8 * sc), arm = (bits & 12) !== 12, met = u => { const t = L0 + .1 - dL * u, st = Math.sin(t) * sc, ct = Math.cos(t) * sc, a = A * u - t, ca = Math.cos(a) * sc, sa = Math.sin(a) * sc;
-        if (arm) for (let f = .7; f > 0; f -= .2) { const d = .5 * st + f * ca, h = hb + .5 * ct + f * sa, ax = x - sn * d, az = z - c * d, lx = c * .25 * sc, lz = sn * .25 * sc; if (solidW(ax + lx, h, az - lz) || solidW(ax - lx, h, az + lz)) return true; }
-        for (let k = .25; k < 1.05; k += .25) { const d = .12 * ct + k * st; if (solidW(x - sn * d, hb + k * ct - .12 * st, z - c * d)) return true; }
+        if (arm) for (let j = 0; j <= 7; j++) { const f = (7 - j) * .1, d = .5 * st + f * ca, h = hb + .5 * ct + f * sa, ax = x - sn * d, az = z - c * d, lx = c * .25 * sc, lz = sn * .25 * sc; if ((!(bits & 8) && solidW(ax + lx, h, az - lz)) || (!(bits & 4) && solidW(ax - lx, h, az + lz))) return true; }
+        for (let k = .125; k < 1.05; k += .125) { const d = .12 * ct + k * st; if (solidW(x - sn * d, hb + k * ct - .12 * st, z - c * d)) return true; }
         return false; };
       while (up < .99 && met(up)) up += .1; }
     _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, dL * up - L0 - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
@@ -655,7 +655,8 @@ export function resetMissionEntities() {
   turrets.length = vehicles.length = flares.length = mission.targets.length = 0;
   npcN = npcM.count = npcL.count = npcR.count = 0;
   bodies.length = limbs.length = zdead.length = 0; for (const m of gB) m.count = 0; for (const m of gP) m.count = 0; for (const m of ZALL) { m.count = 0; m.visible = false; }
-  mission.on = false;
+  mission.on = mission.over = mission.win = mission.begun = false;
+  mission.c = mission.dc = null;
 }
 
 export function scored(what, pts) {
@@ -874,6 +875,7 @@ export function stepMines() {
 // ───────────────────────── mission lifecycle
 export function missionStart(C) {
   const M = mission; M.c = C || null; M.hull = C ? !!C.hull : true; M.limit = C && C.limit || 0; if (C) S.weapon = C.w.length ? C.w[0] : 0;
+  M.chainEnd = 0; M.chainCount = 0;
   M.on = true; M.begun = M.over = M.win = M.told = false; M.t = M.kills = M.guns = M.wrecks = M.chk = M.score = 0; M.men0 = npcN; M.guns0 = turrets.length; M.veh0 = vehicles.length; M.waves = !!SCENES[S.level].waves; M.zom = M.waves && !!SCENES[S.level].zom; gibSkin(M.zom); M.wave = M.age = M.foe = 0; M.rest = 20; M.cash = SCENES[S.level].cash || 200; M.q = []; M.hq = null;
   M.war = !!(C && C.war); M.dc = null; nav.fhT = 0; M.fell = M.resB = M.resR = M.redQ = 0; M.rq = []; M.side0 = mates.length + 1; if (M.war) { const n = SCENES[S.level].warN; M.side0 = n[0]; M.resB = Math.max(0, n[0] - mates.length - 1); M.resR = Math.max(0, n[1] - npcN); }
   if (M.war) for (let i = 0; i < npcN; i++) nP[i * NS + 4] = Math.random() * .5;
@@ -1075,7 +1077,7 @@ export function dropFlare() {
   for (const s of [-1, 1]) flares.push({ p: J.pos.clone(), v: new THREE.Vector3(-Math.sin(J.yaw) * c * J.spd * .5 + Math.cos(J.yaw) * 14 * s, -6, -Math.cos(J.yaw) * c * J.spd * .5 - Math.sin(J.yaw) * 14 * s), t: 0 });
 }
 
-export function stepMission(dt) {
+export function stepMission(dt, manual = false) {
   ownSettle();
   const M = mission, FX = nav.FX, FZ = nav.FZ, fld = nav.fld, fldH = nav.fldH;
   for (let i = flares.length - 1; i >= 0; i--) { const f = flares[i]; f.v.y -= 9 * dt; f.p.addScaledVector(f.v, dt); fx(f.p.x, f.p.y, f.p.z, 0, 1, 0, 1.6, .22, 1, 0); if ((f.t += dt) > 3.5 || f.p.y < 0) flares.splice(i, 1); }
@@ -1084,7 +1086,7 @@ export function stepMission(dt) {
   if (S.feedT > 0 && (S.feedT -= dt) <= 0) feedEl.style.opacity = 0;
   stepGibs(dt); stepRadio(dt);
   if (!M.on) return;
-  const act = hooks.active();
+  const act = manual || hooks.active();
   if (!M.begun && act) {
     const C = M.c, st = C ? C.start : M.waves ? 'foot' : 'jet'; M.begun = true; radio('start');
     if (S.mode === 'foot') { if (st === 'jet') boardJet(); else if (st === 'brute') bruteToggle(); else if (st === 'tank') tankToggle(); }
@@ -1103,7 +1105,7 @@ export function stepMission(dt) {
   if (low && (hero.beepT -= dt) <= 0) { hero.beepT = .9; tone('sine', 880, 880, .09, .04); }
 
   if ((M.chk -= dt) <= 0) {
-    M.chk = .4; let left = 0, lost = null;
+    M.chk = M.c?.chain ? (M.chainEnd ? 0 : .1) : .4; let left = 0, lost = null;
     for (const T of M.targets) {
       if (T.done) continue;
       let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = W.mat[c[k]]; if (m && m !== RUB) n++; }
@@ -1114,6 +1116,16 @@ export function stepMission(dt) {
     if (M.begun && !M.over) {
       if (M.zom && M.targets.length && !left && !M.broke) {   // every siren is down: whatever waves were left are called off but the last
         M.broke = true; const more = M.wave < M.wn; if (M.wave < M.wn - 1) M.wave = M.wn - 1; later(2.8, () => hooks.say(more ? 'THE SIRENS ARE SILENT. ONE LAST WAVE' : 'THE SIRENS ARE SILENT', 3));
+      }
+      if (M.c?.chain) {
+        const count = M.targets.length - left;
+        if (count > M.chainCount) {
+          M.chainCount = count;
+          if (!M.chainEnd) M.chainEnd = Math.min(M.limit,M.t+M.c.chain);
+          tone('sine',360+count*120,540+count*180,.28,.08);
+          hooks.drawHud();
+        }
+        if (M.chainEnd && M.t > M.chainEnd + 1e-6) { missionEnd(false,'CHAIN EXPIRED'); return; }
       }
       if (lost) missionEnd(false, lost.name.toUpperCase() + ' LOST');
       else if (M.limit && M.t > M.limit) missionEnd(false, 'OUT OF TIME');

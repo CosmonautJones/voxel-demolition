@@ -16,7 +16,7 @@ rayMesh.g = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).translate(0, .5, 0)
 
 // ───────────────────────── fragments (instanced, pooled)
 export const MAXP = 7000, STR = 16, PA = new Float32Array(MAXP * STR);
-let pc = 0;
+let pc = 0, colorsDirty = false;
 export const getPc = () => pc;
 export const PM = new THREE.InstancedMesh(boxGeo, solidMat, MAXP);
 PM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -34,12 +34,13 @@ export function emit(x, y, z, vx, vy, vz, r, g, b, s, big) {
   PA[o + 6] = ax / l; PA[o + 7] = ay / l; PA[o + 8] = az / l; PA[o + 9] = Math.random() * 6.28; PA[o + 10] = (Math.random() - .5) * 16;
   PA[o + 11] = s; PA[o + 12] = 0; PA[o + 13] = 0; PA[o + 14] = big === 2 ? 2 : big ? 1 : 0; PA[o + 15] = 0;   // 1 lands as rubble, 2 lands as sand
   const C = PM.instanceColor.array; C[pc * 3] = r; C[pc * 3 + 1] = g; C[pc * 3 + 2] = b;
-  pc++;
+  pc++; colorsDirty = true;
 }
 
 export function killP(i) {
   const last = pc - 1;
   if (i !== last) {
+    colorsDirty = true;
     PA.copyWithin(i * STR, last * STR, last * STR + STR);
     PM.instanceMatrix.array.copyWithin(i * 16, last * 16, last * 16 + 16);
     PM.instanceColor.array.copyWithin(i * 3, last * 3, last * 3 + 3);
@@ -56,8 +57,19 @@ export function writeP(i, o, s) { // Rodrigues rotation * scale + translation
   A[a + 12] = PA[o]; A[a + 13] = PA[o + 1]; A[a + 14] = PA[o + 2]; A[a + 15] = 1;
 }
 
+// Test intermediate positions only on fast travel. At 90 Hz, a fragment above
+// 18 m/s can otherwise cross a whole wall between samples.
+function blockedPath(x,y,z,dx,dy,dz) {
+  const steps = Math.min(16, Math.ceil(Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dz)) / VS));
+  for (let k=1; k<steps; k++) {
+    const t = k / steps;
+    if (solidW(x+dx*t,y+dy*t,z+dz*t)) return true;
+  }
+  return false;
+}
 export function stepParticles(dt) {
-  const C = PM.instanceColor.array;
+  if (!pc) { PM.count = 0; return; }
+  const lifetime = 10 * Math.sqrt(9.81 / G), C = PM.instanceColor.array;
   for (let i = pc - 1; i >= 0; i--) {
     const o = i * STR, s = PA[o + 11];
     if (hole.r2) {   // a black hole is open: fragments in reach wake up and spiral into it
@@ -75,13 +87,15 @@ export function stepParticles(dt) {
       else if (!PA[o + 14] && PA[o + 12] < .5) writeP(i, o, s * PA[o + 12] * 2);
       continue;
     }
-    if ((PA[o + 15] += dt) > 10) { killP(i); continue; }
+    if ((PA[o + 15] += dt) > lifetime) { killP(i); continue; }
     const x = PA[o], y = PA[o + 1], z = PA[o + 2], h = s * HALF;
     let vx = PA[o + 3], vy = PA[o + 4] - G * dt, vz = PA[o + 5], gr = false;
-    let nx = x + vx * dt; if (solidW(nx, y, z)) { vx *= -.35; nx = x; }
-    let nz = z + vz * dt; if (solidW(nx, y, nz)) { vz *= -.35; nz = z; }
+    let nx = x + vx * dt; if (solidW(nx, y, z) || (Math.abs(nx-x)>VS && blockedPath(x,y,z,nx-x,0,0))) { vx *= -.35; nx = x; }
+    let nz = z + vz * dt; if (solidW(nx, y, nz) || (Math.abs(nz-z)>VS && blockedPath(nx,y,z,0,0,nz-z))) { vz *= -.35; nz = z; }
     let ny = y + vy * dt;
-    if (ny < h) { ny = h; gr = true; vy = vy < -1.5 ? -vy * .3 : 0; }
+    if (Math.abs(ny-y)>VS && blockedPath(nx,y-h,nz,0,ny-y,0)) {
+      gr = vy < 0; vy = gr ? -vy * .3 : 0; ny = y;
+    } else if (ny < h) { ny = h; gr = true; vy = vy < -1.5 ? -vy * .3 : 0; }
     else if (solidW(nx, ny - h, nz)) { if (vy < 0) { gr = true; vy = vy < -1.5 ? -vy * .3 : 0; } else vy = 0; ny = y; }
     if (gr) {
       vx *= .85; vz *= .85; PA[o + 10] *= .85;
@@ -90,7 +104,14 @@ export function stepParticles(dt) {
     PA[o] = nx; PA[o + 1] = ny; PA[o + 2] = nz; PA[o + 3] = vx; PA[o + 4] = vy; PA[o + 5] = vz; PA[o + 9] += PA[o + 10] * dt;
     writeP(i, o, s);
   }
-  PM.count = pc; PM.instanceMatrix.needsUpdate = true; PM.instanceColor.needsUpdate = true;
+  PM.count = pc;
+  if (!pc) return;
+  const M = PM.instanceMatrix, color = PM.instanceColor;
+  M.clearUpdateRanges(); M.addUpdateRange(0, pc * 16); M.needsUpdate = true;
+  if (colorsDirty) {
+    color.clearUpdateRanges(); color.addUpdateRange(0, pc * 3);
+    color.needsUpdate = true; colorsDirty = false;
+  }
 }
 
 export function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying fragment (call before delVox)
@@ -121,8 +142,10 @@ export const dustMat = new THREE.ShaderMaterial({
   fragmentShader: 'varying float vA;uniform float uLin;void main(){vec2 c=gl_PointCoord-.5;float a=smoothstep(1.,0.,dot(c,c)*4.);vec3 k=vec3(.78,.75,.70);gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA);}'
 });
 export const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; scene.add(dust);
-export function resetDust() { dLife.fill(0); }
+dust.visible = false;
+export function resetDust() { dLife.fill(0); dAlpha.fill(0); dHead = 0; dust.visible = false; }
 export function puff(x, y, z, n, spread, size) {
+  dust.visible = true;
   for (let k = 0; k < n; k++) {
     const i = dHead; dHead = (dHead + 1) % MAXD;
     dPos[i * 3] = x + (Math.random() - .5) * spread; dPos[i * 3 + 1] = y + (Math.random() - .5) * spread; dPos[i * 3 + 2] = z + (Math.random() - .5) * spread;
@@ -131,14 +154,17 @@ export function puff(x, y, z, n, spread, size) {
   }
 }
 export function stepDust(dt) {
+  if (!dust.visible) return;
+  let alive = false;
   const k = Math.max(0, 1 - 1.5 * dt);
   for (let i = 0; i < MAXD; i++) {
     if (dLife[i] <= 0) { dAlpha[i] = 0; continue; }
-    dLife[i] -= dt; const t = 1 - dLife[i] / dMax[i];
+    alive = true; dLife[i] -= dt; const t = 1 - dLife[i] / dMax[i];
     dPos[i * 3] += dVel[i * 3] * dt; dPos[i * 3 + 1] += dVel[i * 3 + 1] * dt; dPos[i * 3 + 2] += dVel[i * 3 + 2] * dt;
     dVel[i * 3] *= k; dVel[i * 3 + 1] *= k; dVel[i * 3 + 2] *= k;
     dSize[i] = dS0[i] * (.5 + 1.8 * t); dAlpha[i] = .42 * Math.max(0, 1 - t) * Math.min(1, t * 10);
   }
+  if (!alive) { dust.visible = false; return; }
   dustGeo.attributes.position.needsUpdate = dustGeo.attributes.aSize.needsUpdate = dustGeo.attributes.aAlpha.needsUpdate = true;
 }
 

@@ -19,7 +19,9 @@ export const BEAR  = [0, 2.2, 1, 0, 0, 0, 6, 0, 0, 0, 0];                // rela
 export const STRENGTH = 1200;
 export const WREST = CAP[BRICK] / (BEAR[BRICK] * STRENGTH * 9.81);
 export const SUP_MAX = 22;
-export const G = 9.81;
+// Live ES binding shared by debris, rigid bodies and airborne actors.
+export let G = 9.81;
+export function setGravity(g) { G = g; }
 export const TAU = 0.02;
 export const STEP = 1 / 90;
 export const FRACT_V = 3;

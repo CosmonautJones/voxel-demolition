@@ -1,6 +1,6 @@
 // ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
 import {
-  VS, OX, OZ, NY, STEP, AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA, BRICKS, LOT, LOTW, TOD, BUILDS, WAVES, T_NAME, clampv,
+  G, setGravity, VS, OX, OZ, NY, STEP, AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA, BRICKS, LOT, LOTW, TOD, BUILDS, WAVES, T_NAME, clampv,
 } from './constants.js';
 import {
   S, touchUI, settings, pl, mission, hero, build, cool, fuelQ, lamps, hole,
@@ -65,14 +65,42 @@ function resize() {
   dustMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
 }
 
+function applyShadows() {
+  const site = SCENES[S.level];
+  const size = S.shadows === 'Low' ? 1024 : S.shadows === 'High' ||
+    (S.shadows === 'Auto' && !touchUI && (site.city || site.grid > 320)) ? 4096 : 2048;
+  renderer.shadowMap.enabled = S.shadows !== 'Off';
+  const shadow = sun.shadow;
+  if (shadow.mapSize.x !== size || !renderer.shadowMap.enabled) {
+    shadow.mapSize.set(size, size);
+    if (shadow.map) { shadow.map.dispose(); shadow.map = null; }
+  }
+  S.shadowDirty = true;
+}
+function applyGravity() {
+  const site = SCENES[S.level];
+  const free = S.camp < 0 && S.level !== SKI && !S.actC && !site.mission;
+  setGravity((free && { Earth: 9.81, Mars: 3.71, Moon: 1.62 }[S.gravity]) || site.gravity || 9.81);
+}
 function reset() {
+  applyGravity();
+  S.played = false; S.recN = S.recI = S.hot = S.recT = 0;
+  acc = fpsN = fpsT = cpuMs = slowN = fastN = R.slowG = 0;
+  S.solveMs = S.crushT = 0; S.structDirty = false;
   for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); c.mesh.geometry.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
   chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
   for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;
   W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
   if ((SCENES[S.level].grid || 320) !== W.NX) setGrid(SCENES[S.level].grid || 320);
-  for (const L of LAYERS) { L.m.count = 0; if (L.stress) L.stress.fill(0); resizeLayer(L, 65536); }
+  // Keep the current buffers through construction. Rebuilding the same large site
+  // used to throw them away, double capacity several times, then shrink them again.
+  for (const L of LAYERS) {
+    L.m.count = 0;
+    L.m.instanceMatrix.clearUpdateRanges(); L.m.instanceColor.clearUpdateRanges();
+    L.stressAttr?.clearUpdateRanges(); L.mtAttr?.clearUpdateRanges();
+    L.blk.fill(0); L.bd.fill(1);
+  }
   resetDust(); tX0.fill(W.NX); tX1.fill(-1); tZ0.fill(W.NZ); tZ1.fill(-1); hX0.fill(W.NX); hX1.fill(-1); hZ0.fill(W.NZ); hZ1.fill(-1);
   for (const sh of shots) scene.remove(sh.m); for (const f of flyby) scene.remove(f.j);
   shots.length = flyby.length = timers.length = 0; resetFx();
@@ -82,9 +110,9 @@ function reset() {
   hole.on = false; hole.g.visible = hole.wave.visible = false; hole.r2 = 0; hole.wt = -1; hole.light.intensity = 0;
   S.nuke = null; nkBall.visible = nkRing.visible = false; flashEl.style.opacity = 0; hemi.intensity = R.HEMI;
   titan.on = false; titan.root.visible = tBeam.visible = false;
-  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; S.mode = 'foot'; S.firing = false;
+  jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; S.mode = 'foot'; S.firing = S.ads = false; S.adsT = 0;
   eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); S.cineCool = 0; S.timeScale = 1; cool.fill(0); S.solveWait = 0; S.peakLoad = 0; S.groanT = 0;
-  const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, res = (wide || SCENES[S.level].grid > 320) && !touchUI ? 4096 : 2048, sk = ext / 27;
+  const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, sk = ext / 27;
   placeSun(); sc.far = 120 * sk;
   if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
   if (R.env !== (SCENES[S.level].env || '')) setEnv(SCENES[S.level].env);
@@ -94,14 +122,18 @@ function reset() {
   { const rd = SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
     if (rd && S.roadKey !== rd[0]) { S.roadKey = rd[0]; paintRoads(rd[0], rd[1], W.NX); }
     roads.visible = !!rd; roads.scale.setScalar(W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
-  if (sun.shadow.mapSize.x !== res) { sun.shadow.mapSize.set(res, res); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  applyShadows();
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
   SBOX.fight = !!S.sandFight && !!SCENES[S.level].sand && S.camp < 0; S.sandFight = false;   // the Sandbox as a battle: asked for once, and a reset goes back to building
   const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : S.actC || (SBOX.fight ? SBOX.job : null);
   if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
   bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
-  for (const L of LAYERS) resizeLayer(L, L.m.count + (L.m.count >> 2) + 8192);
+  for (const L of LAYERS) {
+    const target = L.m.count + (L.m.count >> 2) + 8192;
+    if (target > L.cap || L.cap > target * 1.5) resizeLayer(L, target);
+  }
+  S.trackStress = !!C?.stress;
   solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
   drawHud();
@@ -115,6 +147,7 @@ function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.sk
 
 // ───────────────────────── wire upward hooks before any runtime code runs
 Object.assign(hooks, {
+  applyShadows, applyGravity,
   rayLong,
   getSceneExt: () => SCENES[S.level].ext || 27,
   resize,
@@ -162,14 +195,14 @@ Object.assign(hooks, {
 
 // ───────────────────────── main loop
 let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, frameN = 0, slowN = 0, pxr = Math.min(devicePixelRatio, 2);
-let budget = false, cpuMs = 0;   // budget: this step is for a frame on screen, so it may give up catching up; cpuMs: script time this half second
+let budget = false, cpuMs = 0, fastN = 0;   // budget: this step is for a frame on screen, so it may give up catching up; cpuMs: script time this half second
 
-function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the director can slow down
+function tick(rdt, manual = false) {   // rdt is real time; the simulation runs on dt, which the director can slow down
   const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1); if (S.stopT > 0) S.stopT -= rdt;
   runTimers(dt);
   const fallen = !!mission.dc;   // you have fallen in a war and are on your way to being someone else: nothing of yours moves or fires
   if (fallen) { /* the view is the death camera's */ } else if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
-  updateJet(dt); if (!fallen) { updateSwing(dt); updateWeapons(dt); } if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt); stepEngineer(dt);
+  updateJet(dt); if (!fallen) { updateSwing(dt); updateWeapons(dt); } if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt, manual); stepEngineer(dt);
   stepCine(rdt);
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
   {   // the beds under everything, as the ear hears them: wind that rises with height and drops indoors, the nearest fire, a drone while a wave is in
@@ -180,12 +213,15 @@ function tick(rdt) {   // rdt is real time; the simulation runs on dt, which the
     loop('dread', wave ? (mission.rest > 0 ? .07 : .2) * (mission.zom && S.musicOn ? .4 : 1) : 0, 1.5);
     loop('hose', S.mode === 'foot' && S.firing && S.weapon === 9 ? .22 : 0, .08); loop('tank_loop', S.mode === 'tank' ? .28 : 0, .3);
   }
+  // A 50 ms frame needs up to five 90 Hz steps. Keep the fractional remainder
+  // across frames even when the catch-up budget is exhausted.
   acc += dt; let steps = 0; const s0 = budget ? performance.now() : 0;
-  while (acc >= STEP && steps < 4) {
+  while (acc + 1e-10 >= STEP && steps < 5) {
     stepChunks(STEP); stepParticles(STEP); acc -= STEP; steps++;
-    if (budget && performance.now() - s0 > 8) { acc = 0; break; }   // a slow machine under a big collapse: the fall runs slow for a moment, the frames do not pile up catching it up
+    if (budget && performance.now() - s0 > 8) { break; }   // a slow machine under a big collapse: the fall runs slow for a moment, the frames do not pile up catching it up
   }
-  if (steps === 4) acc = 0;
+  acc = Math.max(0, acc);
+  if (acc >= STEP) acc %= STEP;
   if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
   S.solveWait -= rdt; S.clock += rdt;
   if (S.structDirty && (S.solveWait <= 0 || hk.n)) {   // hk.n: a building is waiting to be let go, and that does not wait
@@ -214,16 +250,41 @@ function hear(seen, dt) {   // where the game is heard from: the camera, or half
   }
   setEar(earP, camera.quaternion, earIn);
 }
+const chain = document.getElementById('chain');
+let lastChain = '';
+function drawChain(paused) {
+  const m = mission;
+  const visible = !paused && !S.replay && m.on && m.c?.chain && m.begun && !m.over;
+  if (!visible) { if (!chain.hidden) chain.hidden = true; return; }
+  const left = m.chainEnd ? Math.max(0,m.chainEnd-m.t) : m.c.chain;
+  const clock = m.chainEnd ? left.toFixed(1)+' s' : 'Ready';
+  const label = m.chainCount+' / 3   '+clock;
+  chain.hidden = false;
+  if (lastChain === label) return;
+  lastChain = label;
+  chain.children[0].textContent = 'CASCADE   '+m.chainCount+' / 3';
+  chain.children[1].textContent = clock;
+  chain.children[2].style.transform = 'scaleX('+left/m.c.chain+')';
+  chain.classList.toggle('urgent',left<3);
+}
 function frame(now) {
   requestAnimationFrame(frame); const f0 = performance.now();
   padPoll(now);
-  const dt = Math.min(.05, (now - last) / 1000); last = now; frameN++;
-  const paused = isPaused();
-  if (paused && !S.wasPaused) onPause();
+  const elapsed = Math.max(0, (now - last) / 1000), dt = Math.min(.05, elapsed); last = now; frameN++;
+  const paused = isPaused(); drawChain(paused);
+  if (paused && !S.wasPaused) { hideMarkers(); onPause(); fpsN = fpsT = cpuMs = fastN = slowN = 0; }
   S.wasPaused = paused;
   if (S.replay) { hideMarkers(); stepReplay(dt); return; }
-  if (!paused) { budget = true; tick(dt); budget = false; }
-  uploadLayers();
+  if (!paused) { S.played = true; budget = true; tick(dt); budget = false; }
+  if (paused) {
+    uploadLayers();
+    if (!S.peek && !S.shadowDirty) {
+      // A static menu needs no scene traversal, camera updates or GPU work.
+      pauseT += dt;
+      if (pauseT > 3) music(S.musicOn ? 'music_menu' : '', .2);
+      return;
+    }
+  }
   if (S.peek) { const k = typeof S.peek === 'function' ? S.peek() : S.peek; camera.position.set(k[0], k[1], k[2]); camera.lookAt(k[3], k[4], k[5]); }
   const fell = !S.peek && deathCam(), seen = fell || (!S.peek && viewCam(dt));   // the death camera, the overhead view or the director has the camera for this frame
   hear(seen, dt);
@@ -238,12 +299,18 @@ function frame(now) {
   updateMarkers();
   if (seen && !fell) viewDone();
   if (!paused) record(dt);
+  if (paused) return;
   cpuMs += performance.now() - f0;
-  fpsN++; if ((fpsT += dt) > .5) {
+  fpsN++; if ((fpsT += elapsed) > .5) {
     const gpu = cpuMs < fpsT * 600; cpuMs = 0;   // script took under six tenths of the time, so it is the drawing that is slow: only then does giving up glow or sharpness buy anything
     S.fps = Math.round(fpsN / fpsT); fpsT = fpsN = 0;
     if (S.fps < 30 && R.post && S.glowOn && gpu) { if (++R.slowG >= 4) { S.glowOn = false; say('GLOW OFF TO KEEP THE FRAME RATE', 2.4); drawHud(); } } else R.slowG = 0;
-    if (S.fps < 26 && pxr > .7 && gpu) { if (++slowN >= 4) { slowN = 0; pxr *= .8; renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;
+    if (S.fps < 26 && pxr > .7 && gpu) { if (++slowN >= 4) { slowN = 0; pxr = Math.max(.7, pxr * .8); renderer.setPixelRatio(pxr); resize(); } } else slowN = 0;
+    // Recover sharpness after sustained headroom. Hysteresis prevents resize churn.
+    const ceiling = Math.min(devicePixelRatio, 2);
+    if (S.fps >= 55 && pxr < ceiling) {
+      if (++fastN >= 10) { fastN = 0; pxr = Math.min(ceiling, pxr * 1.1); renderer.setPixelRatio(pxr); resize(); }
+    } else fastN = 0;
     drawHud();
   }
 }
@@ -265,7 +332,7 @@ requestAnimationFrame(frame);
 
 // ───────────────────────── console / test hooks (100% backward-compatible window.DEMO)
 window.DEMO = {
-  pl, chunks, charges, shots, titan, jet, eng, tick, strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY,
+  pl, chunks, charges, shots, titan, jet, eng, tick: dt => tick(dt, true), strike, damageSphere, plantChargeAt, detonate, explode, setLevel, reset, solve, renderer, VS, OX, OZ, NY,
   get NX() { return W.NX; },
   get NZ() { return W.NZ; },
   get mat() { return W.mat; },
@@ -310,7 +377,7 @@ window.DEMO = {
     if (su) { syncSettingsUI(); save(); }
   },
   stats: () => ({
-    scene: SCENES[S.level].name, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
+    scene: SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
     mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length >> 1, shots: shots.length, nuke: !!S.nuke,
     mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
     hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,

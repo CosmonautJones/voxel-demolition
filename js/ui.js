@@ -1,14 +1,14 @@
 // ───────────────────────── HUD, menu, settings UI, objective/threat markers, input & touch controls
 import * as THREE from 'three';
 import {
-  TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, SBUILDS, WAVES, NS, T_DEAD, T_NAME, AIM, clampv,
+  G, TOD, WEAP, WNAME, WICON, SITE_NOTE, BUILDS, SBUILDS, WAVES, NS, T_DEAD, T_NAME, AIM, clampv,
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, build, cool, save, hooks } from './state.js';
 import { camera, cv, setTod, initPost, stressU, R } from './render.js';
 import { applyVolume, audioInit, tone, silenceLoops } from './audio.js';
 import { LS, LG, matter } from './world.js';
 import { getPc } from './fx.js';
-import { chunks, shadeNow } from './physics.js';
+import { chunks } from './physics.js';
 import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV, PREFAB, GARR } from './buildings.js';
 import { ACTS } from './story.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
@@ -31,8 +31,8 @@ const setsEl = hudQ('sets'), sSensEl = hudQ('sSens'), sSensVEl = hudQ('sSensV'),
 export function say(s, t = 2.6) { msgEl.textContent = s; msgEl.style.opacity = 1; S.msgT = t; }
 
 export function setStressView(on, silent = true) {
-  const next = !!(on && stressAllowed()), was = S.stressView;
-  S.stressView = next; if (next && !was) shadeNow();
+  const next = !!(on && stressAllowed());
+  S.stressView = next;
   stressU.value = next ? 1 : 0;
   if (!silent) say('STRESS VIEW ' + (next ? 'ON' : 'OFF'), 1.4);
   drawHud();
@@ -43,20 +43,27 @@ export function setStressView(on, silent = true) {
 export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
 export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); wheelClose(false); }
-export function onPause() { clearInput(); silenceLoops(); if (S.replay) toggleReplay(); }
+export function onPause() { showPage('play'); refreshBrief(); clearInput(); clearTimeout(tabT); tabT = 0; silenceLoops(); if (S.replay) toggleReplay(); }
 addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (active()) {
+    S.freeLook = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    startEl.style.display = 'grid'; onPause();
+  } else clearInput();
+});
 
 export function grab() {
   if (S.setsDrag) return;
   audioInit(); if (active()) return;
-  if (mission.over) hooks.reset();   // Start after a result flies the mission again
+  if (mission.over) { hooks.reset(); drawMenu(); }   // Start after a result flies the mission again
   if (touchUI) { S.freeLook = true; startEl.style.display = 'none'; return; }
   const fail = () => { S.freeLook = true; startEl.style.display = 'none'; };
   try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(fail); } catch (e) { fail(); }
 }
 
-startEl.addEventListener('click', grab);
+hudQ('go').addEventListener('click', grab);
 cv.addEventListener('click', grab);
 document.addEventListener('pointerlockerror', () => { S.freeLook = true; startEl.style.display = 'none'; });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) S.freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else S.firing = false; });
@@ -106,18 +113,27 @@ const BL = () => build.free ? (SCENES[S.level].sand ? SBUILDS : SB11) : BUILDS; 
 function cycle(dir) {   // the next weapon you may use here, or in build mode the next thing to build
   const job = mission.on && mission.c;
   if (build.on) { const n = BL().length, d = (build.item + dir + n) % n; command(KD(d)); return; }
-  for (let k = 1, n = WEAP.length; k < n; k++) { const d = (S.weapon + dir * k + n * k) % n; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
+  for (let k = 1, n = WEAP.length; k < n; k++) { const d = order[(order.indexOf(S.weapon) + dir * k + n) % n]; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
 }
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
-  if (!isPaused()) keys[e.code] = true;
+  if (isPaused()) {
+    if (e.repeat) return;
+    if (/^Digit/.test(e.code) && !hudQ('play').hidden) command(e.code);
+    if (e.code === 'Escape') {
+      if (hudQ('play').hidden) showPage('play');
+      else if (S.played && !mission.over) grab();
+    } else if (e.code === 'Enter' && !e.target.closest?.('button,summary')) grab();
+    return;
+  }
+  keys[e.code] = true;
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Tab') { if (!tabT) tabT = setTimeout(() => { tabT = -1; wheelOpen(); }, 170); return; }   // a tap is the hammer's strength, a hold is the weapon wheel
   command(e.code);
 });
-document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab') { if (tabT > 0) { clearTimeout(tabT); command('Tab'); } else wheelClose(true); tabT = 0; } });
+document.addEventListener('keyup', e => { keys[e.code] = false; if (isPaused()) return; if (e.code === 'Tab') { if (tabT > 0) { clearTimeout(tabT); command('Tab'); } else wheelClose(true); tabT = 0; } });
 
 // ───────────────────────── weapon wheel
 // Held open (Tab, the middle mouse button, or a finger kept on the swap button) the game slows to a crawl and the
@@ -125,7 +141,9 @@ document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === '
 // the ring, and pushing on out through one of those fans its weapons out to choose from. In build mode the ring holds
 // the things you can build.
 const wheelEl = hudQ('wheel'), wbodyEl = hudQ('wbody'), wdotEl = hudQ('wdot');
-const WSLOT = [0, 8, 10, 1, [2, 3, 4], [5, 6], 7, 9], wsub = {}, wh = { on: false, x: 0, y: 0, slot: 0, list: WSLOT, n: 8, span: .7854 };
+const groups = [['Tools',0,9],['Firearms',8,10],['Heavy',1,2],['Energy',7,4],['Cataclysm',3,5,6]];
+const order = groups.flatMap(([, ...ids]) => ids);
+const WSLOT = [0,9,8,10,1,2,[7,4],[3,5,6]], wsub = {}, wh = { on: false, x: 0, y: 0, slot: 0, list: WSLOT, n: 8, span: .7854 };
 const arc = (r0, r1, a0, a1) => { const p = (r, a) => (r * Math.cos(a)).toFixed(1) + ' ' + (r * Math.sin(a)).toFixed(1); return `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`; };
 const wAt = (r, a) => `left:${(50 + r * Math.cos(a) / 4).toFixed(2)}%;top:${(50 + r * Math.sin(a) / 4).toFixed(2)}%`;
 const wOff = it => build.on ? !build.free && mission.cash < BUILDS[it].cost : !!(mission.on && mission.c) && !mission.c.w.includes(it);
@@ -188,7 +206,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level % SKI + (c === 'BracketRight' ? 1 : SKI - 1)) % SKI);
   else if (/^Digit\d$/.test(c) || c === 'Minus' || c === 'Equal' && build.on) {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
     const d = c === 'Equal' ? 11 : c === 'Minus' ? 10 : (+c[5] + 9) % 10;
-    if (!on) { const b = scenesEl.children[d]; if (b && !b.disabled) b.click(); }
+    if (!on) { const b = scenesEl.querySelectorAll('button')[d]; if (b && !b.disabled) b.click(); }
     else if (build.on) { if (d < BL().length) { if (build.free && build.item === d) sandNext(); else { build.item = d; tone('square', 950, 700, .04, .025); } } }   // in the open builder, picking the same thing again is the next size of it
     else if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
     else if (d < WEAP.length) { if (touchUI && !d && !S.weapon) S.power = S.power >= 4 ? .5 : S.power * 2; if (S.weapon !== d) { tone('square', 950, 700, .04, .025); S.drawT = .2; } S.weapon = d; S.firing = false; }
@@ -276,7 +294,7 @@ export function drawBar() {
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : build.on && build.free ? sandBar()
     : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
-    : WICON.map((n, i) => `<span class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[n]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
+    : order.map(i => `<span title="${WNAME[i]}" class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[WICON[i]]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
     const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'KeyP' ? S.view > 0 : k === 'KeyY' ? squad.hold : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
@@ -430,7 +448,7 @@ export function updateMarkers() {
 // ───────────────────────── HUD, Menu, Settings UI
 export function drawHud() {
   const ld = Math.round(S.peakLoad * 100), T = titan, n = charges.length;
-  hSceneEl.textContent = SCENES[S.level].name; hFillEl.style.width = Math.min(100, ld) + '%'; hPctEl.textContent = 'Load ' + ld + '%'; pillEl.className = ld >= 100 ? 'hot' : ld >= 75 ? 'warm' : '';
+  hSceneEl.textContent = SCENES[S.level].name + (G < 9 ? '  ·  ' + (G / 9.81).toFixed(2) + ' g' : ''); hFillEl.style.width = Math.min(100, ld) + '%'; hPctEl.textContent = 'Load ' + ld + '%'; pillEl.className = ld >= 100 ? 'hot' : ld >= 75 ? 'warm' : '';
   hStressEl.hidden = !S.stressView;
   hChEl.hidden = !n; hChEl.textContent = n + (n === 1 ? ' charge set' : ' charges set');
   hMoreEl.hidden = !S.statsOn;
@@ -454,7 +472,7 @@ oCineEl.addEventListener('click', () => { S.autoCine = !S.autoCine; drawHud(); }
 hudQ('oMusic').addEventListener('click', () => { S.musicOn = !S.musicOn; save(); drawHud(); });
 hudQ('oGlow').addEventListener('click', () => { S.glowOn = !S.glowOn; if (S.glowOn && !R.post) initPost(); save(); drawHud(); });
 hudQ('oTod').addEventListener('click', () => { setTod(S.tod + 1); S.torch = S.tod === 2; save(); drawHud(); });
-hudQ('oReset').addEventListener('click', () => hooks.reset());
+hudQ('oReset').addEventListener('click', () => { hooks.reset(); drawMenu(); });
 
 export function syncSettingsUI() {
   sSensEl.value = String(settings.sens); sSensVEl.textContent = settings.sens.toFixed(1) + '×';
@@ -470,14 +488,71 @@ sInvYEl.addEventListener('change', () => { settings.invY = !!sInvYEl.checked; sy
 sVolEl.addEventListener('input', () => { settings.vol = clampv(+sVolEl.value, 0, 1); applyVolume(); syncSettingsUI(); save(); });
 sMuteEl.addEventListener('click', () => { settings.mute = !settings.mute; applyVolume(); syncSettingsUI(); save(); });
 
+function showPage(id) {
+  for (const b of hudQ('sections').children) {
+    const selected = b.dataset.page === id;
+    b.classList.toggle('on', selected); b.setAttribute('aria-pressed', String(selected));
+    hudQ(b.dataset.page).hidden = !selected;
+  }
+}
+hudQ('sections').onclick = e => { if (e.target.dataset.page) showPage(e.target.dataset.page); };
+hudQ('cascade').onclick = () => {
+  showPage('play'); S.menuTab = 'act';
+  hooks.setActivity(ACTV.findIndex(a => a.job?.chain)); save();
+};
+hudQ('moon').onclick = () => {
+  showPage('play'); S.menuTab = 'act'; S.gravity = 'Site';
+  hooks.setActivity(ACTV.findIndex(a => SCENES[a.site].env === 'moon')); save();
+};
+function cycleSetting(key, values) {
+  S[key] = values[(values.indexOf(S[key]) + 1) % values.length];
+  if (key === 'shadows') { hooks.applyShadows(); save(); } else hooks.applyGravity();
+  refreshBrief(); drawHud();
+}
+hudQ('quality').onclick = () => cycleSetting('shadows', ['Auto','Low','High','Off']);
+hudQ('gravity').onclick = () => cycleSetting('gravity', ['Site','Earth','Mars','Moon']);
+hudQ('kit').onclick = e => {
+  const b = e.target.closest('button[data-item]');
+  if (!b || b.disabled) return;
+  S.weapon = +b.dataset.item; S.firing = false; S.drawT = .2;
+  refreshBrief(); drawBar();
+};
+function refreshBrief() {
+  const site = SCENES[S.level], job = mission.on && mission.c;
+  const lunar = site.env === 'moon', title = S.camp >= 0 ? CAMP[S.camp].name : site.name;
+  const art = job?.chain ? 'cascade' : lunar ? 'lunar' : site.env === 'desert' ? 'ridge' : 'cityscape';
+  startEl.dataset.art = art;
+  hudQ('missionName').textContent = title;
+  hudQ('eyebrow').textContent = S.camp >= 0 ? 'Contract ' + String(S.camp+1).padStart(2,'0') + '   /   ' + site.name :
+    ({act:'Activities', sk:'Skirmish', free:'Free play'})[S.menuTab] || 'Free play';
+  hudQ('guide').textContent = job?.chain ? 'Three stars under 35 s    /    Two under 70 s' : S.camp === 0 ? (touchUI ? 'Tap Fire to swing. Open More for stress view.' : 'WASD  Move     •     Click  Swing     •     U  Stress view') :
+    (G/9.81).toFixed(2) + ' g    /    ' + (build.on ? 'Builder' : WNAME[S.weapon]);
+  const go = hudQ('go'); go.disabled = false;
+  go.textContent = mission.over ? (mission.win && S.camp >= 0 && mission.c !== CAMP[S.camp] ? 'Next contract' : mission.c?.sand ? 'Build' : 'Retry') : S.played ? 'Resume' : S.camp >= 0 ? 'Start contract' : 'Play';
+  hudQ('oReset').hidden = !S.played || mission.over;
+  hudQ('progress').textContent = CAMP.filter((_,i) => S.stars[i]>0).length + ' / ' + CAMP.length + ' jobs';
+  hudQ('quality').textContent = 'Shadows · ' + S.shadows;
+  hudQ('gravity').hidden = S.camp >= 0 || S.level === SKI || !!S.actC || !!site.mission;
+  hudQ('gravity').textContent = 'Gravity · ' + (S.gravity === 'Site' ? (lunar ? 'Lunar' : 'Default') : S.gravity);
+  hudQ('moon').hidden = lunar;
+  hudQ('cascade').hidden = !!job?.chain;
+  hudQ('kit').innerHTML = '<p>Choose your starting equipment. Dimmed items are unavailable here.</p>' +
+    groups.map(([name,...ids]) => '<h3>'+name+'</h3><div>'+ids.map(i =>
+      `<button data-item="${i}" aria-pressed="${S.weapon===i}" ${mission.over || build.on || S.mode!=='foot' || (job && !job.w.includes(i)) ? 'disabled':''}>${ICON[WICON[i]]}${WNAME[i]}<small>${i===10?'-':(i+1)%10}</small></button>`).join('')+'</div>').join('');
+}
 export function drawMenu() {
+  refreshBrief();
+  if (isPaused()) requestAnimationFrame(() => {
+    const selected = scenesEl.querySelector('button.on');
+    if (selected && !hudQ('play').hidden) selected.scrollIntoView({block:'nearest'});
+  });
   const free = S.menuTab === 'free';
   for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
   scenesEl.classList.toggle('free', free);
   if (S.menuTab === 'act') {
     const mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`, on = S.actC || S.camp < 0 && S.level === ACTV[S.act].site ? S.act : -1;
     scenesEl.innerHTML = ACTV.map((a, i) => { const b = S.best['ta.' + a.name], w = S.best[a.site], st = a.job && b ? (b <= a.job.par[0] ? 3 : b <= a.job.par[1] ? 2 : 1) : 0; return `<button class="col${i === on ? ' on' : ''}" data-a="${i}"><b>${a.name}</b><span>${st ? '★'.repeat(st) + '☆'.repeat(3 - st) + ' ' + mmss(b) : w ? 'Best ' + w.toLocaleString('en-US') : a.note}</span></button>`; }).join('');
-    ledeEl.textContent = on < 0 ? 'Nine things to do with the engine. Four have something to win, and one is an empty lot to build on.' : ACTV[on].job ? ACTV[on].job.brief : ACTV[on].brief; storyEl.hidden = true; return;
+    ledeEl.textContent = on < 0 ? 'Choose a challenge or try the lunar observatory.' : ACTV[on].job ? ACTV[on].job.brief : ACTV[on].brief; storyEl.hidden = true; return;
   }
   if (S.menuTab === 'sk') {
     const k = S.sk, m = SKMODES[k.mode], mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`;
@@ -493,10 +568,10 @@ export function drawMenu() {
   const tale = !free && S.camp >= 0 && CAMP[S.camp].story; storyEl.hidden = !tale; storyEl.textContent = tale || '';
 }
 scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
-  if (S.menuTab === 'act') hooks.setActivity(+d.a);
+  if (S.menuTab === 'act') { hooks.setActivity(+d.a); save(); }
   else if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
   else if (S.menuTab === 'free') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
-tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act);
+tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t && t !== S.menuTab) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act);
     else if (t === 'free' && (S.camp >= 0 || S.actC || S.level >= SKI || SCENES[S.level].act)) hooks.setLevel(S.level < SKI && !SCENES[S.level].act ? S.level : 0);   // every tab loads what it shows, so Start never carries on a game from another tab
     else if (t === 'camp' && S.camp < 0) { const k = CAMP.findIndex((c, i) => !(S.stars[i] > 0) && (!i || S.stars[i - 1] > 0 || c.open)); hooks.setMission(k < 0 ? 0 : k); }   // the first job not yet done
     else drawMenu(); } });
@@ -591,7 +666,7 @@ if (touchUI) {
       }
     }
   };
-  S.clearTouch = () => { moveId = lookId = fireId = null; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
+  S.clearTouch = () => { clearTimeout(swT); swT = 0; swId = tapId = null; moveId = lookId = fireId = null; S.tF = S.tS = 0; S.tHold = false; stickEl.style.display = 'none'; };
   cv.addEventListener('touchstart', down, { passive: false }); fireEl.addEventListener('touchstart', down, { passive: false });
   document.addEventListener('touchmove', moved, { passive: false });
   document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
