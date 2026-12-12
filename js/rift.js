@@ -78,8 +78,13 @@ function trace(e){
   return Math.hypot(dx,dy);
 }
 function slice(e){
-  if(trace(e)<24) {
-    if(rift.city && strikeCity(aim(e).sub(camera.position).normalize()))used++;
+  if(trace(e)<(e.pointerType==='touch'?16:8)) {
+    if(rift.city){
+      if(strikeCity(aim(e).sub(camera.position).normalize())){
+        used++;
+        if(!stressU.value)$('riftHint').textContent='Click or tap to strike / Drag to slice';
+      }else $('riftHint').textContent='Outside the district / Aim at a nearby building';
+    }
  $('riftLine').style.opacity=0; return; }
   plane.setFromCoplanarPoints(camera.position,aim(origin),aim(e));
   if(plane.normal.y<0) plane.negate();
@@ -104,9 +109,9 @@ function slice(e){
   for(let k=air;k<chunks.length;k++) {
     const c=chunks[k];
     const force=rift.city?5.3:2.6;
-    c.vel.x+=sign*force*Math.cos(rift.city?storm.angle:0); c.vel.y+=.55;
-    c.vel.z-=sign*force*Math.sin(rift.city?storm.angle:0); c.om.z-=sign*.48*Math.cos(rift.city?storm.angle:0);
-    if(rift.city)c.om.x-=sign*.48*Math.sin(storm.angle);
+    c.vel.x+=sign*force*Math.cos(storm.angle); c.vel.y+=.55;
+    c.vel.z-=sign*force*Math.sin(storm.angle); c.om.z-=sign*.48*Math.cos(storm.angle);
+    c.om.x-=sign*.48*Math.sin(storm.angle);
   }
   flash=.46;
   light.position.copy(plane.projectPoint(point.set(32,10,31),point)); light.position.z+=4;
@@ -129,12 +134,19 @@ function clearDrag(){
   origin=null;
   $('riftLine').style.opacity=0;
 }
+function home(){
+  Object.assign(storm,rift.city?{cx:32,cz:32,cy:10,angle:.33,tilt:.53,range:1}
+    :{cx:32,cz:30,cy:10,angle:.27,tilt:-.038,range:1});
+  S.shadowDirty=true;
+}
 function begin(){
+  home();$('orbitMode').textContent='Orbit';
+  $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
   used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=1;
   total=highCount(); light.intensity=0;
   $('riftPips').textContent='◆◆◆';
-  $('riftHint').textContent='Drag a line through the towers. Clear 80% above 4 m.';
+  $('riftHint').textContent='Drag to slice / Clear 80% above 4 m / Orbit to change angle';
   $('riftBest').textContent='BEST  '+best+'%';
   $('riftSpeed').textContent='Slow motion';
   $('riftSpeed').setAttribute('aria-pressed','false');
@@ -142,7 +154,7 @@ function begin(){
   $('rift').classList.toggle('city',rift.city);$('review').textContent='Replay';
   $('riftStress').setAttribute('aria-pressed','false');
   $('riftTitle').textContent=rift.city?'STORM':'RIFT';
-  $('riftSwitch').textContent=rift.city?'3 cuts':'Storm city';
+  $('riftSwitch').textContent=rift.city?'Switch to Rift':'Switch to Storm';
   $('riftUnit').textContent=rift.city?'TOWERS DOWN':'SECONDS';
   if(rift.city){
     $('riftHint').textContent=matchMedia('(pointer:fine)').matches?'Click to strike / Drag to slice / Right drag to orbit / WASD to move':'Tap to strike / Swipe to slice / Pinch to explore';
@@ -160,7 +172,7 @@ export function initRift(load,reset,menu){
     <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
     <div id="roll"><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
     <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
-    <aside id="cityTools"><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
+    <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
     <footer><div id="riftHint" aria-live="polite"></div><div><button id="riftStress">Stress</button><button id="riftSpeed">Slow motion</button><button id="riftReset">Restart</button><span id="riftBest"></span></div></footer>
   </section>`);
   const field=$('riftField');
@@ -172,6 +184,7 @@ export function initRift(load,reset,menu){
   }
   $('review').onclick=()=>{
     clearDrag();
+    if($('orbitMode').getAttribute('aria-pressed')==='true')$('orbitMode').click();
     if(film.on){closeReview();return;}
     if(!film.length)return;
     playback([...effects(),light]);
@@ -194,7 +207,7 @@ export function initRift(load,reset,menu){
   };
   function open(city=false){
     if(rift.on)return;
-    if(S.played && !confirm('Leave the current run and start Rift?')) return;
+    if(S.played && !confirm('Leave the current run and start '+(city?'Storm':'Rift')+'?')) return;
     previous={level:S.level,camp:S.camp,actC:S.actC,weapon:S.weapon,gravity:S.gravity,menuTab:S.menuTab};
     rift.city=city;rift.on=true; S.gravity='Site'; S.menuTab='free'; S.shake=0;
     document.body.classList.add('inRift'); $('rift').hidden=false;
@@ -216,14 +229,28 @@ export function initRift(load,reset,menu){
     $('riftHint').textContent=stressU.value?'Support load   /   Green · stable     Amber · strained     Red · critical':rift.city?'Tap for lightning or swipe to slice':'Drag through the towers';
   };
   function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,.16,1.65);S.shadowDirty=true;}
-  $('homeView').onclick=()=>{
-    Object.assign(storm,{cx:32,cz:32,cy:10,angle:.33,tilt:.53,range:1});S.shadowDirty=true;
+  $('homeView').onclick=home;
+  for(const button of $('cityTools').children){
+    if(!button.title)button.title=button.getAttribute('aria-label')||button.textContent;
+  }
+  function pitch(delta){
+    storm.tilt=THREE.MathUtils.clamp(storm.tilt+delta,-.65,1.53);
+    S.shadowDirty=true;
+  }
+  $('tiltUp').onclick=()=>pitch(.16);
+  $('tiltDown').onclick=()=>pitch(-.16);
+  $('orbitMode').onclick=()=>{
+    clearDrag();
+    const on=$('orbitMode').getAttribute('aria-pressed')!=='true';
+    $('orbitMode').setAttribute('aria-pressed',String(on));
+    $('orbitMode').textContent=on?'Aim':'Orbit';
+    $('riftHint').textContent=on?'Drag to orbit / Select Aim to return':rift.city?'Tap to strike / Drag to slice':'Drag to slice / Clear 80% above 4 m';
   };
   $('turnL').onclick=()=>adjust(-.35,1);
   $('turnR').onclick=()=>adjust(.35,1);
   $('zoomIn').onclick=()=>adjust(0,.82);
   $('zoomOut').onclick=()=>adjust(0,1.22);
-  field.onwheel=e=>{if(rift.city){e.preventDefault();adjust(0,Math.exp(e.deltaY*.001));}};
+  field.onwheel=e=>{e.preventDefault();adjust(0,Math.exp(e.deltaY*.001));};
   $('riftExit').onclick=exit;
   $('riftReset').onclick=()=>{closeReview();resetFilm();reset();begin();};
   $('riftSpeed').onclick=()=>{
@@ -231,18 +258,20 @@ export function initRift(load,reset,menu){
     $('riftSpeed').textContent=slow===1?'Slow motion':slow+'× speed';
     $('riftSpeed').setAttribute('aria-pressed',String(slow!==1));
   };
-  field.oncontextmenu=e=>{if(rift.city)e.preventDefault();};
+  field.oncontextmenu=e=>{e.preventDefault();};
 
   field.onpointerdown=e=>{
-    if(rift.city&&e.pointerType==='touch'&&origin?.pointerType==='touch'&&!second){
+    if(e.pointerType==='touch'&&origin?.pointerType==='touch'&&!second){
       field.setPointerCapture(e.pointerId);second=e;navigation='touch';
       $('riftLine').style.opacity=0;return;
     }
-    if(rift.city && !origin && (e.button===2||e.button===1||e.shiftKey)){
+    if(!origin && ($('orbitMode').getAttribute('aria-pressed')==='true'||e.button===2||e.button===1||e.shiftKey)){
       e.preventDefault();field.setPointerCapture(e.pointerId);origin=e;
-      navigation=e.button===2&&!e.shiftKey?'orbit':'pan';return;
+      navigation=e.button!==1&&!e.shiftKey?'orbit':'pan';return;
     }
     if(finish||(!rift.city&&used===3)||origin||e.button!==0)return;
+    // A fast orbit followed by a click may arrive between animation frames.
+    if(S.shadowDirty)cityView(0,rift.city);
     if(film.on){field.setPointerCapture(e.pointerId);origin=e;return;}
     audioInit(); music(S.musicOn?'music_fight':'',.14);
     field.setPointerCapture(e.pointerId); origin=e; flash=0; light.intensity=0;
@@ -266,7 +295,7 @@ export function initRift(load,reset,menu){
     }else if(film.on||navigation==='orbit'){
       S.shadowDirty=true;
       storm.angle-=(e.clientX-origin.clientX)*.006;
-      storm.tilt=THREE.MathUtils.clamp(storm.tilt+(e.clientY-origin.clientY)*.005,.05,1.48);
+      pitch((e.clientY-origin.clientY)*.005);
       origin=e;
     }else trace(e);
   };
@@ -277,9 +306,10 @@ export function initRift(load,reset,menu){
   window.addEventListener('keydown',e=>{
     if(!rift.on)return;
     e.stopImmediatePropagation();
-    if(rift.city&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
+    if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
       e.preventDefault();held.add(e.code);
-    }else if(rift.city&&e.code==='Home'){
+    }else if(!e.repeat&&e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)$('orbitMode').click();
+    else if(e.code==='Home'){
       e.preventDefault();$('homeView').click();
     }else if(e.code==='Escape')exit();
     else if(!e.repeat && e.code==='KeyR')$('riftReset').click();
@@ -289,7 +319,7 @@ export function initRift(load,reset,menu){
 }
 export function stepRift(dt,world){
   if(document.hidden)return false;
-  if(rift.city&&held.size&&(!origin||navigation||film.on)){
+  if(held.size&&(!origin||navigation||film.on)){
     const step=dt*Math.max(5,storm.range*22);
     const axis=(a,b)=>step*(held.has('Key'+a)-held.has('Key'+b));
     moveFocus(axis('D','A'),axis('W','S'),axis('E','Q'));
@@ -329,11 +359,7 @@ export function stepRift(dt,world){
     }
     return true;
   }
-  const distance=Math.max(26,23/camera.aspect);
-  const a=.27-.042*elapsed;
-  camera.position.set(32+Math.sin(a)*distance,9+elapsed*.44,30+Math.cos(a)*distance);
-  camera.lookAt(32,10-4*Math.min(1,elapsed/6),30);
-  camera.updateMatrixWorld();
+  cityView(dt,false);
   if(finish)return true;
   world(used?sim:0,sim);
   if(elapsed-lastScore>.09 || elapsed===limit){

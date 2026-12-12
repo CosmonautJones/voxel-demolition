@@ -6,13 +6,13 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=71#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=72#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![A chain collapse in Storm](shots/storm.jpg)
 
-Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 316,097 voxels. Each road has independent spans that can break away. Towers tend to fall away from the face you touch, with edge towers biased inward. The distant skyline is scenery.
+Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 316,097 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. The distant skyline is scenery.
 
-- Right-drag to orbit, use WASD to move and Q/E to lower or raise your view. Shift-drag to pan and scroll to zoom. On touchscreens, pan and pinch with two fingers. Home or the house button resets the view without restarting.
+- In Storm and Rift, toggle Orbit with C or the on-screen button, then select Aim to return. You can also right-drag to orbit, use WASD to move and Q/E to lower or raise your view. Shift-drag to pan and scroll to zoom. On touchscreens, pan and pinch with two fingers. Home or the house button resets the view without restarting.
 - Toggle stress to inspect weakened supports. Impact speed, mass and material affect how sections break up. The street surface deforms and settled rubble can be hit again.
 - Slow the simulation to half or one-fifth speed. Open replay, drag to orbit, scrub back and choose **Resume here** to try a different approach. The rolling buffer keeps up to 100 snapshots within a memory budget. Dust and sound are transient.
 - Use **Record** to capture up to 30 seconds and save a clip in browsers supporting MediaRecorder. Recording stays on your device.
@@ -21,7 +21,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=69#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=72#rift) · [Watch a real run](shots/rift.mp4)
 
 Drag across the towers to slice them. Direction carries newly released sections sideways. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section in the opposite direction. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
 

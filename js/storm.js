@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import {VS,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
 import {B,put} from './buildings.js';
-import {W,idx,delVox,rayLong,damageSphere} from './world.js';
+import {W,idx,rayLong,damageSphere} from './world.js';
 import {camera,scene,stressU,skyCube,R,renderer} from './render.js';
 import {chunks,collapse,solve} from './physics.js';
-import {shed,fx,puff} from './fx.js';
+import {puff} from './fx.js';
 import {boom,playGroan,tone} from './audio.js';
 import {S} from './state.js';
 import {dig} from './street.js';
 
 const palette=[[.96,.37,.09],[.19,.59,.86],[.92,.75,.45],[.14,.78,.7],[.77,.82,.88]];
 const heights=[10,6,16,7,11, 6,14,8,12,5, 9,8,15,9,8, 5,9,7,11,6, 4,6,5,4,6];
-const parcels=[],pending=[];
+const parcels=[];
 const flash=new THREE.PointLight(0x95caff,0,42);
 const bolts=new THREE.Group();
 const glow=new THREE.MeshBasicMaterial({color:new THREE.Color(3,6,13),toneMapped:false});
@@ -22,7 +22,7 @@ export function clearStorm(){
   if(parcels.length){
     skyCube.position.set(0,0,0);skyCube.update(renderer,scene);
   }
-  probeAge=0;pending.length=parcels.length=0;
+  probeAge=0;parcels.length=0;
   scene.remove(flash,bolts);bolts.clear();stressU.value=0;
   Object.assign(storm,{cx:32,cz:32,cy:10,angle:.33,range:1,tilt:.53,shake:0,light:0,down:0,turn:0});
 }
@@ -111,11 +111,10 @@ function buildStreets(){
 }
 export function effects(){return [bolts,flash];}
 export function stormState(){
-  return {standing:parcels.map(b=>b.standing),pending:pending.map(s=>({...s,b:parcels.indexOf(s.b)}))};
+  return {standing:parcels.map(b=>b.standing)};
 }
 export function resumeStorm(data){
   parcels.forEach((b,i)=>b.standing=data.standing[i]);
-  pending.push(...data.pending.map(s=>({...s,b:parcels[s.b]})));
 }
 export function countDown(){
   let down=0;
@@ -160,19 +159,31 @@ export function strikeCity(dir){
   flash.position.copy(hit).addScaledVector(dir,-2);
   storm.light=.47;storm.shake=.34;
   tone('sine',170,34,.6,.32,hit,.01);boom(.94,1500,1.8,hit,.01);
-  const b=parcels.find(q=>hit.y<=q.roof*VS+3.4 && W.mat[idx(Math.floor(hit.x/VS),Math.floor(hit.y/VS),Math.floor(hit.z/VS))] && Math.abs(hit.x-q.x*VS)<2.2&&Math.abs(hit.z-q.z*VS)<2.2);
-  if(b && b.standing && !pending.some(v=>v.b===b)){
-    // Tip away from the touched face. Edge parcels bias back into town.
-    const dx=b.x*VS-hit.x,dz=b.z*VS-hit.z;
-    const across=Math.abs(dx)>=Math.abs(dz);
-    const axis=across?b.x:b.z;
-    const side=axis>=254?-1:axis<=65?1:(across?dx:dz)<0?-1:1;
-    pending.push({b,side,across,t:0,stage:0});
-    playGroan(1,hit);
-  }else{
-    if(hit.y<4.4)dig(hit.x,hit.z,4.1);
-    damageSphere(hit.x,hit.y,hit.z,3.4,880,0,-1,0,2,true);
-    for(let j=0;j<8;j++)puff(hit.x+Math.sin(j)*2,hit.y,hit.z+Math.cos(j)*2,5,2,2.4);
+  // A surface burst and a short channel following the incoming ray.
+  // No parcel lookup: roofs, bridges, rubble and moving pieces use the same hit.
+  const {x,y,z}=hit;
+  const inner=hit.clone().addScaledVector(dir,1.55);
+  const broken=damageSphere(x,y,z,2.65,800,dir.x,dir.y,dir.z,1.8,true)
+    +damageSphere(inner.x,inner.y,inner.z,2.85,990,dir.x,dir.y,dir.z,1.5,true);
+  if(inner.y<3.85)dig(inner.x,inner.z,Math.min(3.6,3.85-inner.y));
+  for(let j=0;j<6;j++)puff(x+Math.sin(j),y,z+Math.cos(j),5,2,1.8);
+  if(broken){
+    if(broken>280)playGroan(1,hit);
+    const start=chunks.length;
+    const i=Math.floor(x/VS),j=Math.floor(z/VS);
+    solve(true,{x0:Math.max(1,i-24),x1:Math.min(W.NX-2,i+24),
+      z0:Math.max(1,j-24),z1:Math.min(W.NZ-2,j+24)});
+    // Apply a local impulse only to released pieces near the channel.
+    // Off-centre hits impart torque about the body's centre of mass.
+    for(let k=start;k<chunks.length;k++){
+      const c=chunks[k],arm=hit.clone().sub(c.mesh.position);
+      if(arm.length()>c.r+3)continue;
+      const dv=Math.min(8,5.8*Math.sqrt(10000/Math.max(1,c.mass)));
+      const impulse=dir.clone().multiplyScalar(dv);
+      c.vel.add(impulse);
+      c.om.add(arm.cross(impulse).multiplyScalar(1.6/(4+c.r*c.r)).clampLength(0,1.5));
+    }
+    S.structDirty=true;
   }
   S.shadowDirty=true;return true;
 }
@@ -180,54 +191,13 @@ export function stepStorm(dt,real){
   storm.light=Math.max(0,storm.light-real);
   flash.intensity=storm.light*6500*(storm.light<.31 && storm.light>.23 ? .16 : 1);
   bolts.visible=storm.light>.29||storm.light>.16&&storm.light<.24;
-  const affected=[];
-  for(let i=pending.length-1;i>=0;i--){
-    const item=pending[i],{b,side,stage,across}=item;
-    item.t+=dt;
-    if(item.t<[.04,.24,.48][stage])continue;
-    let removed=0;
-    for(let a=-b.w/2;a<b.w/2;a++)for(let j=-b.w/2;j<b.w/2;j++){
-      const offset=across?a:j;
-      if(stage===0 && Math.abs(offset)<b.w/2-2)continue;
-      if(stage===1 && offset*side< -2)continue;
-      for(let y=8;y<=11;y++){
-        const v=idx(b.x+a,y,b.z+j);
-        if(!W.mat[v])continue;
-        if((v+y)%6===0)shed(v,3,across?side:0,2,across?0:side,1);
-        delVox(v);removed++;
-      }
-    }
-    const x=b.x*VS,z=b.z*VS;
-    puff(x,2,z,13,4,2.2);boom(.48,160,1,{x,y:2,z},.018);
-    if(stage===2)dig(x,z,3.6);
-    if(removed)affected.push({x,z,dx:across?side:0,dz:across?0:side});
-    if(++item.stage===3)pending.splice(i,1);
-  }
-  if(!affected.length)return;
-  const start=chunks.length;
-  const bounds={x0:W.NX,x1:0,z0:W.NZ,z1:0};
-  for(const {x,z} of affected){
-    const i=Math.round(x/VS),j=Math.round(z/VS);
-    bounds.x0=Math.min(bounds.x0,i-12);bounds.x1=Math.max(bounds.x1,i+12);
-    bounds.z0=Math.min(bounds.z0,j-12);bounds.z1=Math.max(bounds.z1,j+12);
-  }
-  solve(true,bounds);S.structDirty=true;S.shadowDirty=true;
-  for(let k=start;k<chunks.length;k++){
-    const c=chunks[k],p=c.mesh.position;
-    for(const {x,z,dx,dz} of affected){
-      if(Math.hypot(p.x-x,p.z-z)>3.6)continue;
-      c.vel.x+=dx*5.5;c.vel.z+=dz*5.5;
-      c.om.z-=dx*.58;c.om.x+=dz*.58;
-      break;
-    }
-  }
 }
-export function cityView(dt){
-  const r=Math.max(52,39/camera.aspect)*storm.range;
+export function cityView(dt,city=true){
+  const r=(city?Math.max(52,39/camera.aspect):Math.max(26,23/camera.aspect))*storm.range;
   const a=storm.angle,t=storm.tilt;
   storm.shake=Math.max(S.shake*2,storm.shake*Math.exp(-dt*7)); S.shake*=Math.exp(-dt*9);
   const shake=storm.shake*(Math.random()-.5);
-  camera.position.set(storm.cx+r*Math.sin(a)*Math.cos(t),storm.cy+r*Math.sin(t)+shake,storm.cz+r*Math.cos(a)*Math.cos(t));
+  camera.position.set(storm.cx+r*Math.sin(a)*Math.cos(t),Math.max(1.4,storm.cy+r*Math.sin(t)+shake),storm.cz+r*Math.cos(a)*Math.cos(t));
   camera.lookAt(storm.cx+shake,storm.cy,storm.cz);camera.updateMatrixWorld();
 }
 // Low-resolution district reflection probe. Use silhouette boxes instead
