@@ -116,3 +116,30 @@
 @media(max-width:400px){#foot{flex-wrap:wrap;gap:5px 12px}}
 #start[data-art=cascade]{--art:url(shots/cascade.jpg)}
 @media(max-width:580px){#foot{justify-content:space-between;gap:4px}#foot button{font-size:13px}}
+
+/* Rift */
+#foot #openRift{color:#78ebff;white-space:nowrap}
+@media(max-width:1400px){#foot #progress{display:none}}
+body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
+#rift{position:fixed;inset:0;z-index:500;color:#fff;background:linear-gradient(#070e1bbd,transparent 22%,transparent 76%,#060e19df);font:600 14px system-ui;touch-action:none;user-select:none}
+#riftField{position:absolute;inset:0;cursor:crosshair;overflow:hidden}
+#riftLine{position:absolute;width:300vmax;margin-left:-150vmax;height:2px;background:white;box-shadow:0 0 4px #16dffc,0 0 10px 2px #09ccff;opacity:0}
+#rift header,#rift footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between;pointer-events:none;text-shadow:0 2px 12px #000}
+#rift header{top:4%}
+#rift footer{bottom:4%;flex-direction:column;gap:12px}
+#rift b,#rift strong{font:400 clamp(25px,3.4vw,52px)/1 Impact,sans-serif;letter-spacing:.045em}
+#riftPips{margin-left:12px;letter-spacing:.22em;color:#6df2ff;font-size:20px}
+#riftNumbers,#rift footer>div{display:flex;align-items:center;gap:2vw}
+#riftNumbers span,#riftBest{font:700 11px system-ui;letter-spacing:.14em}
+#riftNumbers strong{display:block;font-size:clamp(22px,2.6vw,40px);font-variant-numeric:tabular-nums}
+#rift button{pointer-events:auto;color:white;border:1px solid #f3fcff75;background:#091422d9;border-radius:6px;padding:10px 18px;font:650 14px system-ui;cursor:pointer}
+#rift button:hover,#rift button[aria-pressed=true],#rift.done #riftReset{color:#071921;background:#78ebff}
+#riftHint{font-size:clamp(14px,1.35vw,22px);text-align:center;text-shadow:0 2px 4px #000,0 0 16px #000}
+#rift.done #riftHint{font-size:clamp(24px,4vw,52px)}
+#rift.done #riftSpeed{display:none}
+@media(max-width:640px),(max-height:490px){
+ #riftPips{display:block;margin:0;font-size:14px}
+ #rift button{font-size:12px;padding:8px 12px}
+ #riftNumbers span,#riftBest{font-size:9px}
+ #rift footer{gap:5px}
+}

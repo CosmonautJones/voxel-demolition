@@ -4,6 +4,20 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Rift
+
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=69#rift) · [Watch a real run](shots/rift.mp4)
+
+Drag across the towers to slice them. Direction carries newly released sections sideways. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section in the opposite direction. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
+
+![Three towers tilting after the first cut](shots/rift.jpg)
+
+### Simulation notes
+
+Edited moving bodies split along face-connected voxel boundaries. Each section inherits its own centre velocity and the original angular velocity. The engine uses game-tuned fracture thresholds and seam breakup for each material. It approximates very small pieces as particles and can defer splits when many bodies are active. These are gameplay approximations, not engineering measurements.
+
+The browser regression in `tests/rift.cjs` takes a Playwright page with the web game loaded. It resets the scene, checks a severed spinning beam and material response, then exercises Rift and menu recovery.
+
 ![The city at night](shots/night.jpg)
 
 | | |

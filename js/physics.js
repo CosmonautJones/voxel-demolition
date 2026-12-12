@@ -1,7 +1,7 @@
 // ───────────────────────── structural solver & rigid-body chunks
 import * as THREE from 'three';
 import {
-  VS, INV, HALF, NY, GLASS, RUB, FUEL, LOOSE, DENS, HCOST, CAP, BEAR, STRENGTH, WREST,
+  VS, INV, HALF, NY, HP0, GLASS, RUB, FUEL, LOOSE, DENS, HCOST, CAP, BEAR, STRENGTH, WREST,
   SUP_MAX, G, TAU, FRACT_V, MAX_CHUNKS, YTOP, TIP_TOL, NS, clampv, hash3,
 } from './constants.js';
 import { S, pl, mission, hero, hooks } from './state.js';
@@ -313,11 +313,15 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   chunks.push(c); return c;
 }
 
+// Game-scale impact thresholds relative to concrete. Worn sections fracture
+// earlier, masonry chips along seams, metal tends to stay in larger sheets.
+const toughness = [1,1,.74,.86,.32,.6,1.85,.65];
+const chipping = [1,1,1.38,.67,1.5,1,.25,1];
 // Preserve every surviving voxel's world position and instantaneous velocity.
 function recenter(c) {
   const {n,L,M,mesh} = c, A = mesh.instanceMatrix.array;
-  let mx = 0, my = 0, mz = 0, mass = 0;
-  for (let k = 0; k < n; k++) { const m = DENS[M[k]]; mass += m; mx += m * L[k * 3]; my += m * L[k * 3 + 1]; mz += m * L[k * 3 + 2]; }
+  let mx = 0, my = 0, mz = 0, mass = 0, strength = 0;
+  for (let k = 0; k < n; k++) { const m = DENS[M[k]]; mass += m; strength += m*toughness[M[k]]*(.55+.45*c.H[k]/HP0[M[k]]); mx += m * L[k * 3]; my += m * L[k * 3 + 1]; mz += m * L[k * 3 + 2]; }
   mx /= mass; my /= mass; mz /= mass;
   // exact inertia tensor of the voxel set about its centre of mass
   let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0, r2 = 0; const self = VS * VS / 6;
@@ -329,6 +333,7 @@ function recenter(c) {
     A[a] = A[a + 5] = A[a + 10] = A[a + 15] = 1; A[a + 12] = x; A[a + 13] = y; A[a + 14] = z;
   }
   c.mass = mass;
+  c.fractureSpeed = FRACT_V * strength/mass;
   c.r = Math.sqrt(r2) + VS;
   c.invI.set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert();
   const shift = queryPoint.set(mx,my,mz).applyQuaternion(mesh.quaternion);
@@ -443,13 +448,15 @@ export function damageChunks(x,y,z,r,power,kick,seed,brokenByMat,hitsByMat) {
         chunkRemove(c,k);
       } else {
         hitsByMat[m]++; movingHits.damaged++;
+        const hp=c.H[k];
         c.H[k]-=dmg;
+        c.fractureSpeed-=FRACT_V*.45*DENS[m]*toughness[m]*(hp-c.H[k])/(HP0[m]*c.mass);
         colors.array[i]*=.8; colors.array[i+1]*=.8; colors.array[i+2]*=.8;
         colors.needsUpdate=true;
       }
     }
     if (!c.n) removeChunk(c);
-    else if (c.n!==before) { recenter(c); c.rest=0; }
+    else if (c.n!==before) { recenter(c); c.cut=true; c.rest=0; }
   }
   return movingHits;
 }
@@ -476,7 +483,7 @@ export function stamp(c) {
 export function fracture(c, P, speed) {
   const n = c.n, L = c.L, pos = c.mesh.position, q = c.mesh.quaternion, C = c.mesh.instanceColor.array;
   const px = P.x, py = P.y, pz = P.z;
-  const k = Math.max(2, Math.min(12, Math.round(n / 45) + 1)), big = n > 1500, reach = big ? (1 + .35 * speed) ** 2 : 1e9;
+  const k = Math.max(2, Math.min(12, Math.round(n / (45*c.fractureSpeed/FRACT_V)) + 1)), big = n > 1500, reach = big ? (1 + .35 * speed) ** 2 : 1e9;
   tq.copy(q).invert(); tv.set(px, py, pz).sub(pos).applyQuaternion(tq);
   const sd = new Float32Array(k * 3);
   for (let s = 0; s < k; s++) {
@@ -498,7 +505,7 @@ export function fracture(c, P, speed) {
       const dx = x - sd[s * 3], dy = y - sd[s * 3 + 1], dz = z - sd[s * 3 + 2], d = dx * dx + dy * dy + dz * dz;
       if (d < d1) { d2 = d1; d1 = d; b = s; } else if (d < d2) d2 = d;
     }
-    if (Math.sqrt(d2) - Math.sqrt(d1) < VS * (.3 + .9 * Math.random())) chunkShed(c, v, 2.5, .7);
+    if (Math.sqrt(d2) - Math.sqrt(d1) < VS * chipping[c.M[v]] * (.3 + .9 * Math.random())) chunkShed(c, v, 2.5, .7);
     else groups[b].push(v);
   }
   for (const g of groups) {
@@ -568,8 +575,8 @@ function collide(a, b, x, y, z) {   // two falling bodies overlap around (x, y, 
   boomThrottled(Math.min(.7, (.1 + e2) / (1 + d * .08)), 500 - 300 * e2, .25 + e2 * .9, 70, tP, 0);
   playSlam(a.M[0], e2, tP, Math.min(a.mass, b.mass), e2 > .5);
   if (Math.random() < .5) puff(x, y, z, 2 + (e2 * 8 | 0), .8 + e2 * 2, 1 + e2 * 2);
-  if (vn > -FRACT_V) return;
-  for (let s = 0; s < 2; s++) { const c = s ? b : a; if (!c.dead && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && c.dv > .8) fracture(c, tP.set(x, y, z), -vn); }
+  if (-vn < Math.min(a.fractureSpeed,b.fractureSpeed)) return;
+  for (let s = 0; s < 2; s++) { const c = s ? b : a; if (!c.dead && -vn >= c.fractureSpeed && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && c.dv > .8) fracture(c, tP.set(x, y, z), -vn); }
 }
 
 export function stepChunk(c, dt) {
@@ -733,7 +740,7 @@ export function stepChunk(c, dt) {
     w.multiplyScalar(Math.max(0, 1 - (stable ? 6 : .25) * dt)); v.multiplyScalar(Math.max(0, 1 - .8 * dt));
     if (nk) { const ks = kills.subarray(0, nk).sort(); for (let j = nk - 1; j >= 0; j--) { chunkShed(c, ks[j], 2, .5); chunkRemove(c, ks[j]); } }
     if (c.n <= 3) { dissolve(c); return; }
-    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -FRACT_V && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
+    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -c.fractureSpeed && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
     if (stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }
   } else c.rest = 0;
@@ -743,7 +750,89 @@ export function stepChunk(c, dt) {
   q.set(qx + hx * qw + hy * qz - hz * qy, qy + hy * qw + hz * qx - hx * qz, qz + hz * qw + hx * qy - hy * qx, qw - hx * qx - hy * qy - hz * qz).normalize();
 }
 
+// A cut can leave disconnected islands in a single moving mesh. Rebuild the
+// face-connected components in the body's original lattice, even after rotation.
+// Only edited bodies pay for the flood fill. Reuse the scratch space across cuts.
+const lattice = new Map(), neighbors = [1,-1,2048,-2048,4194304,-4194304];
+let order = new Int32Array(0), keys = new Float64Array(0);
+function splitIslands(c) {
+  if (chunks.length >= MAX_CHUNKS) return;
+  c.cut = false;
+  const {L,n,mesh} = c;
+  if (n < 2) return;
+  if (order.length < n) { order = new Int32Array(n); keys = new Float64Array(n); }
+  for (let k=0; k<n; k++) {
+    const i=k*3;
+    const key=Math.round((L[i]-L[0])*INV)+2048*Math.round((L[i+1]-L[1])*INV)+4194304*Math.round((L[i+2]-L[2])*INV);
+    keys[k]=key;
+    lattice.set(key,k);
+  }
+  const ranges=[];
+  let end=0;
+  for (let k=0; k<n; k++) {
+    if (!lattice.delete(keys[k])) continue;
+    const start=end;
+    order[end++]=k;
+    for (let j=start; j<end; j++) {
+      const key=keys[order[j]];
+      for (const delta of neighbors) {
+        const v=lattice.get(key+delta);
+        if (v===undefined) continue;
+        lattice.delete(key+delta);
+        order[end++]=v;
+      }
+    }
+    if (end-start>3) ranges.push([start,end]);
+    else for (let j=start;j<end;j++) chunkShed(c,order[j],1,1);
+    if (end===n) break;
+  }
+  if (ranges.length===1 && ranges[0][1]-ranges[0][0]===n) return;
+
+  ranges.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));
+  for (const [a,b] of ranges) {
+    if (chunks.length>=MAX_CHUNKS*2 || (chunks.length>=MAX_CHUNKS && b-a<40)) {
+      for(let j=a;j<b;j++) chunkShed(c,order[j],1,.5);
+      continue;
+    }
+    const m=b-a, xyz=new Float32Array(m*3), rgb=new Float32Array(m*3);
+    const mat=new Uint8Array(m), hp=new Uint8Array(m), colors=mesh.instanceColor.array;
+    for (let j=0;j<m;j++) {
+      const v=order[a+j];
+      mat[j]=c.M[v]; hp[j]=c.H[v];
+      for(let axis=0;axis<3;axis++) {
+        xyz[3*j+axis]=L[3*v+axis]; rgb[3*j+axis]=colors[3*v+axis];
+      }
+    }
+    const part=spawnChunk(mesh.position,mesh.quaternion,xyz,mat,hp,rgb,m,c.gen);
+    part.age=c.age;
+    part.om.copy(c.om);
+    part.vel.copy(part.mesh.position).sub(mesh.position).crossVectors(c.om,part.vel).add(c.vel);
+  }
+  removeChunk(c);
+}
+
+// Plane in world coordinates. Transform once per moving body.
+export function sliceBodies(plane,width) {
+  let count=0;
+  for (const c of chunks) {
+    if (c.dead) continue;
+    const bias=plane.distanceToPoint(c.mesh.position);
+    if (Math.abs(bias)>width+c.r) continue;
+    const normal=queryDir.copy(plane.normal).applyQuaternion(queryQ.copy(c.mesh.quaternion).invert());
+    const L=c.L, n=c.n;
+    for(let k=n-1;k>=0;k--) {
+      const i=3*k;
+      if (Math.abs(normal.x*L[i]+normal.y*L[i+1]+normal.z*L[i+2]+bias)>width) continue;
+      chunkShed(c,k,3,.09); chunkRemove(c,k); count++;
+    }
+    if (!c.n) removeChunk(c);
+    else if (c.n!==n) { recenter(c); c.cut=true; c.rest=0; }
+  }
+  return count;
+}
+
 export function stepChunks(dt) {
+  for (let i=chunks.length-1;i>=0;i--) if(chunks[i].cut && !chunks[i].dead) splitIslands(chunks[i]);
   // Contact pairs only exist with two or more bodies. No broad-phase grid for an empty lot.
   if (!chunks.length) return;
   // Keep fast small bodies from stepping through thin floors. Bound the

@@ -1,3 +1,4 @@
+import { rift, initRift, buildRift, stepRift } from './rift.js';
 // ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
 import {
   G, setGravity, VS, OX, OZ, NY, STEP, AIR, CONC, BRICK, WOOD, GLASS, RUB, STEEL, FUEL, SAND, WATER, LAVA, BRICKS, LOT, LOTW, TOD, BUILDS, WAVES, T_NAME, clampv,
@@ -127,7 +128,7 @@ function reset() {
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
   SBOX.fight = !!S.sandFight && !!SCENES[S.level].sand && S.camp < 0; S.sandFight = false;   // the Sandbox as a battle: asked for once, and a reset goes back to building
   const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : S.actC || (SBOX.fight ? SBOX.job : null);
-  if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
+  if (rift.on) buildRift(); else if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
   bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
   for (const L of LAYERS) {
     const target = L.m.count + (L.m.count >> 2) + 8192;
@@ -168,7 +169,7 @@ Object.assign(hooks, {
   getCombat: () => ({ npcN: getNpcN(), nP, vehicles, flares, low: mission.zom, nK, any: getNpcN() || vehicles.length || mates.length }),   // any: somebody a blast could hurt
   mateRay,
   mateShot,
-  bigFall,
+  bigFall: (c,m) => { if (!rift.on) bigFall(c,m); },
   addTurret,
   addSoldier,
   addMate,
@@ -213,6 +214,10 @@ function tick(rdt, manual = false) {   // rdt is real time; the simulation runs 
     loop('dread', wave ? (mission.rest > 0 ? .07 : .2) * (mission.zom && S.musicOn ? .4 : 1) : 0, 1.5);
     loop('hose', S.mode === 'foot' && S.firing && S.weapon === 9 ? .22 : 0, .08); loop('tank_loop', S.mode === 'tank' ? .28 : 0, .3);
   }
+  stepWorld(dt,rdt);
+}
+
+function stepWorld(dt,rdt) {
   // A 50 ms frame needs up to five 90 Hz steps. Keep the fractional remainder
   // across frames even when the catch-up budget is exhausted.
   acc += dt; let steps = 0; const s0 = budget ? performance.now() : 0;
@@ -269,9 +274,19 @@ function drawChain(paused) {
 }
 function frame(now) {
   requestAnimationFrame(frame); const f0 = performance.now();
-  padPoll(now);
+  if (!rift.on) padPoll(now);
   const elapsed = Math.max(0, (now - last) / 1000), dt = Math.min(.05, elapsed); last = now; frameN++;
   const paused = isPaused(); drawChain(paused);
+  if (rift.on) {
+    if(!stepRift(dt,stepWorld)) return;
+    hear(false,dt);
+    renderer.shadowMap.needsUpdate = S.shadowDirty || chunks.length>0;
+    S.shadowDirty=false;
+    dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
+    if (R.post && S.glowOn) { R.postVm.enabled=false; R.postGrade.uniforms.uT.value=frameN%61; R.post.render(); }
+    else { renderer.clear(); renderer.render(scene,camera); }
+    return;
+  }
   if (paused && !S.wasPaused) { hideMarkers(); onPause(); fpsN = fpsT = cpuMs = fastN = slowN = 0; }
   S.wasPaused = paused;
   if (S.replay) { hideMarkers(); stepReplay(dt); return; }
@@ -322,6 +337,7 @@ resize();
 if (S.glowOn) initPost();
 setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else if (S.menuTab === 'act') setActivity(S.act); else setLevel(0);
+initRift(() => setLevel(SCENES.findIndex(s=>s.name==='Cascade')),reset,drawMenu);
 if (location.hash.startsWith('#lot=')) sandRead(location.hash.slice(5)).then(a => {   // a shared Sandbox lot in the address: it is asked for before it takes the place of the one kept here
   history.replaceState(null, '', location.pathname + location.search);
   if (!a) { say('THAT LINK DOES NOT HOLD A LOT', 3); return; }
