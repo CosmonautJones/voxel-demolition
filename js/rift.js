@@ -11,15 +11,15 @@ import { B, put } from './buildings.js';
 import { W, LS, LG, delVox } from './world.js';
 import { camera, scene } from './render.js';
 import { chunks, sliceBodies, solve } from './physics.js';
-import { shed, puff, fx } from './fx.js';
+import { shed, puff, fx, effectsActive } from './fx.js';
 import { audioInit, tone, boom, music } from './audio.js';
 
-export const rift={on:false};
+export const rift={on:false,paused:false};
 const $=id=>document.getElementById(id);
 const light=new THREE.PointLight(0x62eaff,0,30);
 const plane=new THREE.Plane(), point=new THREE.Vector3();
 const limit=12, lineY=4;
-let origin, total, elapsed, used, flash, slow, score, best=0, lastScore, previous, finish;
+let idle=0, origin, total, elapsed, used, flash, slow, score, best=0, lastScore, previous, finish;
 try { best=Number(localStorage.getItem('rift.best'))||0; } catch {}
 
 // Steel spines, inset glazing, suspended floor decks and asymmetrical crowns.
@@ -78,6 +78,7 @@ function trace(e){
   return Math.hypot(dx,dy);
 }
 function slice(e){
+  idle=0;
   if(trace(e)<(e.pointerType==='touch'?16:8)) {
     if(rift.city){
       if(strikeCity(aim(e).sub(camera.position).normalize())){
@@ -143,7 +144,7 @@ function begin(){
   home();$('orbitMode').textContent='Orbit';
   $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
-  used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=1;
+  idle=used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=1;
   total=highCount(); light.intensity=0;
   $('riftPips').textContent='◆◆◆';
   $('riftHint').textContent='Drag to slice / Clear 80% above 4 m / Orbit to change angle';
@@ -173,12 +174,42 @@ export function initRift(load,reset,menu){
     <div id="roll"><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
     <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
     <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
-    <footer><div id="riftHint" aria-live="polite"></div><div><button id="riftStress">Stress</button><button id="riftSpeed">Slow motion</button><button id="riftReset">Restart</button><span id="riftBest"></span></div></footer>
+    <dialog id="breakPanel" aria-labelledby="breakTitle">
+      <small id="breakMode"></small><h2 id="breakTitle">Paused</h2>
+      <p id="breakStats"></p>
+      <button id="continueRun" autofocus>Resume</button>
+      <button id="retryRun">Restart</button>
+      <button id="leaveRun">Return to menu</button>
+    </dialog>
+    <footer><div id="riftHint" aria-live="polite"></div><div><button id="pauseRun" aria-label="Pause" title="Pause (P or Esc)">&#10074;&#10074;</button><button id="riftStress">Stress</button><button id="riftSpeed">Slow motion</button><button id="riftReset">Restart</button><span id="riftBest"></span></div></footer>
   </section>`);
   const field=$('riftField');
   setupClip($('clip'));
+  const panel=$('breakPanel');
+  function pauseRun(){
+    if(!rift.on||rift.paused)return;
+    clearDrag();rift.paused=true;
+    $('breakMode').textContent=rift.city?'Storm':'Rift';
+    $('breakStats').textContent=$('riftScore').textContent+' cleared   /   '+$('riftTime').textContent+(rift.city?' towers down':' s left');
+    panel.showModal();
+  }
+  function resume(){
+    panel.close();rift.paused=false;S.shadowDirty=true;
+    $('pauseRun').blur();
+  }
+  panel.oncancel=e=>{e.preventDefault();resume();};
+  $('pauseRun').onclick=pauseRun;
+  $('continueRun').onclick=resume;
+  $('retryRun').onclick=()=>{resume();$('riftReset').click();};
+  $('leaveRun').onclick=()=>{resume();exit();};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseRun();});
+  window.addEventListener('resize',()=>{if(rift.on&&origin)clearDrag();});
+  function syncReviewControls(){
+    $('riftStress').disabled=film.on;
+    $('orbitMode').disabled=film.on;
+  }
   function closeReview(){
-    leaveFilm();$('rift').classList.remove('review');
+    leaveFilm();syncReviewControls();$('rift').classList.remove('review');
     $('review').textContent='Replay';lastScore=-1;
     $('riftHint').textContent='Tap for lightning or swipe to slice';
   }
@@ -187,14 +218,14 @@ export function initRift(load,reset,menu){
     if($('orbitMode').getAttribute('aria-pressed')==='true')$('orbitMode').click();
     if(film.on){closeReview();return;}
     if(!film.length)return;
-    playback([...effects(),light]);
+    playback([...effects(),light]);syncReviewControls();
     $('rift').classList.add('review');$('review').textContent='Live';
     $('scrub').max=film.length-1;$('playFilm').textContent='Pause';
     $('riftHint').textContent='Drag to orbit · Scrub back and resume to change the outcome';
   };
-  $('scrub').oninput=e=>{film.playing=false;film.cursor=+e.target.value;$('playFilm').textContent='Play';};
+  $('scrub').oninput=e=>{S.shadowDirty=true;film.playing=false;film.cursor=+e.target.value;$('playFilm').textContent='Play';};
   $('playFilm').onclick=()=>{
-    if(film.cursor>=film.length-1)film.cursor=0;
+    if(film.cursor>=film.length-1){film.cursor=0;film.playing=false;}
     film.playing=!film.playing;$('playFilm').textContent=film.playing?'Pause':'Play';
   };
   $('resumeFilm').onclick=()=>{
@@ -202,7 +233,7 @@ export function initRift(load,reset,menu){
     closeReview();resetFilm();film.restore=frame;
     reset();film.restore=null;
     [storm.angle,storm.tilt,storm.range,storm.cx,storm.cy,storm.cz]=view;
-    used=frame.meta.used;elapsed=frame.time;lastScore=-1;flash=light.intensity=0;
+    idle=0;used=frame.meta.used;elapsed=frame.time;lastScore=-1;flash=light.intensity=0;
     $('review').disabled=true;$('riftStress').setAttribute('aria-pressed','false');
   };
   function open(city=false){
@@ -215,7 +246,7 @@ export function initRift(load,reset,menu){
   }
   function exit(){
     music(S.musicOn?'music_menu':'',.2);
-    stopClip();resetFilm();clearDrag(); clearStorm(); rift.on=false; scene.remove(light); $('rift').hidden=true;
+    stopClip();resetFilm();syncReviewControls();clearDrag(); clearStorm(); rift.on=false; scene.remove(light); $('rift').hidden=true;
     document.body.classList.remove('inRift'); Object.assign(S,previous);
     S.shake=0; reset();menu();
     if(['#rift','#storm'].includes(location.hash)) history.replaceState(null,'',location.pathname+location.search);
@@ -252,7 +283,7 @@ export function initRift(load,reset,menu){
   $('zoomOut').onclick=()=>adjust(0,1.22);
   field.onwheel=e=>{e.preventDefault();adjust(0,Math.exp(e.deltaY*.001));};
   $('riftExit').onclick=exit;
-  $('riftReset').onclick=()=>{closeReview();resetFilm();reset();begin();};
+  $('riftReset').onclick=()=>{stopClip();closeReview();resetFilm();reset();begin();};
   $('riftSpeed').onclick=()=>{
     slow=slow===1 ? .5 : slow===.5 ? .2 : 1;
     $('riftSpeed').textContent=slow===1?'Slow motion':slow+'× speed';
@@ -301,17 +332,26 @@ export function initRift(load,reset,menu){
   };
   field.onpointerup=e=>{if(navigation==='touch'){clearDrag();return;}if(origin?.pointerId===e.pointerId){if(!film.on&&!navigation)slice(e);origin=null;navigation='';}};
   field.onpointercancel=clearDrag;
+  field.onlostpointercapture=e=>{
+    if(origin?.pointerId===e.pointerId||second?.pointerId===e.pointerId)clearDrag();
+  };
   window.addEventListener('blur',clearDrag);
   window.addEventListener('keyup',e=>held.delete(e.code),true);
   window.addEventListener('keydown',e=>{
     if(!rift.on)return;
     e.stopImmediatePropagation();
+    if(e.code==='Escape'||e.code==='KeyP'){
+      e.preventDefault();
+      if(!e.repeat){if(rift.paused)resume();else pauseRun();}
+      return;
+    }
+    if(rift.paused||e.target.tagName==='INPUT')return;
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
       e.preventDefault();held.add(e.code);
     }else if(!e.repeat&&e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)$('orbitMode').click();
     else if(e.code==='Home'){
       e.preventDefault();$('homeView').click();
-    }else if(e.code==='Escape')exit();
+    }
     else if(!e.repeat && e.code==='KeyR')$('riftReset').click();
     else if(!e.repeat && e.code==='Space' && e.target.tagName!=='BUTTON'){e.preventDefault();$('riftSpeed').click();}
   },true);
@@ -319,12 +359,18 @@ export function initRift(load,reset,menu){
 }
 export function stepRift(dt,world){
   if(document.hidden)return false;
+  if(rift.paused){
+    if(!S.shadowDirty)return false;
+    cityView(0,rift.city);
+    return true;
+  }
   if(held.size&&(!origin||navigation||film.on)){
     const step=dt*Math.max(5,storm.range*22);
     const axis=(a,b)=>step*(held.has('Key'+a)-held.has('Key'+b));
     moveFocus(axis('D','A'),axis('W','S'),axis('E','Q'));
   }
   if(film.on){
+    if(!film.playing&&!S.shadowDirty)return false;
     if(film.playing)film.cursor=Math.min(film.length-1,film.cursor+dt*(slow*10));
     if(film.cursor>=film.length-1){film.playing=false;$('playFilm').textContent='Play';}
     const frame=showFrame();
@@ -336,7 +382,7 @@ export function stepRift(dt,world){
   }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
-  if ((!used || finish) && !S.shadowDirty && rift.w===innerWidth && rift.h===innerHeight) return false;
+  if ((!used || finish || (rift.city && idle>=1)) && !S.shadowDirty && rift.w===innerWidth && rift.h===innerHeight) return false;
   rift.w=innerWidth; rift.h=innerHeight;
   const sim=finish?0:dt*(origin&&!navigation ? .07 : flash>.23 ? Math.min(.4,slow) : slow);
   if(used) elapsed=rift.city?elapsed+sim:Math.min(limit,elapsed+sim);
@@ -347,13 +393,18 @@ export function stepRift(dt,world){
   if(rift.city){
     stepStorm(sim,dt); cityView(dt);reflectCity(sim);
     world(used?sim:0,sim);
-    if(elapsed-lastScore>.18){
+    // Let the last HUD and probe updates land before sleeping. A new
+    // gesture, resize or camera change wakes the renderer.
+    const active=chunks.length||S.structDirty||S.crushT>0||storm.light>0||flash>0||effectsActive();
+    const settled=idle===0&&!active;
+    idle=active?0:idle+sim;
+    if(elapsed-lastScore>.18||settled){
       lastScore=elapsed;
       score=Math.max(0,Math.round(100*(1-highCount()/Math.max(1,total))));$('riftScore').textContent=score+'%';
       $('riftTime').textContent=countDown()+' / 25';
       $('riftBest').textContent='Largest '+collapse.largest.toLocaleString()+'  ·  '+Math.round(collapse.released*.008).toLocaleString()+' t moved';
     }
-    if(!used||elapsed<2||chunks.some(c=>c.n>35&&c.vel.lengthSq()>.3)||S.structDirty||storm.light>0){
+    if(!used||idle<.2&&!active||elapsed<2||chunks.some(c=>c.n>35&&(c.vel.lengthSq()>.04||c.om.lengthSq()>.02))||S.structDirty||storm.light>0||flash>0){
       captureFrame(elapsed,{state:stormState(),down:storm.down,score,used});
       $('review').disabled=film.length<2;
     }

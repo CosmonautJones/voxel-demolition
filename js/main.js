@@ -61,6 +61,7 @@ const flashEl = document.getElementById('flash');
 
 // ───────────────────────── resize & reset
 function resize() {
+  S.shadowDirty=true;
   renderer.setSize(innerWidth, innerHeight);
   if (R.post) { R.post.setPixelRatio(renderer.getPixelRatio()); R.post.setSize(innerWidth, innerHeight); }
   camera.aspect = vmCam.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();

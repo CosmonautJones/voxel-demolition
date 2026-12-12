@@ -255,3 +255,16 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  #start #scenes:not(.free) h3{margin:6px 0 1px}
 }
 #riftLine{pointer-events:none}
+
+#breakPanel{box-sizing:border-box;width:min(355px,92vw);max-height:94dvh;border:1px solid #67829b80;border-radius:14px;padding:26px;background:linear-gradient(145deg,#192737,#08111e);color:white;box-shadow:0 24px 70px #0008;text-align:left}
+#breakPanel::backdrop{background:#030910a6;backdrop-filter:blur(5px)}
+#breakPanel small{color:#92eaff;font:750 12px system-ui;text-transform:uppercase;letter-spacing:.2em}
+#breakPanel h2{margin:6px 0;font:400 45px/1 Impact,sans-serif;text-transform:uppercase;letter-spacing:.03em}
+#breakPanel p{color:#bfcede;margin:12px 0 20px;font:550 14px system-ui}
+#rift #breakPanel button{display:block;width:100%;margin-top:8px}
+#rift #breakPanel #continueRun{color:#081523;background:#85e6ff;border-color:transparent}
+#rift button:focus-visible{outline:2px solid white;outline-offset:2px}
+#rift button:disabled{cursor:default;opacity:.5}
+#rift #pauseRun{padding-inline:12px;letter-spacing:2px}
+@media(max-height:420px){#breakPanel{padding:14px 20px}#breakPanel h2{font-size:30px}#breakPanel p{margin:6px 0}}
+@media(max-width:390px){#rift footer button{padding-inline:7px;font-size:11px}#rift footer>div{gap:5px}}

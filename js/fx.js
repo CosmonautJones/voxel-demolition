@@ -235,6 +235,7 @@ export function burst(x, y, z, s) {   // a fireball that cools into a rising col
     if (k & 1) fx(x + (Math.random() - .5) * s, y, z + (Math.random() - .5) * s, Math.cos(a) * v * .3, 1 + Math.random() * 2, Math.sin(a) * v * .3, (2.4 + Math.random() * 2.5) * s, 3 + Math.random() * 4, .25, 1.2);
   }
 }
+export const effectsActive=()=>fLive||dust.visible||pc>0||fires.length>0;
 export function stepFx(dt) {
   if (!fLive) return;
   const k = Math.max(0, 1 - 1.8 * dt); let live = false;

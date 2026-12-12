@@ -219,8 +219,8 @@ function musPass(b, g, from, to, first) {
 export function music(name, vol = .2) {   // '' for none
   if (!AC) return;
   if (mus.bad[name]) name = '';
+  if (mus.busy) { mus.next={name,vol}; return; }
   if (name === mus.name) { if (mus.g && Math.abs(vol - mus.v) > .01) mus.g.gain.setTargetAtTime((mus.v = vol) * mus.k, AC.currentTime, 1); return; }
-  if (mus.busy) return;
   if (mus.g) { const g = mus.g; clearTimeout(mus.tm); g.gain.setTargetAtTime(0, AC.currentTime, .5); setTimeout(() => g.disconnect(), 2500); mus.g = mus.b = null; }
   mus.name = name; mus.v = 0; if (!name) return;
   mus.busy = true;
@@ -228,7 +228,11 @@ export function music(name, vol = .2) {   // '' for none
     const d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i += 5) { const a = Math.abs(d[i]); if (a > pk) pk = a; }
     const g = AC.createGain(); g.gain.value = 0; g.connect(masterG);
     mus.b = b; mus.g = g; mus.k = GAIN[name] || (pk > .01 ? .9 / pk : 1); mus.busy = false; musPass(b, g, 0, Math.min(b.duration, (PART[name] || [0, 1e9])[1]), true);
-  }).catch(() => { mus.busy = false; mus.bad[name] = 1; mus.name = ''; });
+    g.gain.setTargetAtTime((mus.v=vol)*mus.k,AC.currentTime,.3);
+  }).catch(() => { mus.busy = false; mus.bad[name] = 1; mus.name = ''; }).finally(()=>{
+    const next=mus.next;mus.next=null;
+    if(next)music(next.name,next.vol);
+  });
 }
 
 function matFamily(m) {

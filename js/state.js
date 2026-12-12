@@ -171,6 +171,7 @@ try {
     if (Number.isInteger(sv.act) && sv.act >= 0) S.act = sv.act;
     if (sv.sk && typeof sv.sk === 'object') for (const key of Object.keys(S.sk)) if (Number.isFinite(sv.sk[key])) S.sk[key] = sv.sk[key];
     if (['Auto','High','Low','Off'].includes(sv.shadows)) S.shadows = sv.shadows;
+    if (typeof sv.cine === 'boolean') S.autoCine = sv.cine;
     if (typeof sv.glow === 'boolean') S.glowOn = sv.glow;
     if (typeof sv.music === 'boolean') S.musicOn = sv.music;
     if (sv.best && typeof sv.best === 'object' && !Array.isArray(sv.best)) S.best = sv.best;
@@ -185,7 +186,7 @@ try {
 export function save() {
   try {
     localStorage.setItem('voxdemo', JSON.stringify({
-      stars: S.stars, cv: 2, shadows: S.shadows, tab: S.menuTab, sk: S.sk, act: S.act, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
+      stars: S.stars, cv: 2, cine: S.autoCine, shadows: S.shadows, tab: S.menuTab, sk: S.sk, act: S.act, glow: S.glowOn, music: S.musicOn, best: S.best, tod: S.todWas ?? S.tod,
       sens: settings.sens, invY: settings.invY, vol: settings.vol, mute: settings.mute,
     }));
   } catch (e) {}

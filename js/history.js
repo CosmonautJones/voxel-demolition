@@ -10,6 +10,7 @@ import {PM,dust,fxPts} from './fx.js';
 import {bed,heights} from './street.js';
 import {S} from './state.js';
 
+const channel=v=>Math.max(0,Math.min(255,Math.round(v*255)));
 const history=[],skins=[LS,LG],hidden=[],mocks=[];
 let shapes=new WeakMap(),pages=[[],[]],last=-1,bytes=0,display=-1,liveBed;
 const dirty=[new Set(),new Set()];
@@ -28,7 +29,7 @@ function pack(layer,t){
     for(let k=0;k<count;k++){
       const i=layer.cell[start+k],o=(start+k)*3;
       page[k*3]=i;page[k*3+1]=W.mat[i]|(W.hp[i]<<8);
-      page[k*3+2]=Math.round(colors[o]*255)|(Math.round(colors[o+1]*255)<<8)|(Math.round(colors[o+2]*255)<<16);
+      page[k*3+2]=channel(colors[o])|(channel(colors[o+1])<<8)|(channel(colors[o+2])<<16);
     }
     list[j]=page;
   }
@@ -42,7 +43,7 @@ function body(c){
     shape={n,version:c.mesh.instanceColor.version,yielded:c.yielded,L:c.L.slice(0,3*n),C:c.mesh.instanceColor.array.slice(0,3*n),M:c.M.slice(0,n),H:c.H.slice(0,n)};
     shapes.set(c,shape);
   }
-  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age};
+  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),cut:c.cut};
 }
 function retain(frame,d){
   for(const group of frame.layers)for(const page of group){
@@ -67,9 +68,9 @@ export function restoreFrame(frame){
     const rgb=page[j+2];
     addVox(page[j],page[j+1]&255,page[j+1]>>8,(rgb&255)/255,((rgb>>8)&255)/255,(rgb>>16)/255);
   }
-  for(const {shape:s,p,q,vel,om,gen,age} of frame.bodies){
+  for(const {shape:s,p,q,vel,om,gen,age,rest,dv,ph,bearing,cut} of frame.bodies){
     const c=spawnChunk(p,q,s.L.slice(),s.M.slice(),s.H.slice(),s.C.slice(),s.n,gen);
-    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);c.age=age;
+    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,cut});
   }
   heights.set(frame.bed);bed.dirty=true;
   bed.depth=frame.depth;Object.assign(collapse,frame.stats);
@@ -147,6 +148,6 @@ export function leaveFilm(){
   film.on=film.playing=false;S.shadowDirty=true;
 }
 export function resetFilm(){
-  leaveFilm();W.watch=null;history.length=0;bytes=0;last=-1;
+  leaveFilm();liveBed=null;W.watch=null;history.length=0;bytes=0;last=-1;
   shapes=new WeakMap();pages=[[],[]];dirty.forEach(set=>set.clear());
 }

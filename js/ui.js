@@ -42,7 +42,7 @@ export function setStressView(on, silent = true) {
 // ───────────────────────── pause & input helpers
 export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
-export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.clearTouch(); wheelClose(false); }
+export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.setsDrag = build.hold = false; build.tap = null; S.clearTouch(); wheelClose(false); }
 export function onPause() { showPage('play'); refreshBrief(); clearInput(); clearTimeout(tabT); tabT = 0; silenceLoops(); if (S.replay) toggleReplay(); }
 addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
 document.addEventListener('visibilitychange', () => {
@@ -198,7 +198,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   if (c === 'Escape' && on) { S.freeLook = false; if (document.pointerLockElement) document.exitPointerLock(); startEl.style.display = 'grid'; onPause(); }
   else if (c === 'KeyR' && on) hooks.reset();
   else if (c === 'Tab') { if (on && S.mode === 'foot' && !S.weapon && !build.on) { S.power = S.power >= 4 ? .5 : S.power * 2; tone('square', 500 + S.power * 120, 420, .05, .03); } else if (on && build.on && build.free) sandNext(); }   // the hammer's strength: half, one, two, four times
-  else if (c === 'KeyC') { S.autoCine = !S.autoCine; say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
+  else if (c === 'KeyC') { S.autoCine = !S.autoCine; save(); say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') S.statsOn = !S.statsOn;
   else if (c === 'KeyL') { setTod(S.tod + 1); S.torch = S.tod === 2; save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }   // the torch comes on with the night
   else if (c === 'KeyP' && on) { S.view = (S.view + 1) % VIEWS.length; say('VIEW: ' + VIEWS[S.view].toUpperCase(), 1.4); tone('square', 700, 900, .05, .03); drawBar(); }
@@ -463,12 +463,13 @@ export function drawHud() {
       + M.targets.map(T => T.lose ? `<span class="keep">${T.name} ${Math.max(0, Math.round(100 - T.pct / T.lose * 100))}%</span>` : `<span${T.done ? ' class="done"' : ''}>${T.name}${T.done || T.pct < .02 ? '' : ' ' + Math.round(T.pct / T.need * 100) + '%'}</span>`).join('')
       + (M.war ? `<span class="keep">Yours ${(hero.hp > 0 ? 1 : 0) + mates.filter(m => !m.st).length + M.resB}</span><span class="keep">Theirs ${getNpcN() + M.resR + M.redQ}</span>` : '') + (M.c && M.c.titan ? '<span>Titan</span>' : '') + (M.ammo >= 0 ? `<span${M.ammo ? '' : ' class="warn"'}>${M.ammo} left</span>` : '');
   }
+  for (const [id,on] of [['oCine',S.autoCine],['oMusic',S.musicOn],['oGlow',S.glowOn]]) hudQ(id).setAttribute('aria-pressed',String(on));
   oCineEl.classList.toggle('on', S.autoCine); hudQ('oGlow').classList.toggle('on', S.glowOn); hudQ('oMusic').classList.toggle('on', S.musicOn); hudQ('oTod').textContent = TOD[S.tod].name;
   drawBar();
 }
 
 for (const id of ['opts', 'sets', 'help', 'helpT']) hudQ(id).addEventListener('click', e => e.stopPropagation());
-oCineEl.addEventListener('click', () => { S.autoCine = !S.autoCine; drawHud(); });
+oCineEl.addEventListener('click', () => { S.autoCine = !S.autoCine; save(); drawHud(); });
 hudQ('oMusic').addEventListener('click', () => { S.musicOn = !S.musicOn; save(); drawHud(); });
 hudQ('oGlow').addEventListener('click', () => { S.glowOn = !S.glowOn; if (S.glowOn && !R.post) initPost(); save(); drawHud(); });
 hudQ('oTod').addEventListener('click', () => { setTod(S.tod + 1); S.torch = S.tod === 2; save(); drawHud(); });
@@ -478,11 +479,12 @@ export function syncSettingsUI() {
   sSensEl.value = String(settings.sens); sSensVEl.textContent = settings.sens.toFixed(1) + '×';
   sInvYEl.checked = settings.invY;
   sVolEl.value = String(settings.vol); sVolVEl.textContent = Math.round(settings.vol * 100) + '%';
+  sMuteEl.setAttribute('aria-pressed',String(settings.mute));
   sMuteEl.classList.toggle('on', settings.mute); sMuteEl.textContent = settings.mute ? 'Muted' : 'Mute';
   setsEl.classList.toggle('muted', settings.mute);
 }
 for (const ev of ['mousedown', 'pointerdown', 'touchstart']) setsEl.addEventListener(ev, e => { S.setsDrag = true; e.stopPropagation(); });
-for (const ev of ['mouseup', 'pointerup', 'touchend', 'touchcancel']) addEventListener(ev, () => { if (S.setsDrag) setTimeout(() => { S.setsDrag = false; }, 0); });
+for (const ev of ['mouseup', 'pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) addEventListener(ev, () => { if (S.setsDrag) setTimeout(() => { S.setsDrag = false; }, 0); });
 sSensEl.addEventListener('input', () => { settings.sens = clampv(+sSensEl.value || 1, .2, 3); syncSettingsUI(); save(); });
 sInvYEl.addEventListener('change', () => { settings.invY = !!sInvYEl.checked; syncSettingsUI(); save(); });
 sVolEl.addEventListener('input', () => { settings.vol = clampv(+sVolEl.value, 0, 1); applyVolume(); syncSettingsUI(); save(); });
@@ -495,6 +497,7 @@ function showPage(id) {
     hudQ(b.dataset.page).hidden = !selected;
   }
 }
+showPage('play');
 hudQ('sections').onclick = e => { if (e.target.dataset.page) showPage(e.target.dataset.page); };
 hudQ('cascade').onclick = () => {
   showPage('play'); S.menuTab = 'act';
@@ -547,7 +550,7 @@ export function drawMenu() {
     if (selected && !hudQ('play').hidden) selected.scrollIntoView({block:'nearest'});
   });
   const free = S.menuTab === 'free';
-  for (const b of tabEl.children) b.classList.toggle('on', b.dataset.t === S.menuTab);
+  for (const b of tabEl.children) { b.classList.toggle('on', b.dataset.t === S.menuTab); b.setAttribute('aria-pressed',String(b.dataset.t === S.menuTab)); }
   scenesEl.classList.toggle('free', free);
   if (S.menuTab === 'act') {
     const mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`, on = S.actC || S.camp < 0 && S.level === ACTV[S.act].site ? S.act : -1;
@@ -587,7 +590,8 @@ const padMenu = d => {
   const list = [...startEl.querySelectorAll('button:not([disabled])')].filter(b => b.offsetWidth);
   if (!list.length) return;
   if (padFocus) padFocus.style.outline = '';
-  padFocus = list[(list.indexOf(padFocus) + d + list.length) % list.length]; padFocus.style.outline = '2px solid #ffb020'; padFocus.scrollIntoView({ block: 'nearest' });
+  const index = list.indexOf(padFocus);
+  padFocus = list[index<0 ? (d<0 ? list.length-1 : 0) : (index + d + list.length) % list.length]; padFocus.style.outline = '2px solid #ffb020'; padFocus.scrollIntoView({ block: 'nearest' });
 };
 const padBusy = () => { if (S.replay) { toggleReplay(); return true; } if (S.cine) { endCine(); return true; } return S.wheel; };
 addEventListener('gamepadconnected', () => say('CONTROLLER CONNECTED', 1.6));
@@ -662,7 +666,7 @@ if (touchUI) {
       if (t.identifier === fireId) { fireId = null; S.tHold = S.firing = false; }
       if (t.identifier === tapId) {   // in build mode a short tap on the ground builds there
         tapId = null;
-        if (build.on && performance.now() - tapT < 320 && Math.hypot(t.clientX - tapX, t.clientY - tapY) < 14) build.tap = [t.clientX / innerWidth * 2 - 1, 1 - t.clientY / innerHeight * 2];
+        if (e.type === 'touchend' && build.on && performance.now() - tapT < 320 && Math.hypot(t.clientX - tapX, t.clientY - tapY) < 14) build.tap = [t.clientX / innerWidth * 2 - 1, 1 - t.clientY / innerHeight * 2];
       }
     }
   };
@@ -683,7 +687,7 @@ if (touchUI) {
   }, { passive: false });
   let swId = null, swX = 0, swY = 0, swT = 0;   // the swap button: a tap is the next weapon, a hold opens the wheel and the finger then steers it
   document.addEventListener('touchmove', e => { if (swId !== null && wh.on) for (const t of e.changedTouches) if (t.identifier === swId) { const k = 680 / wheelEl.clientWidth; wheelAim((t.clientX - swX) * k, (t.clientY - swY) * k); } }, { passive: true });
-  const swUp = e => { for (const t of e.changedTouches) if (t.identifier === swId) { swId = null; if (swT) { clearTimeout(swT); swT = 0; cycle(1); } else wheelClose(e.type === 'touchend'); } };
+  const swUp = e => { for (const t of e.changedTouches) if (t.identifier === swId) { swId = null; if (swT) { clearTimeout(swT); swT = 0; if(e.type==='touchend')cycle(1); } else wheelClose(e.type === 'touchend'); } };
   document.addEventListener('touchend', swUp); document.addEventListener('touchcancel', swUp);
   let barK = '';
   const barPick = e => {   // the slot under the finger is chosen, on a tap or as the finger slides along the row
