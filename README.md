@@ -209,6 +209,18 @@ earlier step exactly (11,173, 732, 64, 0), with the tower blown apart first; sta
 the player on the roof, in the clear; on a lot of 182,481 blocks it took about 100 ms. Not tried by hand or on a
 touch screen.
 
+**A link to your lot (added 2026-12-11).** On the Sandbox, O with the builder open, or the link button after the
+bin, copies a web address that carries the whole lot: the list of what you put down, packed and written into the
+part of the address after `#lot=`. Whoever opens it lands on the Sandbox with your lot built. Nothing is uploaded
+and nothing is kept anywhere but in the address itself; the part after the # is not sent to the server. If the
+browser opening it already holds a lot of its own, it asks before putting yours in its place. A small lot makes a
+short address (36 things: 169 characters); the largest lot the Sandbox allows makes one of about 74,000 characters,
+which some chat apps will cut short, and the game says so when the address passes 6,000. A link that has been cut
+or mangled is refused with a message and changes nothing. Checked by script: the round trip gives back the same
+list exactly at both sizes; six kinds of broken code and a 20 MB decompression bomb are refused; a list with
+numbers out of range builds nothing and one made of the biggest cube 24,000 times over fills the lot to its limit
+and stops, both without an error. Not tried by hand, between two real devices, or pasted through a chat app.
+
 **A fight of your own.** On the Sandbox the row has a twelfth thing, **Defenders** (the = key; Tab steps through
 them): six soldiers, a gun on a post of its own, a tank that patrols a square from where you put it, and three
 allies who fight on your side. While you build they are only figures in a box, red for theirs and blue for yours.
@@ -327,6 +339,7 @@ The last site in Free play. A farmhouse stands in a fenced yard out in the deser
 - **What finishes one:** the head, a blast close by or level with it, falling masonry, or about three seconds of fire. The edge of a blast takes one leg or both from those still standing and finishes those already on the ground. What falls keeps the wounds it had.
 - **Traps:** B (or the Build button) opens build mode, with the same cash rules as Last stand: 200 to start, 5 a kill and a bonus for each wave. The gun post, wall and mine are as before. A **fuel drum** (25) goes up when it is shot, or when something claws at it. A **fire pit** (45) is a tray of lava 2.6 m across: whatever walks through it burns, runs on alight for three seconds and drops, and it sets light to timber beside it. Both can also be built in Last stand.
 - **Losing:** each one within arm's reach takes 7 from your hull about once a second, and however many have hold of you no more than three bites land in a second. Surrounded and standing still you last about five seconds. The hull comes back when nothing has touched you for four seconds.
+- **At a wall (changed 2026-12-11):** one that drags itself props itself up with its arms held most of a metre out in front, and all a wall ever stopped was the one point at its hips, so at a wall its arms and head were drawn through to the far side, and one that died there lay through it. Now it rears up against whatever is in front of it, as far as it has to, with its arms raised up the face of the wall, and a body goes down in the nearest direction that has room for it. How they move, where a shot lands on them and how fast they break in are unchanged. Measured from what is actually drawn, on twelve of them sent at a walled box: before, 26 of 260 heads and 117 of 511 arms of those on the ground were on the far side of wall that was still standing, and 12 to 25% of the parts of bodies; after, none of 397 heads, 794 arms or 397 legs, and none of 117 body parts. The arms of those still on their feet do still reach through a wall they are clawing at (about one sample in five); that is as it was. Seen in a screenshot, not in play.
 
 The site sets the hour to dusk when you arrive and gives your own setting back when you leave; L still changes it.
 

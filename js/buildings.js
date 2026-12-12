@@ -624,6 +624,21 @@ export const SBOX = { ops: [], max: 24000, fight: false,
 try { const a = JSON.parse(localStorage.getItem('voxsand') || '[]'); if (Array.isArray(a) && a.length % 5 === 0 && a.length <= SBOX.max * 5 && a.every(Number.isInteger)) SBOX.ops = a; } catch (e) {}
 let keepT = 0;
 export function sandKeep() { clearTimeout(keepT); keepT = setTimeout(() => { try { localStorage.setItem('voxsand', JSON.stringify(SBOX.ops)); } catch (e) {} }, 400); }
+// A lot as a link: the list as 16-bit numbers, deflated, in the letters an address takes. The first letter is the format.
+export async function sandCode() {
+  const z = new Uint8Array(await new Response(new Blob([Int16Array.from(SBOX.ops)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  let s = ''; for (let i = 0; i < z.length; i++) s += String.fromCharCode(z[i]);
+  return 'a' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export async function sandRead(code) {   // the list a link carries, or null. It comes from anyone, so it is read no further than a full list is long
+  try {
+    if (code[0] !== 'a' || code.length > 400000) return null;
+    const z = Uint8Array.from(atob(code.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const rd = new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), out = new Uint8Array(SBOX.max * 10); let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; if (n + value.length > out.length) { rd.cancel(); return null; } out.set(value, n); n += value.length; }
+    return n && n % 10 === 0 ? Array.from(new Int16Array(out.buffer, 0, n >> 1)) : null;
+  } catch (e) { return null; }
+}
 export function sandFits(p, x, z) {   // a building wants bare ground under all of it
   if (x < 3 || z < 3 || x + p.bx > W.NX - 4 || z + p.bz > W.NZ - 4) return false;
   for (let b = 0; b < p.bz; b++) for (let a = 0; a < p.bx; a++) if (W.mat[idx(x + a, 0, z + b)] || colTop(x + a, z + b)) return false;

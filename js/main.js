@@ -20,7 +20,7 @@ import {
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
 import { solve, solveAll, chunks, stepChunks } from './physics.js';
-import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits } from './buildings.js';
+import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits, sandRead, sandKeep } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
   hammer, gun, sgun, mgun, hands, radio, uplink, cosmic, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
@@ -255,6 +255,12 @@ resize();
 if (S.glowOn) initPost();
 setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else if (S.menuTab === 'act') setActivity(S.act); else setLevel(0);
+if (location.hash.startsWith('#lot=')) sandRead(location.hash.slice(5)).then(a => {   // a shared Sandbox lot in the address: it is asked for before it takes the place of the one kept here
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!a) { say('THAT LINK DOES NOT HOLD A LOT', 3); return; }
+  if (SBOX.ops.length && !confirm('Open the shared Sandbox lot? It takes the place of the one kept in this browser.')) return;
+  SBOX.ops = a; sandKeep(); S.menuTab = 'act'; setActivity(ACTV.findIndex(x => SCENES[x.site].sand));
+});
 requestAnimationFrame(frame);
 
 // ───────────────────────── console / test hooks (100% backward-compatible window.DEMO)

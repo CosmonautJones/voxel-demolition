@@ -9,7 +9,7 @@ import { scene, camera } from './render.js';
 import { tone, boom, sample, voice } from './audio.js';
 import { W, LS, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
-import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, GARR, SBOX, sandDo, sandFits, sandKeep } from './buildings.js';
+import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, GARR, SBOX, sandDo, sandFits, sandKeep, sandCode } from './buildings.js';
 import { explode, aimP, aimD, aim, shots, shoot, charges, detQueue, manRay } from './weapons.js';
 import { jet, jetModel, boardJet, jetCrash, bruteToggle, tankToggle, bruteCarve, tankGeo, tankParts, blocked } from './vehicles.js';
 import { titan, titanSpawn } from './ai.js';
@@ -244,7 +244,16 @@ function fling(k, o, lx, ly, rest, dx, dz, pw) {   // part k comes off the one a
 
 function zomDown(o, dx, dz, pw, head, burnt) {   // it is finished: what is left of it goes over where it stood, wounds and all
   if (zdead.length >= 40) zdead.shift();
-  zdead.push({ x: nP[o], y: nP[o + 1], z: nP[o + 2], yaw: nP[o + 3], ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
+  // It goes down where there is room for it: the way it was sent if that is clear, or else the nearest way round that is.
+  // Laid out it is 1.8 m long (one that dragged itself: a metre ahead of its hips, most of one behind), and it used to lie through any wall it died beside
+  const x = nP[o], y = nP[o + 1], z = nP[o + 2]; let yaw = nP[o + 3];
+  const room = (ax, az, n) => { for (let k = .5; k <= n; k += .25) if (solidW(x + ax * k, y + .3, z + az * k)) return false; return true; };
+  for (let t = 0; t < 8; t++) {
+    const a = (t & 1 ? -1 : 1) * ((t + 1) >> 1) * .7854, c = Math.cos(a), sn = Math.sin(a);
+    if (nP[o + 14] & 3) { const fx = -Math.sin(yaw + a), fz = -Math.cos(yaw + a); if (room(fx, fz, 1) && room(-fx, -fz, .75)) { yaw += a; break; } }
+    else { const ex = dx * c - dz * sn, ez = dx * sn + dz * c; if (room(ex, ez, 1.75)) { dx = ex; dz = ez; break; } }
+  }
+  zdead.push({ x, y, z, yaw, ax: dz, az: -dx, ang: 0, w: 2 + pw, bits: nP[o + 14], head, t: 8, f: nP[o + 17], burnt: !!burnt });
 }
 
 // What a blow does to one of them. 1: it is wounded and comes on. 2: it is down and has left its body. 3: it is blown apart.
@@ -324,7 +333,7 @@ function zomThink(i, q, dt, air) {   // one of them moves; false when the fire h
   nP[o] = x; nP[o + 1] = y; nP[o + 2] = z; return true;
 }
 
-function zParts(bits, head) { zPut((bits & 16 ? 1 : 0) | (bits & 32 ? 2 : 0), _gm); if (head) zPut(4, _gm); if (!(bits & 4)) zPut(5, _gm); if (!(bits & 8)) zPut(6, _gm); }
+function zParts(bits, head, am = _gm) { zPut((bits & 16 ? 1 : 0) | (bits & 32 ? 2 : 0), _gm); if (head) zPut(4, _gm); if (!(bits & 4)) zPut(5, am); if (!(bits & 8)) zPut(6, am); }
 function zPut(k, m) { const Mh = ZALL[k], n = zN[k]++, C = Mh.instanceColor.array, c = k < 4 ? _zs : k < 7 ? _zk : _zl; Mh.setMatrixAt(n, m); C[n * 3] = c[0]; C[n * 3 + 1] = c[1]; C[n * 3 + 2] = c[2]; }
 
 function zomDraw(dt) {   // the walking and the fallen, each drawn from the parts it still has
@@ -333,11 +342,23 @@ function zomDraw(dt) {   // the walking and the fallen, each drawn from the part
     const o = i * NS, x = nP[o], y = nP[o + 1], z = nP[o + 2], yaw = nP[o + 3], bits = nP[o + 14], crawl = bits & 3, pace = nP[o + 13], mv = pace > 0 ? 1 : 0, busy = pace < 0 ? 1 : 0;
     const ph = now * (crawl ? 5 : 3.2 + pace * 2) + i * 1.7, c = Math.cos(yaw), sn = Math.sin(yaw), sc = zLook(nP[o + 17], nP[o + 12] > 0, 0);
     _gy.setFromAxisAngle(UPV, yaw); _gs.setScalar(sc);
-    _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, (crawl ? -.5 : -.16) - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
+    // Where it stands is one point at its hips, and that is all a wall stops. One on the ground props itself up with its arms
+    // held most of a metre out in front, so at a wall they and its head were drawn through to the far side. Now it rears up
+    // against what is in front of it, as far as it has to: back off its elbows, arms raised up the face of the wall.
+    let up = 0;
+    if (crawl) {
+      const arm = (bits & 12) !== 12, met = u => { const t = .6 - .65 * u, st = Math.sin(t) * sc, ct = Math.cos(t) * sc, a = 1.5 * u - t, ca = Math.cos(a) * sc, sa = Math.sin(a) * sc;
+        if (arm) for (let f = .7; f > 0; f -= .2) { const d = .5 * st + f * ca, h = y + .16 + .5 * ct + f * sa, ax = x - sn * d, az = z - c * d, lx = c * .25 * sc, lz = sn * .25 * sc; if (solidW(ax + lx, h, az - lz) || solidW(ax - lx, h, az + lz)) return true; }
+        for (let k = .25; k < 1.05; k += .25) { const d = .12 * ct + k * st; if (solidW(x - sn * d, y + .16 + k * ct - .12 * st, z - c * d)) return true; }
+        return false; };
+      while (up < .99 && met(up)) up += .1;
+    }
+    _gq.copy(_gy).multiply(_zq.setFromAxisAngle(XV, (crawl ? .65 * up - .5 : -.16) - .07 * Math.sin(ph * (crawl ? 1 : 2)) * mv - .14 * Math.sin(now * 13 + i) * busy)).multiply(_zq.setFromAxisAngle(ZV, .09 * Math.sin(ph) * (mv || busy ? 1 : .3)));
     _gm.compose(_gp.set(x, y + (crawl ? .16 : .8 * sc + Math.abs(Math.cos(ph)) * .03 * mv), z), _gq, _gs).multiply(_gl.makeTranslation(0, -.8, 0));
-    zParts(bits, 1);
+    zParts(bits, 1, up ? _gl.makeRotationX(1.5 * up).setPosition(0, 1.3 * (1 - Math.cos(1.5 * up)), -1.3 * Math.sin(1.5 * up)).premultiply(_gm) : _gm);   // the arms turn up at the shoulder
+    const tuck = crawl && !up && (solidW(x + sn * .7, y + .3, z + c * .7) || solidW(x + sn * .4, y + .3, z + c * .4));   // no room behind it: the leg is drawn folded under it and not through the wall
     for (let s = -1; s < 2; s += 2) if (!(bits & (s < 0 ? 1 : 2)))   // a leg it still has walks, or trails behind one that drags itself
-      zPut(7, _gl.compose(_gp.set(x + s * .1 * sc * c, y + (crawl ? .14 : .8 * sc), z - s * .1 * sc * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? -1.45 : s * Math.sin(ph) * .55 * mv)), _gs));
+      zPut(7, _gl.compose(_gp.set(x + s * .1 * sc * c, y + (crawl ? .14 : .8 * sc), z - s * .1 * sc * sn), _zq2.copy(_gy).multiply(_zq.setFromAxisAngle(XV, crawl ? (tuck ? 1.45 : -1.45) : s * Math.sin(ph) * .55 * mv)), _gs));
   }
   for (let i = zdead.length - 1; i >= 0; i--) {
     const b = zdead[i]; if ((b.t -= dt) <= 0) { zdead.splice(i, 1); continue; }
@@ -734,6 +755,16 @@ export function sandClear() {   // the Sandbox emptied for good. Asked twice, be
   if (!SCENES[S.level].sand) return;
   const now = performance.now(); if (now - clrT > 3000) { clrT = now; hooks.say(touchUI ? 'TAP IT AGAIN TO EMPTY THE WHOLE LOT' : 'K AGAIN EMPTIES THE WHOLE LOT', 2.6); return; }
   clrT = 0; SBOX.ops.length = und.length = 0; sandKeep(); hooks.reset();
+}
+export function sandShare() {   // the lot as a link, on the clipboard. Whoever opens it is asked before it takes the place of their own
+  if (!SCENES[S.level].sand || mission.on) return;
+  if (!SBOX.ops.length) { hooks.say('NOTHING TO SHARE YET', 1.6); return; }
+  sandCode().then(c => {
+    const url = location.origin + location.pathname + '#lot=' + c;
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(
+      () => hooks.say(url.length > 6000 ? 'LINK COPIED. IT IS A LONG ONE: SOME APPS WILL CUT IT SHORT' : 'LINK TO THIS LOT COPIED', 2.6),
+      () => { prompt('Copy this link to share the lot', url); });
+  }, () => hooks.say('THIS BROWSER CANNOT MAKE THE LINK', 2.6));
 }
 export function sandUndo() {   // the last stroke taken back: the list is cut to where it stood and the lot is built from it again, so what was wrecked stands again too
   if (!SCENES[S.level].sand || mission.on) return;
