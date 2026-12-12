@@ -54,16 +54,22 @@ export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), ne
       if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8*(1.-uMoon));}
       c+=uDisc*smoothstep(.9993,.9997,s);
       if(uMoon>.5){
-        vec2 p=(n.xy-vec2(-.34,.265))/.104;
-        float r=dot(p,p);
-        if(n.z<0. && r<1.){
-          vec3 v=vec3(p,sqrt(1.-r));
-          vec2 uv=p*3.+v.z;
+        // Intersect the view ray with Earth so its normals and the Sun share world space.
+        vec3 center=vec3(-.34,.265,-sqrt(1.-.34*.34-.265*.265));
+        float along=dot(n,center);
+        vec3 offset=(along*n-center)/.104;
+        float r=dot(offset,offset);
+        if(along>0. && r<1.){
+          float facing=sqrt(1.-r);
+          vec3 normalEarth=offset-facing*n;
+          vec2 uv=normalEarth.xy*3.+normalEarth.z;
           float land=smoothstep(.48,.56,vn(uv)+.18*vn(uv*4.)-.09);
           vec3 earth=mix(vec3(.024,.19,.54),vec3(.18,.35,.21),land);
           float cloud=vn(uv*vec2(1.8,5.)+vn(uv*3.)*1.7);
           earth=mix(earth,vec3(.95),smoothstep(.53,.78,cloud));
-          c=earth*(.08+max(0.,dot(v,normalize(vec3(.9,.42,.4))))*2.)+vec3(.12,.44,1.)*pow(1.-v.z,3.);
+          float daylight=dot(normalEarth,uSun);
+          float rim=pow(1.-facing,3.)*smoothstep(-.12,.16,daylight);
+          c=earth*(.009+2.*max(0.,daylight))+vec3(.12,.44,1.)*rim;
         }
       }
       gl_FragColor=vec4(c,1.);
