@@ -527,7 +527,14 @@ against 42 to 55 before; the two frames of a tower letting go were 19 to 30 ms a
 hanging after any run, on that site or on the five others and two activities where it was counted. What is left over
 25 ms is a single look that takes in two or three towers at once (23 to 38 ms, four frames in 1,800); splitting one
 was not tried, because a structure that changed between its halves could be passed over. Script time in a hidden
-pane; not measured in a visible window, and nobody has played it.
+pane.
+
+**The same ten blasts in a visible window** (Chrome, 1305 x 825, a 60 Hz display, frames counted as the browser
+drew them over 10.5 seconds, one blast a second). The engine as it stood before these solver changes (`d78dec7`),
+four runs: longest frame 83, 50, 83 and 50 ms, and 4, 0, 2 and 2 frames over 50 ms. This version, two runs: longest
+frame 33 ms both times, which is one missed refresh, 3 and 1 frames over 20 ms, none over 34, 59.7 and 59.9 frames a
+second. The look over two or three towers at once did not cost more than that one refresh in either run, so it is
+left whole. One machine, one site, a script setting off the blasts; nobody has played it.
 
 ## Known limits
 
