@@ -301,13 +301,26 @@ export function kick(c, lift = .45) {
 }
 
 export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
+  const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(M, 1));   // its own copy of the cube, so the surface detail knows each voxel's material
+  const mesh = new THREE.InstancedMesh(geo, solidMat, n);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
+  mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
+  mesh.quaternion.copy(q); mesh.position.copy(o);
+  scene.add(mesh);
+  const c = { mesh, n, L, M, H: Hh, mass: 0, r: 0, invI: new THREE.Matrix3(),
+    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0, id: 0 };
+  recenter(c);
+  chunks.push(c); return c;
+}
+
+// Preserve every surviving voxel's world position and instantaneous velocity.
+function recenter(c) {
+  const {n,L,M,mesh} = c, A = mesh.instanceMatrix.array;
   let mx = 0, my = 0, mz = 0, mass = 0;
   for (let k = 0; k < n; k++) { const m = DENS[M[k]]; mass += m; mx += m * L[k * 3]; my += m * L[k * 3 + 1]; mz += m * L[k * 3 + 2]; }
   mx /= mass; my /= mass; mz /= mass;
   // exact inertia tensor of the voxel set about its centre of mass
   let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0, r2 = 0; const self = VS * VS / 6;
-  const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(M, 1));   // its own copy of the cube, so the surface detail knows each voxel's material
-  const mesh = new THREE.InstancedMesh(geo, solidMat, n), A = mesh.instanceMatrix.array;
   for (let k = 0; k < n; k++) {
     const x = (L[k * 3] -= mx), y = (L[k * 3 + 1] -= my), z = (L[k * 3 + 2] -= mz), m = DENS[M[k]], a = k * 16;
     const d2 = x * x + y * y + z * z; if (d2 > r2) r2 = d2;
@@ -315,13 +328,14 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
     ixy -= m * x * y; ixz -= m * x * z; iyz -= m * y * z;
     A[a] = A[a + 5] = A[a + 10] = A[a + 15] = 1; A[a + 12] = x; A[a + 13] = y; A[a + 14] = z;
   }
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
-  mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
-  mesh.quaternion.copy(q); mesh.position.set(mx, my, mz).applyQuaternion(q).add(o);
-  scene.add(mesh);
-  const c = { mesh, n, L, M, H: Hh, mass, r: Math.sqrt(r2) + VS, invI: new THREE.Matrix3().set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert(),
-    vel: new THREE.Vector3(), om: new THREE.Vector3(), gen, age: 0, rest: 0, dv: 0, dead: false, ph: 0, id: 0 };
-  chunks.push(c); return c;
+  c.mass = mass;
+  c.r = Math.sqrt(r2) + VS;
+  c.invI.set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert();
+  const shift = queryPoint.set(mx,my,mz).applyQuaternion(mesh.quaternion);
+  mesh.position.add(shift);
+  c.vel.add(queryDir.crossVectors(c.om,shift));
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.boundingSphere = null;
 }
 
 export function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
@@ -378,6 +392,68 @@ function chunkRemove(c, k) {
   }
   c.n = last; c.mesh.count = last; c.mesh.instanceMatrix.needsUpdate = true; c.mesh.instanceColor.needsUpdate = true; c.mesh.geometry.attributes.aMat.needsUpdate = true;
 }
+// Transform the segment once per candidate. Test actual cubes, including gaps,
+// without touching render matrices (which may still describe the last frame).
+const queryPoint = new THREE.Vector3(), queryDir = new THREE.Vector3(), queryQ = new THREE.Quaternion();
+const extent = HALF + 1e-6;
+export function rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit) {
+  if (!chunks.length || maxT < 0) return hit;
+  let end = hit < 0 ? maxT : hit;
+  const len2 = dx*dx + dy*dy + dz*dz;
+  for (const c of chunks) {
+    if (c.dead || !c.n) continue;
+    const o = queryPoint.set(ox,oy,oz).sub(c.mesh.position);
+    const t = len2 ? clampv(-(o.x*dx+o.y*dy+o.z*dz)/len2,0,end) : 0;
+    if ((o.x+t*dx)**2+(o.y+t*dy)**2+(o.z+t*dz)**2 > c.r*c.r) continue;
+    queryQ.copy(c.mesh.quaternion).invert();
+    o.applyQuaternion(queryQ);
+    const d = queryDir.set(dx,dy,dz).applyQuaternion(queryQ);
+    // Finite reciprocals avoid NaN on a face parallel to the segment.
+    const ix = 1/(d.x || 1e-30), iy = 1/(d.y || 1e-30), iz = 1/(d.z || 1e-30);
+    const hx = Math.sign(ix)*extent, hy = Math.sign(iy)*extent, hz = Math.sign(iz)*extent;
+    const L = c.L;
+    for (let i=0; i<c.n*3; i+=3) {
+      const x=L[i]-o.x, y=L[i+1]-o.y, z=L[i+2]-o.z;
+      const enter=Math.max(0,(x-hx)*ix,(y-hy)*iy,(z-hz)*iz);
+      if (enter>end || enter>Math.min((x+hx)*ix,(y+hy)*iy,(z+hz)*iz)) continue;
+      end=hit=enter;
+      if (!hit) return 0;
+    }
+  }
+  return hit;
+}
+
+const movingHits = {broken:0, damaged:0};
+export function damageChunks(x,y,z,r,power,kick,seed,brokenByMat,hitsByMat) {
+  movingHits.broken = movingHits.damaged = 0;
+  for (const c of chunks) {
+    if (c.dead || !c.n) continue;
+    const p = queryPoint.set(x,y,z).sub(c.mesh.position);
+    if (p.lengthSq() > (r+c.r)**2) continue;
+    p.applyQuaternion(queryQ.copy(c.mesh.quaternion).invert());
+    const L=c.L, colors=c.mesh.instanceColor, before=c.n;
+    // Walk backwards so swap-removal never processes a voxel twice.
+    for (let k=c.n-1; k>=0; k--) {
+      const i=k*3, d2=(L[i]-p.x)**2+(L[i+1]-p.y)**2+(L[i+2]-p.z)**2;
+      if (d2>=r*r) continue;
+      const f=1-d2/(r*r), dmg=power*f*f*(.55+.9*hash3(seed,k,c.gen)), m=c.M[k];
+      if (dmg>=c.H[k]) {
+        brokenByMat[m]++; movingHits.broken++;
+        chunkShed(c,k,2.5*kick,.55);
+        chunkRemove(c,k);
+      } else {
+        hitsByMat[m]++; movingHits.damaged++;
+        c.H[k]-=dmg;
+        colors.array[i]*=.8; colors.array[i+1]*=.8; colors.array[i+2]*=.8;
+        colors.needsUpdate=true;
+      }
+    }
+    if (!c.n) removeChunk(c);
+    else if (c.n!==before) { recenter(c); c.rest=0; }
+  }
+  return movingHits;
+}
+
 export function dissolve(c) { for (let k = 0; k < c.n; k++) chunkShed(c, k, 1.5, .8); removeChunk(c); }
 
 export function stamp(c) {

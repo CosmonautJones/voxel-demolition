@@ -19,7 +19,7 @@ import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
-import { solve, solveAll, chunks, stepChunks } from './physics.js';
+import { solve, solveAll, chunks, stepChunks, rayChunks, damageChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits, sandRead, sandKeep } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
@@ -147,7 +147,7 @@ function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.sk
 
 // ───────────────────────── wire upward hooks before any runtime code runs
 Object.assign(hooks, {
-  applyShadows, applyGravity,
+  applyShadows, applyGravity, rayChunks, damageChunks,
   rayLong,
   getSceneExt: () => SCENES[S.level].ext || 27,
   resize,

@@ -257,7 +257,17 @@ export function placeRubble(wx, wy, wz, r, g, b, m = RUB) {   // m: what it land
   if (addVox(idx(x, y, z), m, HP0[m], r, g, b) && m === SAND) matter.adopt(idx(x, y, z));
 }
 
-export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
+// Clip only the static query. Detached bodies can travel beyond the grid bounds.
+export function raycast(ox,oy,oz,dx,dy,dz,maxT,lim) {
+  const hit = gridRay(ox,oy,oz,dx,dy,dz,maxT,lim);
+  return hooks.rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit);
+}
+export function rayLong(ox,oy,oz,dx,dy,dz,maxT) {
+  const hit = gridLong(ox,oy,oz,dx,dy,dz,maxT);
+  return hooks.rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit);
+}
+
+function gridRay(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
   const NX = W.NX, NZ = W.NZ, yUse = W.yUse, mat = W.mat;
   let x = Math.floor(ox * INV), y = Math.floor(oy * INV), z = Math.floor(oz * INV);
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
@@ -273,12 +283,12 @@ export function raycast(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides
   return -1;
 }
 
-export function rayLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
+function gridLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
   let t0 = 0, t1 = maxT;
   if (dx) { const a = -ox / dx, b = (W.NX * VS - ox) / dx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (ox < 0 || ox > W.NX * VS) t1 = -1;
   if (dz) { const a = -oz / dz, b = (W.NZ * VS - oz) / dz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (oz < 0 || oz > W.NZ * VS) t1 = -1;
   if (dy > 0) t1 = Math.min(t1, (NY * VS - oy) / dy); else if (dy < 0 && oy > NY * VS) t0 = Math.max(t0, (NY * VS - oy) / dy);
-  if (t1 > t0) { t0 += 1e-4; const t = raycast(ox + dx * t0, oy + dy * t0, oz + dz * t0, dx, dy, dz, t1 - t0, 1400); if (t >= 0) return t0 + t; }
+  if (t1 > t0) { t0 += 1e-4; const t = gridRay(ox + dx * t0, oy + dy * t0, oz + dz * t0, dx, dy, dz, t1 - t0, 1400); if (t >= 0) return t0 + t; }
   const tg = dy < 0 ? -oy / dy : -1;
   return tg >= 0 && tg <= maxT ? tg : -1;
 }
@@ -328,11 +338,12 @@ export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { /
       const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
     }
   }
-  if (broken) {
-    S.structDirty = true;
+  const moving = hooks.damageChunks(px,py,pz,R,Pw,kick,seed,matCnt,hitCnt);
+  if (broken) S.structDirty = true;
+  if (broken || moving.broken) {
     playMatBatch(matCnt, { x: px, y: py, z: pz }, clampv(Pw / 400, 0.35, 1.2));
-  } else if (damaged) {
+  } else if (damaged || moving.damaged) {
     playMatBatch(hitCnt, { x: px, y: py, z: pz }, clampv(Pw / 600, 0.25, 0.7));
   }
-  return broken;
+  return broken + moving.broken;
 }
