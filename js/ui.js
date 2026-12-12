@@ -15,7 +15,7 @@ import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
 import { titan, titanSpawn, eng, engineer } from './ai.js';
-import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, sandNext, sandClear, sandFight, dropFlare, mates, squad, squadOrder } from './mission.js';
+import { vehicles, sapM, nP, getNpcN, buildToggle, buildPlace, sandNext, sandClear, sandUndo, sandFight, dropFlare, mates, squad, squadOrder } from './mission.js';
 
 const hudQ = id => document.getElementById(id);
 const startEl = hudQ('start');
@@ -198,6 +198,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
     else if (c === 'KeyX') dropFlare();
     else if (c === 'KeyB' && S.mode === 'foot' && (!mission.on || mission.waves)) buildToggle();
     else if (c === 'KeyK' && build.on && build.free) sandClear();
+    else if (c === 'Backspace' && build.on && build.free) sandUndo();
     else if (c === 'Enter' && S.mode === 'foot') sandFight();
     else if (c === 'KeyY') squadOrder();
     else if (c === 'KeyU') {
@@ -238,6 +239,7 @@ const ICON = {
   house: svg('M3 11.5L12 4l9 7.5M5.5 10v10h13V10M10 20v-6h4v6'),
   erase: svg('M4 4h16v16H4zM8.5 8.5l7 7M15.5 8.5l-7 7'),
   clear: svg('M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6'),
+  undo: svg('M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'),
   post: svg('M9.5 21V11h5v10M6 21h12M7 11h10V7H7zM15 8.5h6M12 7V3.5'),
   wall: svg('M3 7h18v11H3zM3 12.5h18M9 7v5.5M15 7v5.5M6 12.5V18M12 12.5V18M18 12.5V18'),
   mine: svg('M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2', 'M12 7.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9z'),
@@ -257,7 +259,7 @@ tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 const sandName = () => { const b = SBUILDS[build.item]; return b.gar ? GARR[build.gar].name : b.pre ? PREFAB[build.kind].name : b.name + (build.size > 1 ? ' ×' + build.size : ''); };
 const sandBar = () => BL().map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}" data-k="${KD(i)}"><span style="display:contents${b.c && i !== build.item ? ';color:' + b.c : ''}">${ICON[b.icon]}</span><u>${i > 10 ? '=' : i > 9 ? '-' : (i + 1) % 10}</u>${i === build.item && !b.pre && !b.gar && build.size > 1 ? `<i>×${build.size}</i>` : ''}</span>`).join('')
-  + (SCENES[S.level].sand ? `<span class="slot" data-k="KeyK">${ICON.clear}</span><span class="slot" data-k="Enter">${ICON.blow}</span>` : '') + (touchUI ? '' : `<div class="chips">${hint('Tab', SBUILDS[build.item].pre || SBUILDS[build.item].gar ? 'Next' : 'Size')}${hint('B', 'Done')}${SCENES[S.level].sand ? hint('K', 'Empty') + hint('Enter', 'Fight') : ''}</div>`);
+  + (SCENES[S.level].sand ? `<span class="slot" data-k="Backspace">${ICON.undo}</span><span class="slot" data-k="KeyK">${ICON.clear}</span><span class="slot" data-k="Enter">${ICON.blow}</span>` : '') + (touchUI ? '' : `<div class="chips">${hint('Tab', SBUILDS[build.item].pre || SBUILDS[build.item].gar ? 'Next' : 'Size')}${hint('B', 'Done')}${SCENES[S.level].sand ? hint('Bksp', 'Undo') + hint('K', 'Empty') + hint('Enter', 'Fight') : ''}</div>`);
 
 export function drawBar() {
   const jetOn = S.mode === 'jet', big = S.mode === 'brute', drv = S.mode === 'tank', cl = document.body.classList, job = mission.on && mission.c;

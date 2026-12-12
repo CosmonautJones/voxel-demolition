@@ -198,6 +198,17 @@ it. On the **Sandbox** site what you build is kept, in the browser, as the list 
 again however badly it was wrecked. K twice (or the bin at the end of the row) empties the lot for good. On the
 other sites the builder works the same but nothing is kept: a reset gives the site back as it was made.
 
+**Undo (added 2026-12-11).** On the Sandbox, Backspace with the builder open, or the arrow before the bin, takes
+back the last stroke: one click, or one held-down run of painting, whether it put blocks down or erased them. The
+list is cut back to where it stood and the lot is built from it again, so anything wrecked stands again as well,
+the same as R. You stay where you were, lifted onto whatever has come back round you, and the builder stays open on
+the same thing. It reaches back up to 400 strokes of this visit to the page; a fresh load has nothing to take back.
+Two things it does not bring back: defenders taken off with the eraser, and a lot emptied with K. Checked by
+script: a click, an eleven-block painted run and a tower taken back one at a time gave the block counts of each
+earlier step exactly (11,173, 732, 64, 0), with the tower blown apart first; standing in a wall that came back put
+the player on the roof, in the clear; on a lot of 182,481 blocks it took about 100 ms. Not tried by hand or on a
+touch screen.
+
 **A fight of your own.** On the Sandbox the row has a twelfth thing, **Defenders** (the = key; Tab steps through
 them): six soldiers, a gun on a post of its own, a tank that patrols a square from where you put it, and three
 allies who fight on your side. While you build they are only figures in a box, red for theirs and blue for yours.

@@ -724,7 +724,8 @@ export function buildDo(item, vx, vz, ax) {
 }
 
 // ───────────────────────── the open builder: a brush of blocks or loose matter, whole buildings, an eraser
-const sb = { x: 0, y: 0, z: 0, key: -1, fit: false, last: -1 }; let clrT = 0;
+const sb = { x: 0, y: 0, z: 0, key: -1, fit: false, last: -1, grp: false }; let clrT = 0;
+const und = [];   // how long the Sandbox's list was before each stroke of this visit (a click, or one held-down run of painting)
 export function sandNext() {   // a bigger brush (1, 2, 4, 8 blocks across), or the next building
   const Bd = build; if (SBUILDS[Bd.item].gar) Bd.gar = (Bd.gar + 1) % GARR.length; else if (SBUILDS[Bd.item].pre) Bd.kind = (Bd.kind + 1) % PREFAB.length; else Bd.size = Bd.size >= 8 ? 1 : Bd.size * 2;
   sb.key = -1; tone('square', 520 + Bd.size * 40, 700, .05, .03); hooks.drawBar();
@@ -732,7 +733,17 @@ export function sandNext() {   // a bigger brush (1, 2, 4, 8 blocks across), or 
 export function sandClear() {   // the Sandbox emptied for good. Asked twice, because there is no way back
   if (!SCENES[S.level].sand) return;
   const now = performance.now(); if (now - clrT > 3000) { clrT = now; hooks.say(touchUI ? 'TAP IT AGAIN TO EMPTY THE WHOLE LOT' : 'K AGAIN EMPTIES THE WHOLE LOT', 2.6); return; }
-  clrT = 0; SBOX.ops.length = 0; sandKeep(); hooks.reset();
+  clrT = 0; SBOX.ops.length = und.length = 0; sandKeep(); hooks.reset();
+}
+export function sandUndo() {   // the last stroke taken back: the list is cut to where it stood and the lot is built from it again, so what was wrecked stands again too
+  if (!SCENES[S.level].sand || mission.on) return;
+  let len = SBOX.ops.length; while (und.length && len >= SBOX.ops.length) len = und.pop();   // a stroke the eraser has since emptied is passed over
+  if (len >= SBOX.ops.length) { hooks.say('NOTHING TO TAKE BACK', 1.4); tone('square', 200, 150, .08, .05); return; }
+  SBOX.ops.length = len; sandKeep();
+  const x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw, pitch = pl.pitch, it = build.item, on = build.on;
+  hooks.reset(); pl.x = x; pl.y = y; pl.z = z; pl.yaw = yaw; pl.pitch = pitch;   // you stay where you were,
+  for (let n = 0; n < NY && (solidW(x, pl.y + .2, z) || solidW(x, pl.y + 1, z) || solidW(x, pl.y + 1.7, z)); n++) pl.y += VS;   // on top of whatever has come back round you
+  if (on && !build.on) buildToggle(); build.item = it; hooks.drawBar(); hooks.say('TAKEN BACK', 1); tone('square', 520, 300, .07, .04);
 }
 // The Sandbox's defenders while you are still building: a figure of each where it will stand, in a box of its side's colour
 const marks = [], markGeo = new THREE.BoxGeometry(1, 1, 1), markMat = [0xff4a3a, 0x4a9bff].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .22, depthWrite: false }));
@@ -745,7 +756,7 @@ export function sandMark(n, wx, wz) {
 }
 function sandUnmark(x0, x1, z0, z1) {   // the eraser over a mark takes those defenders off the list
   let k = 0; for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i]; if (m.vx >= x0 - 3 && m.vx <= x1 + 3 && m.vz >= z0 - 3 && m.vz <= z1 + 3) { scene.remove(m.g); marks.splice(i, 1); k++; } }
-  if (k) for (let a = SBOX.ops, i = a.length - 5; i >= 0; i -= 5) if (a[i] === 11 && a[i + 1] >= x0 - 3 && a[i + 1] <= x1 + 3 && a[i + 3] >= z0 - 3 && a[i + 3] <= z1 + 3) a.splice(i, 5);
+  if (k) for (let a = SBOX.ops, i = a.length - 5; i >= 0; i -= 5) if (a[i] === 11 && a[i + 1] >= x0 - 3 && a[i + 1] <= x1 + 3 && a[i + 3] >= z0 - 3 && a[i + 3] <= z1 + 3) { a.splice(i, 5); for (let u = 0; u < und.length; u++) if (und[u] > i) und[u] -= 5; }
   return k;
 }
 export function sandFight() {   // the Sandbox as a battle: what was built stands, and the marks come alive
@@ -755,7 +766,7 @@ export function sandFight() {   // the Sandbox as a battle: what was built stand
   S.sandFight = true; hooks.reset();
 }
 function sandStep() {
-  const Bd = build, it = SBUILDS[Bd.item], tap = Bd.tap, t = aim(tap ? 44 : 34, tap); Bd.tap = null;
+  const Bd = build, it = SBUILDS[Bd.item], tap = Bd.tap, t = aim(tap ? 44 : 34, tap); Bd.tap = null; if (!Bd.hold) sb.grp = false;
   if (t < 0) { ghost.visible = false; Bd.ok = false; return; }
   const px = pl.x * INV, py = pl.y * INV, pz = pl.z * INV;
   if (it.gar) {
@@ -787,7 +798,7 @@ function sandPlace() {
   if (!Bd.ok) { tone('square', 200, 150, .08, .05); return; }
   if (!it.del && LS.m.count > LS.max - (it.pre ? 150000 : 1000)) { hooks.say('NO ROOM FOR MORE BLOCKS', 1.4); return; }
   const n = it.gar ? Bd.gar : it.pre ? Bd.kind : Bd.size, um = it.del && SCENES[S.level].sand ? sandUnmark(sb.x, sb.x + n - 1, sb.z, sb.z + n - 1) : 0, k = sandDo(Bd.item, sb.x, sb.y, sb.z, n); if (um) sandKeep(); if (!k && !um) return;
-  if (k && SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
+  if (k && SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { if (!sb.grp) { sb.grp = true; if (und.push(SBOX.ops.length) > 400) und.shift(); } SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
   S.structDirty = true; nav.fhT = nav.fldT = 0; sb.key = -1;
   const s = it.pre ? PREFAB[n] : null; if (it.gar) { const q = { x: (sb.x + .5) * VS, y: 1, z: (sb.z + .5) * VS }; if (!sample('place', .5, q, .05)) tone('square', 300, 520, .06, .04, q, .05); return; }
   const q = { x: (sb.x + (s ? s.bx : n) / 2) * VS, y: (sb.y + (s ? 4 : n / 2)) * VS, z: (sb.z + (s ? s.bz : n) / 2) * VS };
