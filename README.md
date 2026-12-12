@@ -1,8 +1,22 @@
 # Voxel Demolition
 
-A first-person demolition sandbox in one HTML page and a handful of plain JavaScript modules, with no build step. Walk a voxel city with a sledgehammer, call in an airstrike, fly a strike against a defended enemy base, wake a titan, become an 8 m giant yourself, or hand the job to an AI demolition engineer. Every block is destructible, and what falls is decided by a structural solver rather than scripted animation.
+A first-person demolition sandbox in one HTML page and a handful of plain JavaScript modules, with no build step. Walk a voxel city with a sledgehammer, call in an airstrike, fly a strike against a defended enemy base, wake a titan, become an 8 m giant yourself, or hand the job to an AI demolition engineer. A structural solver decides which sections give way.
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
+
+## Storm
+
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=70#storm) | [Watch gameplay](shots/storm.mp4)
+
+![A chain collapse in Storm](shots/storm.jpg)
+
+Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers and 250,336 voxels. The distant skyline is scenery.
+
+- Toggle stress to inspect weakened supports. Impact speed, mass and material affect how sections break up. The street surface deforms and settled rubble can be hit again.
+- Slow the simulation to half or one-fifth speed. Open replay, drag to orbit, scrub back and choose **Resume here** to try a different approach. The rolling buffer keeps up to 100 snapshots within a memory budget. Dust and sound are transient.
+- Use **Record** to capture up to 30 seconds and save a clip in browsers supporting MediaRecorder. Recording stays on your device.
+
+The solver approximates structural loads and limits active fragments for performance. Mass estimates are gameplay metrics. Dust uses layered particles and glass reflections use a simplified scene.
 
 ## Rift
 

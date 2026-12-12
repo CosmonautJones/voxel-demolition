@@ -110,7 +110,7 @@ export function boom(vol, cutoff, dur, pos = null, rolloff = 0.06) {
   ensureRunning();
   const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
   if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cutoff) || cutoff <= 0) return;
-  const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  const t = AC.currentTime + Math.min(1.5,sp.dist/343), s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   const cf = pos && Number.isFinite(rolloff) && rolloff > 0 ? Math.max(80, cutoff * (0.45 + 0.55 * sp.gain)) : cutoff;
   s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass';
   f.frequency.setValueAtTime(cf, t); f.frequency.exponentialRampToValueAtTime(Math.max(50, cf * .15), t + dur);
@@ -171,7 +171,7 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = steady ? rate : rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
   s.connect(g); g.connect(to); g.connect(revIn);
-  s.start(pos && sp.dist > 60 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0);   // a blast a long way off arrives after the sight of it
+  s.start(pos && sp.dist > 4 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0);   // a blast a long way off arrives after the sight of it
   if (len) { const t = AC.currentTime; g.gain.setValueAtTime(g.gain.value, t + len * .5); g.gain.linearRampToValueAtTime(0, t + len); s.stop(t + len + .02); }
   return true;
 }
@@ -346,7 +346,7 @@ export function playGroan(load, pos = null) {
   const stress = clampv((load - 0.65) / 0.35, 0.15, 1);
   const amp = stress * 0.22 * sp.gain;
   if (!Number.isFinite(amp) || amp < 0.004) return;
-  const t = AC.currentTime, dur = 0.95 + Math.random() * 0.55;
+  const t = AC.currentTime + Math.min(1.5,sp.dist/343), dur = 0.95 + Math.random() * 0.55;
   groanG.gain.cancelScheduledValues(t);
   groanG.gain.setValueAtTime(1, t);
   groanCount++;
@@ -410,4 +410,11 @@ export function getAudioInfo() {
     groanCount,
     groanPos: { load: S.peakLoad, x: S.groanX, y: S.groanY, z: S.groanZ },
   };
+}
+
+export function captureAudio(){
+  if(!masterG || !AC?.createMediaStreamDestination)return null;
+  const dest=AC.createMediaStreamDestination();
+  masterG.connect(dest);
+  return {track:dest.stream.getAudioTracks()[0],stop:()=>masterG.disconnect(dest)};
 }

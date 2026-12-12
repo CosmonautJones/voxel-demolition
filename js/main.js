@@ -1,3 +1,4 @@
+import {bed,streetMode,updateStreet} from './street.js';
 import { rift, initRift, buildRift, stepRift } from './rift.js';
 // ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
 import {
@@ -20,7 +21,7 @@ import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
-import { solve, solveAll, chunks, stepChunks, rayChunks, damageChunks } from './physics.js';
+import { solve, solveAll, chunks, clearCollapse, stepChunks, rayChunks, damageChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits, sandRead, sandKeep } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
@@ -84,7 +85,7 @@ function applyGravity() {
   setGravity((free && { Earth: 9.81, Mars: 3.71, Moon: 1.62 }[S.gravity]) || site.gravity || 9.81);
 }
 function reset() {
-  applyGravity();
+  streetMode(rift.on && rift.city); clearCollapse(); applyGravity();
   S.played = false; S.recN = S.recI = S.hot = S.recT = 0;
   acc = fpsN = fpsT = cpuMs = slowN = fastN = R.slowG = 0;
   S.solveMs = S.crushT = 0; S.structDirty = false;
@@ -120,7 +121,7 @@ function reset() {
   { const t = SCENES[S.level].tod;   // a site with an hour of its own takes it on arrival and gives yours back when you leave
     if (t != null) { if (S.todWas == null) S.todWas = S.tod; if (S.todSite !== S.level) setTod(t); } else if (S.todWas != null) { setTod(S.todWas); S.todWas = null; }
     S.todSite = S.level; }
-  { const rd = SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
+  { const rd = bed.active ? [[54,102,150,198,246],20] : SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
     if (rd && S.roadKey !== rd[0]) { S.roadKey = rd[0]; paintRoads(rd[0], rd[1], W.NX); }
     roads.visible = !!rd; roads.scale.setScalar(W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
   applyShadows();
@@ -134,7 +135,7 @@ function reset() {
     const target = L.m.count + (L.m.count >> 2) + 8192;
     if (target > L.cap || L.cap > target * 1.5) resizeLayer(L, target);
   }
-  S.trackStress = !!C?.stress;
+  S.trackStress = rift.on || !!C?.stress;
   solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
   drawHud();
@@ -279,8 +280,8 @@ function frame(now) {
   const paused = isPaused(); drawChain(paused);
   if (rift.on) {
     if(!stepRift(dt,stepWorld)) return;
-    hear(false,dt);
-    renderer.shadowMap.needsUpdate = S.shadowDirty || chunks.length>0;
+    updateStreet(); hear(false,dt);
+    renderer.shadowMap.needsUpdate = S.shadowDirty || (chunks.length>0 && !(frameN%2));
     S.shadowDirty=false;
     dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
     if (R.post && S.glowOn) { R.postVm.enabled=false; R.postGrade.uniforms.uT.value=frameN%61; R.post.render(); }
@@ -377,7 +378,7 @@ window.DEMO = {
     const st = LS.stress, n = LS.m.count;
     let nonZero = 0, max = 0;
     for (let i = 0; i < n; i++) { const v = st[i]; if (v > 0) { nonZero++; if (v > max) max = v; } }
-    return { active: S.stressView, allowed: stressAllowed(), count: n, nonZero, max, uStressOn: stressU.value };
+    return { active: rift.on ? !!stressU.value : S.stressView, allowed: rift.on || stressAllowed(), count: n, nonZero, max, uStressOn: stressU.value };
   },
   check: () => { let bad = 0, n = 0; for (const L of LAYERS) for (let c = 0; c < L.m.count; c++, n++) { const i = L.cell[c]; if (!W.mat[i] || inst(i) !== c || ((i / W.NXZ) | 0) >= W.yUse) bad++; } return { bad, voxels: n, table: W.ihN }; },
   set: o => {
@@ -393,7 +394,7 @@ window.DEMO = {
     if (su) { syncSettingsUI(); save(); }
   },
   stats: () => ({
-    scene: SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
+    scene: rift.on ? (rift.city?'Storm':'Rift') : SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
     mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length >> 1, shots: shots.length, nuke: !!S.nuke,
     mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
     hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,

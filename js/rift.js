@@ -1,3 +1,9 @@
+import {film,captureFrame,restoreFrame,showFrame,playback,leaveFilm,resetFilm} from './history.js';
+import {effects,stormState,resumeStorm,reflectCity} from './storm.js';
+import {setupClip,stopClip} from './clip.js';
+import {storm,clearStorm,buildCity,countDown,cityView,stepStorm,strikeCity} from './storm.js';
+import {collapse} from './physics.js';
+import {stressU,renderer} from './render.js';
 import * as THREE from 'three';
 import { S } from './state.js';
 import { VS, STEEL, WOOD, CONC, GLASS, BRICK } from './constants.js';
@@ -18,6 +24,12 @@ try { best=Number(localStorage.getItem('rift.best'))||0; } catch {}
 
 // Steel spines, inset glazing, suspended floor decks and asymmetrical crowns.
 export function buildRift() {
+  clearStorm();
+  if(rift.city){
+    buildCity(!!film.restore);
+    if(film.restore){restoreFrame(film.restore);resumeStorm(film.restore.meta.state);}
+    return;
+  }
   for (const [x0,z0,floors,paint] of [[98,148,6,[.97,.39,.09]],[146,135,9,[.16,.75,.88]],[194,148,7,[.97,.39,.09]]]) {
     B.PX=x0; B.PZ=z0; B.paint=paint;
     for(let f=0;f<=floors;f++){
@@ -66,10 +78,12 @@ function trace(e){
   return Math.hypot(dx,dy);
 }
 function slice(e){
-  if(trace(e)<24) { $('riftLine').style.opacity=0; return; }
+  if(trace(e)<24) {
+    if(rift.city && strikeCity(aim(e).sub(camera.position).normalize()))used++;
+ $('riftLine').style.opacity=0; return; }
   plane.setFromCoplanarPoints(camera.position,aim(origin),aim(e));
   if(plane.normal.y<0) plane.negate();
-  const width=.32;
+  const width=rift.city ? .44 : .32;
   let n=sliceBodies(plane,width);
   const air=chunks.length;
   for(const layer of [LS,LG]) for(let j=layer.m.count-1;j>=0;j--) {
@@ -89,11 +103,15 @@ function slice(e){
   const sign=e.clientX>=origin.clientX?1:-1;
   for(let k=air;k<chunks.length;k++) {
     const c=chunks[k];
-    c.vel.x+=sign*2.6; c.vel.y+=.55; c.om.z-=sign*.48;
+    const force=rift.city?5.3:2.6;
+    c.vel.x+=sign*force*Math.cos(rift.city?storm.angle:0); c.vel.y+=.55;
+    c.vel.z-=sign*force*Math.sin(rift.city?storm.angle:0); c.om.z-=sign*.48*Math.cos(rift.city?storm.angle:0);
+    if(rift.city)c.om.x-=sign*.48*Math.sin(storm.angle);
   }
   flash=.46;
   light.position.copy(plane.projectPoint(point.set(32,10,31),point)); light.position.z+=4;
   tone('sine',1350,65,.35,.17); boom(.48,280,.85);
+  if(rift.city)return;
   $('riftHint').textContent=used<3?'Cut again in midair  /  '+(3-used)+' left':'Watch the skyline settle';
   $('riftPips').textContent='◆'.repeat(3-used)+'◇'.repeat(used);
 }
@@ -102,7 +120,8 @@ function clearDrag(){
   $('riftLine').style.opacity=0;
 }
 function begin(){
-  clearDrag(); used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=false;
+  clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
+  used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=1;
   total=highCount(); light.intensity=0;
   $('riftPips').textContent='◆◆◆';
   $('riftHint').textContent='Drag a line through the towers. Clear 80% above 4 m.';
@@ -110,47 +129,110 @@ function begin(){
   $('riftSpeed').textContent='Slow motion';
   $('riftSpeed').setAttribute('aria-pressed','false');
   $('rift').classList.remove('done');
+  $('rift').classList.toggle('city',rift.city);$('review').textContent='Replay';
+  $('riftStress').setAttribute('aria-pressed','false');
+  $('riftTitle').textContent=rift.city?'STORM':'RIFT';
+  $('riftSwitch').textContent=rift.city?'3 cuts':'Storm city';
+  $('riftUnit').textContent=rift.city?'TOWERS DOWN':'SECONDS';
+  if(rift.city){
+    $('riftHint').textContent='Tap a tower for lightning or swipe to slice the city';
+    $('riftPips').textContent='';
+    $('riftBest').textContent='';
+  }
   $('riftScore').textContent='0%'; $('riftTime').textContent='12.0';
 }
 export function initRift(load,reset,menu){
   document.body.insertAdjacentHTML('beforeend',`
   <section id="rift" hidden aria-label="Rift">
     <div id="riftField"><i id="riftLine"></i></div>
-    <header><div><b>RIFT</b><span id="riftPips"></span></div>
-    <div id="riftNumbers"><span>CLEARED <strong id="riftScore"></strong></span><span>SECONDS <strong id="riftTime"></strong></span></div>
-    <button id="riftExit">Menu</button></header>
-    <footer><div id="riftHint" aria-live="polite"></div><div><button id="riftSpeed">Slow motion</button><button id="riftReset">Restart</button><span id="riftBest"></span></div></footer>
+    <header><div><b id="riftTitle">RIFT</b><span id="riftPips"></span></div>
+    <div id="riftNumbers"><span>CLEARED <strong id="riftScore"></strong></span><span><span id="riftUnit">SECONDS</span> <strong id="riftTime"></strong></span></div>
+    <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
+    <div id="roll"><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
+    <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
+    <aside id="cityTools"><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></aside>
+    <footer><div id="riftHint" aria-live="polite"></div><div><button id="riftStress">Stress</button><button id="riftSpeed">Slow motion</button><button id="riftReset">Restart</button><span id="riftBest"></span></div></footer>
   </section>`);
   const field=$('riftField');
-  function open(){
+  setupClip($('clip'));
+  function closeReview(){
+    leaveFilm();$('rift').classList.remove('review');
+    $('review').textContent='Replay';lastScore=-1;
+    $('riftHint').textContent='Tap for lightning or swipe to slice';
+  }
+  $('review').onclick=()=>{
+    clearDrag();
+    if(film.on){closeReview();return;}
+    if(!film.length)return;
+    playback([...effects(),light]);
+    $('rift').classList.add('review');$('review').textContent='Live';
+    $('scrub').max=film.length-1;$('playFilm').textContent='Pause';
+    $('riftHint').textContent='Drag to orbit · Scrub back and resume to change the outcome';
+  };
+  $('scrub').oninput=e=>{film.playing=false;film.cursor=+e.target.value;$('playFilm').textContent='Play';};
+  $('playFilm').onclick=()=>{
+    if(film.cursor>=film.length-1)film.cursor=0;
+    film.playing=!film.playing;$('playFilm').textContent=film.playing?'Pause':'Play';
+  };
+  $('resumeFilm').onclick=()=>{
+    const frame=showFrame(),view=[storm.angle,storm.tilt,storm.range];
+    closeReview();resetFilm();film.restore=frame;
+    reset();film.restore=null;
+    [storm.angle,storm.tilt,storm.range]=view;
+    used=frame.meta.used;elapsed=frame.time;lastScore=-1;flash=light.intensity=0;
+    $('review').disabled=true;$('riftStress').setAttribute('aria-pressed','false');
+  };
+  function open(city=false){
     if(rift.on)return;
     if(S.played && !confirm('Leave the current run and start Rift?')) return;
     previous={level:S.level,camp:S.camp,actC:S.actC,weapon:S.weapon,gravity:S.gravity,menuTab:S.menuTab};
-    rift.on=true; S.gravity='Site'; S.menuTab='free'; S.shake=0;
+    rift.city=city;rift.on=true; S.gravity='Site'; S.menuTab='free'; S.shake=0;
     document.body.classList.add('inRift'); $('rift').hidden=false;
     scene.add(light); load();begin();
   }
   function exit(){
     music(S.musicOn?'music_menu':'',.2);
-    clearDrag(); rift.on=false; scene.remove(light); $('rift').hidden=true;
+    stopClip();resetFilm();clearDrag(); clearStorm(); rift.on=false; scene.remove(light); $('rift').hidden=true;
     document.body.classList.remove('inRift'); Object.assign(S,previous);
     S.shake=0; reset();menu();
-    if(location.hash==='#rift') history.replaceState(null,'',location.pathname+location.search);
+    if(['#rift','#storm'].includes(location.hash)) history.replaceState(null,'',location.pathname+location.search);
   }
   $('openRift').onclick=()=>{audioInit();open();};
+  $('openStorm').onclick=()=>{audioInit();open(true);};
+  $('riftSwitch').onclick=()=>{stopClip();closeReview();resetFilm();rift.city=!rift.city;reset();begin();};
+  $('riftStress').onclick=()=>{
+    stressU.value=1-stressU.value;S.shadowDirty=true;
+    $('riftStress').setAttribute('aria-pressed',String(!!stressU.value));
+    $('riftHint').textContent=stressU.value?'Support load   /   Green · stable     Amber · strained     Red · critical':rift.city?'Tap for lightning or swipe to slice':'Drag through the towers';
+  };
+  function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,.56,1.65);S.shadowDirty=true;}
+  $('turnL').onclick=()=>adjust(-.35,1);
+  $('turnR').onclick=()=>adjust(.35,1);
+  $('zoomIn').onclick=()=>adjust(0,.82);
+  $('zoomOut').onclick=()=>adjust(0,1.22);
+  field.onwheel=e=>{if(rift.city){e.preventDefault();adjust(0,Math.exp(e.deltaY*.001));}};
   $('riftExit').onclick=exit;
-  $('riftReset').onclick=()=>{reset();begin();};
+  $('riftReset').onclick=()=>{closeReview();resetFilm();reset();begin();};
   $('riftSpeed').onclick=()=>{
-    slow=!slow; $('riftSpeed').textContent=slow?'Normal speed':'Slow motion';
-    $('riftSpeed').setAttribute('aria-pressed',String(slow));
+    slow=slow===1 ? .5 : slow===.5 ? .2 : 1;
+    $('riftSpeed').textContent=slow===1?'Slow motion':slow+'× speed';
+    $('riftSpeed').setAttribute('aria-pressed',String(slow!==1));
   };
   field.onpointerdown=e=>{
-    if(finish||used===3||origin||e.button!==0)return;
+    if(finish||(!rift.city&&used===3)||origin||e.button!==0)return;
+    if(film.on){field.setPointerCapture(e.pointerId);origin=e;return;}
     audioInit(); music(S.musicOn?'music_fight':'',.14);
     field.setPointerCapture(e.pointerId); origin=e; flash=0; light.intensity=0;
   };
-  field.onpointermove=e=>{if(origin?.pointerId===e.pointerId)trace(e);};
-  field.onpointerup=e=>{if(origin?.pointerId===e.pointerId){slice(e);origin=null;}};
+  field.onpointermove=e=>{
+    if(origin?.pointerId!==e.pointerId)return;
+    if(film.on){
+      storm.angle-=(e.clientX-origin.clientX)*.006;
+      storm.tilt=THREE.MathUtils.clamp(storm.tilt+(e.clientY-origin.clientY)*.005,.05,1.48);
+      origin=e;
+    }else trace(e);
+  };
+  field.onpointerup=e=>{if(origin?.pointerId===e.pointerId){if(!film.on)slice(e);origin=null;}};
   field.onpointercancel=clearDrag;
   window.addEventListener('blur',()=>{if(origin)clearDrag();});
   window.addEventListener('keydown',e=>{
@@ -160,19 +242,44 @@ export function initRift(load,reset,menu){
     else if(!e.repeat && e.code==='KeyR')$('riftReset').click();
     else if(!e.repeat && e.code==='Space' && e.target.tagName!=='BUTTON'){e.preventDefault();$('riftSpeed').click();}
   },true);
-  if(location.hash==='#rift')open();
+  if(location.hash==='#rift'||location.hash==='#storm')open(location.hash==='#storm');
 }
 export function stepRift(dt,world){
   if(document.hidden)return false;
+  if(film.on){
+    if(film.playing)film.cursor=Math.min(film.length-1,film.cursor+dt*(slow*10));
+    if(film.cursor>=film.length-1){film.playing=false;$('playFilm').textContent='Play';}
+    const frame=showFrame();
+    $('scrub').value=Math.floor(film.cursor);
+    $('riftBest').textContent='Replay  /  '+frame.time.toFixed(1)+' s';
+    $('riftTime').textContent=frame.meta.down+' / 25';
+    $('riftScore').textContent=frame.meta.score+'%';
+    cityView(dt);return true;
+  }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
   if ((!used || finish) && !S.shadowDirty && rift.w===innerWidth && rift.h===innerHeight) return false;
   rift.w=innerWidth; rift.h=innerHeight;
-  const sim=finish?0:dt*(origin ? .07 : slow ? .23 : flash>.23 ? .4 : 1);
-  if(used) elapsed=Math.min(limit,elapsed+sim);
+  const sim=finish?0:dt*(origin ? .07 : flash>.23 ? Math.min(.4,slow) : slow);
+  if(used) elapsed=rift.city?elapsed+sim:Math.min(limit,elapsed+sim);
   if(flash>0){
     flash=Math.max(0,flash-dt); light.intensity=flash**2*1400;
     $('riftLine').style.opacity=flash*2;
+  }
+  if(rift.city){
+    stepStorm(sim,dt); cityView(dt);reflectCity(sim);
+    world(used?sim:0,sim);
+    if(elapsed-lastScore>.18){
+      lastScore=elapsed;
+      score=Math.max(0,Math.round(100*(1-highCount()/Math.max(1,total))));$('riftScore').textContent=score+'%';
+      $('riftTime').textContent=countDown()+' / 25';
+      $('riftBest').textContent='Largest '+collapse.largest.toLocaleString()+'  ·  '+Math.round(collapse.released*.008).toLocaleString()+' t moved';
+    }
+    if(!used||elapsed<2||chunks.some(c=>c.n>35&&c.vel.lengthSq()>.3)||S.structDirty||storm.light>0){
+      captureFrame(elapsed,{state:stormState(),down:storm.down,score,used});
+      $('review').disabled=film.length<2;
+    }
+    return true;
   }
   const distance=Math.max(26,23/camera.aspect);
   const a=.27-.042*elapsed;

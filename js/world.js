@@ -1,3 +1,4 @@
+import {bed,surface} from './street.js';
 // ───────────────────────── voxel grid, instanced layers, raycast, radial damage
 import * as THREE from 'three';
 import {
@@ -161,7 +162,7 @@ export function bakeAO() {
 export function addVox(i, m, h, r, g, b) {
   const L = layerOf(m), c = L.m.count;
   if (c >= L.cap) { if (c >= L.max) return false; resizeLayer(L, L.cap * 2); }
-  W.mat[i] = m; W.hp[i] = h; ihSet(i, c); L.cell[c] = i; if (W.rec) W.rec.push(i);
+  W.watch?.(L,c); W.mat[i] = m; W.hp[i] = h; ihSet(i, c); L.cell[c] = i; if (W.rec) W.rec.push(i);
   const x = i % W.NX, z = ((i / W.NX) | 0) % W.NZ, y = (i / W.NXZ) | 0, a = L.m.instanceMatrix.array, o = c * 16;
   if (y >= W.yUse) W.yUse = y + 1;
   a[o] = a[o + 5] = a[o + 10] = a[o + 15] = 1; a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
@@ -174,6 +175,7 @@ export function addVox(i, m, h, r, g, b) {
 
 export function delVox(i) {
   const L = layerOf(W.mat[i]), c = inst(i), last = L.m.count - 1;
+  W.watch?.(L,c); W.watch?.(L,last);
   touch(i % W.NX, ((i / W.NX) | 0) % W.NZ);
   L.blk[c >> 10] = L.bd[c >> 10] = 1;
   if (c !== last) {
@@ -242,10 +244,12 @@ export function placeRubble(wx, wy, wz, r, g, b, m = RUB) {   // m: what it land
   let x = Math.floor(wx * INV), z = Math.floor(wz * INV), y = Math.min(NY - 2, W.yUse, Math.max(0, Math.floor(wy * INV)));
   if (x < 1 || x > NX - 2 || z < 1 || z > NZ - 2) return;
   for (let it = 0; it < 6; it++) {
-    while (y > 0 && !mat[idx(x, y - 1, z)]) y--;
+    const floor=bed.active?Math.round(surface((x+.5)*VS,(z+.5)*VS)/VS):0;
+    y=Math.max(y,floor);
+    while (y > floor && !mat[idx(x, y - 1, z)]) y--;
     let up = 0; while (mat[idx(x, y, z)] && up++ < 10 && y < NY - 2) y++;
     if (mat[idx(x, y, z)]) return;
-    if (y === 0) break;
+    if (y === floor) break;
     let moved = false; const s0 = (Math.random() * 4) | 0;
     for (let k = 0; k < 4; k++) {
       const d = (s0 + k) & 3, ax = x + DX[d], az = z + DZ[d];
@@ -335,7 +339,7 @@ export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { /
       delVox(i); broken++; matCnt[m]++;
     } else {
       hp[i] -= dmg; damaged++; hitCnt[m]++;
-      const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
+      const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; W.watch?.(L,q); C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
     }
   }
   const moving = hooks.damageChunks(px,py,pz,R,Pw,kick,seed,matCnt,hitCnt);

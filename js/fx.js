@@ -1,6 +1,7 @@
+import {bed,surface} from './street.js';
 // ───────────────────────── particles, dust, fire/smoke, block model builder & shared FX primitives
 import * as THREE from 'three';
-import { VS, HALF, G, GLASS, FUEL, SAND, hash3 } from './constants.js';
+import { VS, HALF, G, GLASS, WOOD, FUEL, SAND, hash3 } from './constants.js';
 import { fuelQ, hole, lamps } from './state.js';
 import { scene, camera, boxGeo, solidMat, mistU } from './render.js';
 import { W, inst, LS, LG, layerOf, solidW, placeRubble } from './world.js';
@@ -26,8 +27,10 @@ PM.count = 0; PM.frustumCulled = false; PM.castShadow = PM.receiveShadow = true;
 
 export function resetParticles() { pc = 0; PM.count = 0; }
 
-export function emit(x, y, z, vx, vy, vz, r, g, b, s, big) {
+const chipType=new Uint8Array(MAXP);
+export function emit(x, y, z, vx, vy, vz, r, g, b, s, big,material=0) {
   if (pc >= MAXP) { if (big === 2) placeRubble(x, y, z, r, g, b, SAND); else if (big && Math.random() < .5) placeRubble(x, y, z, r * .85, g * .85, b * .85); return; }
+  chipType[pc]=material;
   const o = pc * STR;
   PA[o] = x; PA[o + 1] = y; PA[o + 2] = z; PA[o + 3] = vx; PA[o + 4] = vy; PA[o + 5] = vz;
   let ax = Math.random() - .5, ay = Math.random() - .5, az = Math.random() - .5; const l = Math.hypot(ax, ay, az) || 1;
@@ -41,6 +44,7 @@ export function killP(i) {
   const last = pc - 1;
   if (i !== last) {
     colorsDirty = true;
+    chipType[i]=chipType[last];
     PA.copyWithin(i * STR, last * STR, last * STR + STR);
     PM.instanceMatrix.array.copyWithin(i * 16, last * 16, last * 16 + 16);
     PM.instanceColor.array.copyWithin(i * 3, last * 3, last * 3 + 3);
@@ -54,6 +58,15 @@ export function writeP(i, o, s) { // Rodrigues rotation * scale + translation
   A[a] = (t * ax * ax + c) * s; A[a + 1] = (t * ax * ay + sn * az) * s; A[a + 2] = (t * ax * az - sn * ay) * s; A[a + 3] = 0;
   A[a + 4] = (t * ax * ay - sn * az) * s; A[a + 5] = (t * ay * ay + c) * s; A[a + 6] = (t * ay * az + sn * ax) * s; A[a + 7] = 0;
   A[a + 8] = (t * ax * az + sn * ay) * s; A[a + 9] = (t * ay * az - sn * ax) * s; A[a + 10] = (t * az * az + c) * s; A[a + 11] = 0;
+  // Timber splinters along the grain, windows shed thin flakes.
+  if(chipType[i]===WOOD || chipType[i]===GLASS){
+    const wood=chipType[i]===WOOD;
+    for(let k=0;k<3;k++){
+      A[a+k]*=wood ? .32 : 1.45;
+      A[a+4+k]*=wood?2.15:.95;
+      A[a+8+k]*=wood ? .36 : .14;
+    }
+  }
   A[a + 12] = PA[o]; A[a + 13] = PA[o + 1]; A[a + 14] = PA[o + 2]; A[a + 15] = 1;
 }
 
@@ -92,10 +105,10 @@ export function stepParticles(dt) {
     let vx = PA[o + 3], vy = PA[o + 4] - G * dt, vz = PA[o + 5], gr = false;
     let nx = x + vx * dt; if (solidW(nx, y, z) || (Math.abs(nx-x)>VS && blockedPath(x,y,z,nx-x,0,0))) { vx *= -.35; nx = x; }
     let nz = z + vz * dt; if (solidW(nx, y, nz) || (Math.abs(nz-z)>VS && blockedPath(nx,y,z,0,0,nz-z))) { vz *= -.35; nz = z; }
-    let ny = y + vy * dt;
+    let ny = y + vy * dt; const floor=bed.active && ny<1.6 ? surface(nx,nz):0;
     if (Math.abs(ny-y)>VS && blockedPath(nx,y-h,nz,0,ny-y,0)) {
       gr = vy < 0; vy = gr ? -vy * .3 : 0; ny = y;
-    } else if (ny < h) { ny = h; gr = true; vy = vy < -1.5 ? -vy * .3 : 0; }
+    } else if (ny < h+floor) { ny = h+floor; gr = true; vy = vy < -1.5 ? -vy * .3 : 0; }
     else if (solidW(nx, ny - h, nz)) { if (vy < 0) { gr = true; vy = vy < -1.5 ? -vy * .3 : 0; } else vy = 0; ny = y; }
     if (gr) {
       vx *= .85; vz *= .85; PA[o + 10] *= .85;
@@ -124,7 +137,7 @@ export function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying 
   const c = inst(i) * 3, C = layerOf(m).m.instanceColor.array;
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, gl = m === GLASS;
   emit((x + .5) * VS, (y + .5) * VS, (z + .5) * VS, vx + (Math.random() - .5) * spd, vy + (Math.random() - .3) * spd, vz + (Math.random() - .5) * spd,
-    C[c], C[c + 1], C[c + 2], gl ? .25 + Math.random() * .25 : .45 + Math.random() * .45, m === SAND ? 2 : !gl && Math.random() < .45);
+    C[c], C[c + 1], C[c + 2], gl ? .25 + Math.random() * .25 : .45 + Math.random() * .45, m === SAND ? 2 : !gl && Math.random() < .45,m);
 }
 
 // ───────────────────────── dust
@@ -181,6 +194,12 @@ export function stepDust(dt) {
     if (dLife[i] <= 0) { dAlpha[i] = 0; continue; }
     alive = true; dLife[i] -= dt; const t = 1 - dLife[i] / dMax[i];
     dPos[i * 3] += dVel[i * 3] * dt; dPos[i * 3 + 1] += dVel[i * 3 + 1] * dt; dPos[i * 3 + 2] += dVel[i * 3 + 2] * dt;
+    if(bed.active && dPos[i*3+1]<3){
+      const wind=Math.min(1,dt*1.7);
+      dVel[i*3]+=(2.6+Math.sin(i*4.1+t*5))*wind;
+      dVel[i*3+1]+=(.7+Math.sin(i+t*6)*.4)*wind;
+      dVel[i*3+2]+=Math.cos(i*5.3+t*7)*wind;
+    }
     dVel[i * 3] *= k; dVel[i * 3 + 1] *= k; dVel[i * 3 + 2] *= k;
     dSize[i] = dS0[i] * (.5 + 1.8 * t); dAlpha[i] = .42 * Math.max(0, 1 - t) * Math.min(1, t * 10);
   }

@@ -143,3 +143,36 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  #riftNumbers span,#riftBest{font-size:9px}
  #rift footer{gap:5px}
 }
+#foot #openStorm{color:#ffd26a;white-space:nowrap}
+#foot{flex-wrap:wrap;gap:5px 14px}
+#cityTools{position:absolute;right:3%;top:50%;transform:translateY(-50%);display:grid;gap:6px}
+#rift:not(.city) #cityTools{display:none}
+#cityTools button{font:700 21px system-ui;width:43px;padding:6px 0}
+#riftStress[aria-pressed=true]{background:#9fe77f}
+#rift.city #riftBest{white-space:nowrap}
+@media(max-width:700px){
+ #rift.city #riftBest{display:none}
+ #rift header{left:2%;right:2%}
+ #rift header button{padding:7px 6px}
+ #riftNumbers span{font-size:8px}
+ #rift header b{font-size:21px}
+ #cityTools button{width:32px}
+ #rift footer{left:2%;right:2%}
+ #riftHint{font-size:12px}
+}
+#rift #roll,#rift #timeline{display:flex;position:absolute;align-items:center;gap:6px;left:3%;top:16%}
+#rift #roll{flex-direction:column}
+#rift #timeline{left:50%;transform:translateX(-50%);padding:6px;background:#071521bb;border-radius:8px;white-space:nowrap}
+#rift #scrub{accent-color:#71edff;width:min(31vw,370px)}
+#rift:not(.review) #timeline,#rift:not(.city) #roll,#rift.review #riftStress{display:none}
+#rift button:disabled{opacity:.48;cursor:default}
+#rift button.live{background:#9e2626}
+#rift #roll button{width:94px;padding:9px 3px}
+#rift #riftBest{letter-spacing:.06em}
+@media(max-width:750px),(max-height:500px){
+ #rift #roll{top:30%}
+ #rift #roll button{width:64px;font-size:11px}
+ #rift #timeline{top:18%}
+ #rift #timeline button{padding:7px}
+ #rift #riftBest{display:none}
+}
