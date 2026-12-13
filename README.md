@@ -6,11 +6,15 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=75#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=76#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![The Storm district at dusk](shots/district.jpg)
 
-Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 324,666 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 343,003 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+
+![Elevated light rail over the shopping district](shots/rail.jpg)
+
+Six stationary light-rail cars rest on the elevated line. Cut a pier to see how the deck and train respond. Shop signs, trees in the 24 small plazas and the glass crowns on three towers are made of breakable blocks. Heavy impacts push dust out along the street. Its initial speed depends on the falling section’s mass and speed.
 
 ![Looking down a wet avenue below an elevated crossing](shots/avenue.jpg)
 
@@ -26,7 +30,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=75#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=76#rift) · [Watch a real run](shots/rift.mp4)
 
 Drag across the towers to slice them. A cut removes material without launching it sideways. Reversing the same stroke leaves the same initial motion in both Rift and Storm. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section at a new angle. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
 

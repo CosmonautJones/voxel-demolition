@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {VS,HP0,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
+import {VS,HP0,hash3,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
 import {B,put} from './buildings.js';
 import {W,idx,addVox,delVox,rayLong,damageSphere} from './world.js';
 import {camera,scene,stressU,skyCube,R,renderer,wetView,nightU} from './render.js';
@@ -35,6 +35,21 @@ function fixture(x,y,z,warm){
 }
 function finishTower(i,w,h,roof){
   const warm=i%3===0||i%5===2, top=roof+(i%2?4:7);
+  if(i===2||i===12||i===8){
+    // Tapering, open steel lantern rising above the mechanical floor.
+    for(let j=0;j<18;j++){
+      const inset=Math.floor(j/6), lo=5+inset,hi=w-6-inset;
+      for(let a=lo;a<=hi;a++)for(let b=lo;b<=hi;b++){
+        const corner=(a===lo||a===hi)&&(b===lo||b===hi);
+        if(j%6===5)put(a,top+j+1,b,STEEL);
+        else if(corner)put(a,top+j+1,b,STEEL);
+        else if(a===lo||a===hi||b===lo||b===hi)put(a,top+j+1,b,GLASS);
+      }
+    }
+    const tip=i===12?22:30;
+    for(let j=19;j<tip;j++)put(w/2,top+j,w/2,STEEL);
+    fixture(w/2,top+tip,w/2,true);
+  }
   if(h>=9)fixture(5,roof+17,6,true);
   for(let x=5;x<w-5;x++){
     if(i%3!==2)fixture(x,top-1,w-6,warm);
@@ -107,6 +122,63 @@ export function buildCity(skip=false){
   if(!skip)buildStreets();
 }
 
+// Articulated light rail. Each carriage bears on its own bogies, with
+// clear space across the expansion joints so it cannot prop up a lost span.
+function lightRail(){
+  for(const start of [23,57,91,193,227,261]){
+    for(let u=0;u<30;u++){
+      const x=start+u, cab=u===0||u===29;
+      for(let v=-3;v<=3;v++){
+        const z=232+v, side=Math.abs(v)===3;
+        B.paint=[.13,.19,.27];
+        if((u>=3&&u<=6||u>=23&&u<=26)&&Math.abs(v)===2)put(x,23,z,STEEL);
+        put(x,24,z,STEEL);
+        B.paint=[.93,.95,.91];
+        put(x,32,z,STEEL);
+        if(Math.abs(v)<2&&u>=10&&u<19)put(x,33,z,CONC,u%2 ? .68 : .34);
+        if(!side&&!cab)continue;
+        for(let y=25;y<=31;y++){
+          B.paint=y===26||y===31?[.99,.32,.08]:[.85,.89,.93];
+          const pane=y>=27&&y<31&&(cab?!side:u%5!==0);
+          put(x,y,z,pane?GLASS:STEEL,pane ? .82 : 1);
+        }
+        if(cab&&Math.abs(v)===2)fixture(x,26,z,u===0);
+        if(side&&u%5!==0)fixture(x,31,z,true);
+      }
+    }
+  }
+}
+
+const typeSigns={
+  A:[2,5,7,5,5],B:[6,5,6,5,6],C:[7,4,4,4,7],E:[7,4,6,4,7],
+  L:[4,4,4,4,7],O:[7,5,5,5,7],P:[7,5,7,4,4],R:[6,5,6,5,5],
+  S:[7,4,7,1,7],U:[5,5,5,5,7],X:[5,5,2,5,5]
+};
+function sign(x,y,z,text,warm){
+  const paint=B.paint;B.paint=[.1,.16,.23];
+  for(let a=-6;a<=6;a++)for(let j=0;j<=6;j++)put(x+a,y+j,z,STEEL);
+  for(let n=0;n<3;n++)for(let row=0;row<5;row++)for(let bit=0;bit<3;bit++)
+    if(typeSigns[text[n]][row]&(4>>bit))fixture(x-5+n*4+bit,y+5-row,z+1,warm);
+  B.paint=paint;
+}
+function plaza(x,z){
+  const height=14+Math.floor(hash3(x,4,z)*6);
+  for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){
+    if(Math.max(Math.abs(a),Math.abs(b))===4)
+      for(let y=5;y<=6;y++)put(x+a,y,z+b,CONC);
+    else put(x+a,5,z+b,WOOD,.22);
+  }
+  for(let y=0;y<=height+2;y++)put(x,y,z,WOOD,.26);
+  const autumn=hash3(x,1,z)>.58;
+  for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++)for(let j=-2;j<=5;j++){
+    const seed=hash3(x+a,height+j,z+b);
+    if(a*a+b*b+(j-1)**2*1.23>13+seed*6)continue;
+    const k=.58+j*.055+seed*.22;
+    const cell=idx(x+a,height+j,z+b);
+    if(!W.mat[cell])addVox(cell,WOOD,HP0[WOOD],(autumn ? .89 : .064)*k,(autumn ? .22 : .42)*k,.042*k);
+  }
+}
+
 // Independent spans have expansion joints, so an impact can drop one deck
 // without turning the whole line into a single rigid body.
 function buildStreets(){
@@ -133,6 +205,7 @@ function buildStreets(){
       }
     }
   }
+  lightRail();
   // Low storefronts give rubble somewhere to land below the towers.
   for(const x of [40,136,184,280])for(const z of [64,112,160,208,256]){
     B.paint=palette[(x/8+z/8)%5];
@@ -146,6 +219,10 @@ function buildStreets(){
       put(x+i,h,z+j,side||front?STEEL:CONC);
       if(j===9)for(let k=1;k<=3;k++)put(x+i,h-2,z+j+k,STEEL);
     }
+    if(x!==280||z!==160){
+      const words=['BAR','POP','BOX','LAB','LUX','SEA'];
+      sign(x,h+1,z+6,words[((z-64)/48+x/8)%words.length],z%32===0);
+    }
     for(let j=-6;j<=6;j++)if(j!==0)fixture(x+j,h-1,z+9,x%3===1);
   }
   B.paint=[.28,.35,.4];
@@ -155,6 +232,12 @@ function buildStreets(){
       put(x,17,z+j,STEEL);
       fixture(x,16,z+j,true);
     }
+  }
+  for(const u of [44,69,112,161,207,254,279]){
+    plaza(u,12);plaza(u,306);
+  }
+  for(const z of [64,112,160,208,256]){
+    plaza(13,z);plaza(306,z);
   }
   // Parked vehicles around the outer boulevards, fully destructible.
   for(const z of [23,285])for(const x of [49,105,161,202,250]){

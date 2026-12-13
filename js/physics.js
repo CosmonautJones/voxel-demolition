@@ -12,7 +12,7 @@ import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1, hk,
   HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
-import { emit, shed, puff } from './fx.js';
+import { emit, shed, puff, impactDust } from './fx.js';
 
 // ───────────────────────── structural solver
 const buckets = Array.from({ length: SUP_MAX + 1 }, () => []);
@@ -643,7 +643,12 @@ export function fracture(c, P, speed) {
   if(big){
     collapse.peak=Math.max(collapse.peak,speed);
     boomThrottled(.72,100,1.6,140,{x:px,y:py,z:pz},.016);
-    for(let j=0;j<8;j++){
+    if(bed.active){
+      const strength=clampv(Math.sqrt(c.mass/7000)*speed/12,.25,1.25);
+      const distance=camera.position.distanceTo(P);
+      S.shake=Math.max(S.shake,.17*strength/(1+distance*.018));
+      impactDust(px,Math.max(surface(px,pz),py),pz,strength,c.vel.x,c.vel.z);
+    }else for(let j=0;j<8;j++){
       const a=j*Math.PI/4;
       puff(px+Math.sin(a)*1.3,Math.max(.28,py),pz+Math.cos(a)*1.3,4,1.3,2.4);
     }

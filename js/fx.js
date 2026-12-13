@@ -186,6 +186,21 @@ export function puff(x, y, z, n, spread, size) {
     dMax[i] = dLife[i] = 1.2 + Math.random() * 2; dS0[i] = size * (.6 + Math.random() * .8);
   }
 }
+// Fast low dust front from a floor breaking apart. Use the existing
+// particle ring and a stratified arc so bursts have a bounded cost.
+export function impactDust(x,y,z,strength,vx,vz){
+  const count=Math.ceil(12+strength*16);
+  for(let j=0;j<count;j++){
+    const angle=(j+Math.random())*Math.PI*2/count;
+    const dx=Math.cos(angle),dz=Math.sin(angle),speed=(4+Math.random()*6)*strength;
+    const i=dHead;
+    puff(x+dx*.55,y+.22,z+dz*.55,1,.35,1.3+strength*1.3);
+    dVel[3*i]=dx*speed+vx*.27;
+    dVel[3*i+1]=.8+Math.random()*1.7;
+    dVel[3*i+2]=dz*speed+vz*.27;
+    dMax[i]=dLife[i]=2+strength+Math.random();
+  }
+}
 export function stepDust(dt) {
   if (!dust.visible) return;
   let alive = false;
@@ -193,6 +208,11 @@ export function stepDust(dt) {
   for (let i = 0; i < MAXD; i++) {
     if (dLife[i] <= 0) { dAlpha[i] = 0; continue; }
     alive = true; dLife[i] -= dt; const t = 1 - dLife[i] / dMax[i];
+    if(bed.active && Math.abs(dVel[i*3])+Math.abs(dVel[i*3+2])>2){
+      const x=dPos[i*3],y=dPos[i*3+1],z=dPos[i*3+2];
+      if(solidW(x+dVel[i*3]*dt,y,z))dVel[i*3]*=-.18;
+      if(solidW(x,y,z+dVel[i*3+2]*dt))dVel[i*3+2]*=-.18;
+    }
     dPos[i * 3] += dVel[i * 3] * dt; dPos[i * 3 + 1] += dVel[i * 3 + 1] * dt; dPos[i * 3 + 2] += dVel[i * 3 + 2] * dt;
     if(bed.active && dPos[i*3+1]<3){
       const wind=Math.min(1,dt*1.7);

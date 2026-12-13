@@ -1,0 +1,20 @@
+// Remove the two piers below one carriage. The next span must keep its roof.
+module.exports=async page=>{
+  await page.click('#openStorm');
+  await page.waitForFunction(()=>document.querySelector('#riftTime').textContent==='0 / 25');
+  const result=await page.evaluate(async()=>{
+    const {idx,W,delVox}=await import('./js/world.js');
+    const {solve,chunks}=await import('./js/physics.js');
+    const roof=x=>W.mat[idx(x,32,232)];
+    const before=[roof(37),roof(70)];
+    for(let x=22;x<55;x++)for(let z=227;z<=237;z++){
+      const cell=idx(x,10,z);
+      if(W.mat[cell])delVox(cell);
+    }
+    solve(true);
+    return {before,after:[roof(37),roof(70)],largest:Math.max(0,...chunks.map(c=>c.n)),bad:DEMO.check().bad};
+  });
+  if(!result.before.every(Boolean)||result.after[0]||!result.after[1]||result.largest<400||result.bad)
+    throw Error('Rail failure '+JSON.stringify(result));
+  return result;
+};
