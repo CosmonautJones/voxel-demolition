@@ -1,3 +1,4 @@
+import {flight,fly,flyStep,setupFlight,halt,gravity} from './flight.js';
 import {film,captureFrame,restoreFrame,showFrame,playback,leaveFilm,resetFilm} from './history.js';
 import {effects,stormState,resumeStorm,reflectCity} from './storm.js';
 import {setupClip,stopClip} from './clip.js';
@@ -6,7 +7,7 @@ import {collapse} from './physics.js';
 import {stressU,renderer} from './render.js';
 import * as THREE from 'three';
 import { S } from './state.js';
-import { VS, STEEL, WOOD, CONC, GLASS, BRICK } from './constants.js';
+import { VS, G, STEEL, WOOD, CONC, GLASS, BRICK } from './constants.js';
 import { B, put } from './buildings.js';
 import { W, LS, LG, delVox } from './world.js';
 import { camera, scene } from './render.js';
@@ -58,10 +59,10 @@ function highCount(){
   for(let j=0;j<LS.m.count;j++) if(LS.cell[j]>=W.NXZ*(lineY/VS)) count++;
   for(const c of chunks) if(!c.dead) {
     const p=c.mesh.position;
-    if(p.y-c.r>lineY) {count+=c.n;continue;}
+    const allAbove=p.y-c.r>lineY;
     if(p.y+c.r<lineY) continue;
     const {x,y,z,w}=c.mesh.quaternion, a=2*(x*y+w*z), b=1-2*(x*x+z*z), d=2*(y*z-w*x);
-    for(let k=0;k<c.n*3;k+=3) if(p.y+a*c.L[k]+b*c.L[k+1]+d*c.L[k+2]>=lineY) count++;
+    for(let k=0;k<c.n*3;k+=3) if(c.M[k/3]!==GLASS&&(allAbove||p.y+a*c.L[k]+b*c.L[k+1]+d*c.L[k+2]>=lineY)) count++;
   }
   return count;
 }
@@ -154,6 +155,7 @@ function home(){
   S.shadowDirty=true;
 }
 function begin(){
+  fly(false);gravity(9.81);
   S.shake=0;home();$('orbitMode').textContent='Orbit';
   $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
@@ -198,10 +200,22 @@ export function initRift(load,reset,menu){
   </section>`);
   const field=$('riftField');
   setupClip($('clip'));
+  function toggleFlight(){
+    if(!rift.city||film.on||rift.paused)return;
+    clearDrag();idle=0;
+    fly(!flight.active);
+    if(flight.active){
+      used++;finish=false;
+      $('riftHint').textContent='Drag to steer / WASD + Q E / Shift to boost / Hold Space for power';
+    }else{
+      home();$('riftHint').textContent='Click to strike / Drag to slice / F to fly';
+    }
+  }
+  setupFlight(field,()=>rift.on&&rift.city&&!rift.paused&&!film.on,toggleFlight);
   const panel=$('breakPanel');
   function pauseRun(){
     if(!rift.on||rift.paused)return;
-    clearDrag();rift.paused=true;
+    clearDrag();halt();rift.paused=true;
     $('breakMode').textContent=rift.city?'Storm':'Rift';
     $('breakStats').textContent=$('riftScore').textContent+' cleared   /   '+$('riftTime').textContent+(rift.city?' towers down':' s left');
     panel.showModal();
@@ -227,6 +241,7 @@ export function initRift(load,reset,menu){
     $('riftHint').textContent='Tap for lightning or swipe to slice';
   }
   $('review').onclick=()=>{
+    if(flight.active)toggleFlight();
     clearDrag();
     if($('orbitMode').getAttribute('aria-pressed')==='true')$('orbitMode').click();
     if(film.on){closeReview();return;}
@@ -246,6 +261,7 @@ export function initRift(load,reset,menu){
     closeReview();resetFilm();film.restore=frame;
     reset();film.restore=null;
     [storm.angle,storm.tilt,storm.range,storm.cx,storm.cy,storm.cz]=view;
+    gravity(frame.meta.gravity??9.81);
     idle=0;used=frame.meta.used;elapsed=frame.time;lastScore=-1;flash=light.intensity=0;
     $('review').disabled=true;$('riftStress').setAttribute('aria-pressed','false');
   };
@@ -258,16 +274,18 @@ export function initRift(load,reset,menu){
     scene.add(light); load();begin();
   }
   function exit(){
+    fly(false);
     music(S.musicOn?'music_menu':'',.2);
     stopClip();resetFilm();syncReviewControls();clearDrag(); clearStorm(); rift.on=false; scene.remove(light); $('rift').hidden=true;
     document.body.classList.remove('inRift'); Object.assign(S,previous);
     S.shake=0; reset();menu();
-    if(['#rift','#storm'].includes(location.hash)) history.replaceState(null,'',location.pathname+location.search);
+    if(['#rift','#storm','#flight'].includes(location.hash)) history.replaceState(null,'',location.pathname+location.search);
   }
   $('openRift').onclick=()=>{audioInit();open();};
   $('openStorm').onclick=()=>{audioInit();open(true);};
   $('riftSwitch').onclick=()=>{stopClip();closeReview();resetFilm();rift.city=!rift.city;reset();begin();};
   $('riftStress').onclick=()=>{
+    if(flight.active)return;
     stressU.value=1-stressU.value;S.shadowDirty=true;
     $('riftStress').setAttribute('aria-pressed',String(!!stressU.value));
     $('riftHint').textContent=stressU.value?'Support load   /   Green · stable     Amber · strained     Red · critical':rift.city?'Tap for lightning or swipe to slice':'Drag through the towers';
@@ -303,9 +321,9 @@ export function initRift(load,reset,menu){
   $('turnR').onclick=()=>adjust(.35,1);
   $('zoomIn').onclick=()=>adjust(0,.82);
   $('zoomOut').onclick=()=>adjust(0,1.22);
-  field.onwheel=e=>{e.preventDefault();adjust(0,Math.exp(e.deltaY*.001));};
+  field.onwheel=e=>{e.preventDefault();if(flight.active)return;adjust(0,Math.exp(e.deltaY*.001));};
   $('riftExit').onclick=exit;
-  $('riftReset').onclick=()=>{stopClip();closeReview();resetFilm();reset();begin();};
+  $('riftReset').onclick=()=>{const again=flight.active;stopClip();closeReview();resetFilm();reset();begin();if(again)toggleFlight();};
   $('riftSpeed').onclick=()=>{
     slow=slow===1 ? .5 : slow===.5 ? .2 : 1;
     $('riftSpeed').textContent=slow===1?'Slow motion':slow+'× speed';
@@ -314,6 +332,7 @@ export function initRift(load,reset,menu){
   field.oncontextmenu=e=>{e.preventDefault();};
 
   field.onpointerdown=e=>{
+    if(flight.active)return;
     if(e.pointerType==='touch'&&origin?.pointerType==='touch'&&!second){
       field.setPointerCapture(e.pointerId);second=e;navigation='touch';
       $('riftLine').style.opacity=0;return;
@@ -378,17 +397,20 @@ export function initRift(load,reset,menu){
     else if(!e.repeat && e.code==='KeyR')$('riftReset').click();
     else if(!e.repeat && e.code==='Space' && e.target.tagName!=='BUTTON'){e.preventDefault();$('riftSpeed').click();}
   },true);
-  if(location.hash==='#rift'||location.hash==='#storm')open(location.hash==='#storm');
+  if(['#rift','#storm','#flight'].includes(location.hash)){
+    open(location.hash!=='#rift');
+    if(location.hash==='#flight'&&rift.on)toggleFlight();
+  }
 }
 export function stepRift(dt,world){
   if(document.hidden)return false;
   if(rift.paused){
     if(!S.shadowDirty)return false;
-    cityView(0,rift.city);
+    if(!flight.active)cityView(0,rift.city);
     if(rift.city)reflectCity(0);
     return true;
   }
-  if(held.size&&(!origin||navigation||film.on)){
+  if(!flight.active&&held.size&&(!origin||navigation||film.on)){
     const step=dt*Math.max(1.4,storm.range*22);
     const axis=(a,b)=>step*(held.has('Key'+a)-held.has('Key'+b));
     moveFocus(axis('D','A'),axis('W','S'),axis('E','Q'));
@@ -406,7 +428,7 @@ export function stepRift(dt,world){
   }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
-  if ((!used || finish || (rift.city && idle>=1)) && !S.shadowDirty && rift.w===innerWidth && rift.h===innerHeight) return false;
+  if (!flight.active && (!used || finish || (rift.city && idle>=1)) && !S.shadowDirty && rift.w===innerWidth && rift.h===innerHeight) return false;
   rift.w=innerWidth; rift.h=innerHeight;
   const sim=finish?0:dt*(origin&&!navigation ? .07 : flash>.23 ? Math.min(.4,slow) : slow);
   if(used) elapsed=rift.city?elapsed+sim:Math.min(limit,elapsed+sim);
@@ -415,12 +437,13 @@ export function stepRift(dt,world){
     $('riftLine').style.opacity=flash*2;
   }
   if(rift.city){
-    stepStorm(sim,dt); cityView(dt);
+    stepStorm(sim,dt);
+    if(flight.active)flyStep(sim);else cityView(dt);
     world(used?sim:0,sim);
     reflectCity(sim);
     // Let the last HUD and probe updates land before sleeping. A new
     // gesture, resize or camera change wakes the renderer.
-    const active=chunks.length||S.structDirty||S.crushT>0||storm.light>0||flash>0||effectsActive();
+    const active=flight.active||chunks.length||S.structDirty||S.crushT>0||storm.light>0||flash>0||effectsActive();
     const settled=idle===0&&!active;
     idle=active?0:idle+sim;
     if(elapsed-lastScore>.18||settled){
@@ -429,8 +452,8 @@ export function stepRift(dt,world){
       $('riftTime').textContent=countDown()+' / 25';
       $('riftBest').textContent='Largest '+collapse.largest.toLocaleString()+'  ·  '+Math.round(collapse.released*.008).toLocaleString()+' t moved';
     }
-    if(!used||idle<.2&&!active||elapsed<2||chunks.some(c=>c.n>35&&(c.vel.lengthSq()>.04||c.om.lengthSq()>.02))||S.structDirty||storm.light>0||flash>0){
-      captureFrame(elapsed,{state:stormState,down:storm.down,score,used});
+    if(flight.active||!used||idle<.2&&!active||elapsed<2||chunks.some(c=>c.n>35&&(c.vel.lengthSq()>.04||c.om.lengthSq()>.02))||S.structDirty||storm.light>0||flash>0){
+      captureFrame(elapsed,{state:stormState,gravity:G,down:storm.down,score,used});
       $('review').disabled=film.length<2;
     }
     return true;

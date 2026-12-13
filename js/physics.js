@@ -529,12 +529,12 @@ function chunkRemove(c, k) {
 // without touching render matrices (which may still describe the last frame).
 const queryPoint = new THREE.Vector3(), queryDir = new THREE.Vector3(), queryQ = new THREE.Quaternion();
 const extent = HALF + 1e-6;
-export function rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit) {
+export function rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit,pick=null) {
   if (!chunks.length || maxT < 0) return hit;
   let end = hit < 0 ? maxT : hit;
   const len2 = dx*dx + dy*dy + dz*dz;
   for (const c of chunks) {
-    if (c.dead || !c.n) continue;
+    if (c.dead || !c.n || c===pick?.ignore) continue;
     const o = queryPoint.set(ox,oy,oz).sub(c.mesh.position);
     const t = len2 ? clampv(-(o.x*dx+o.y*dy+o.z*dz)/len2,0,end) : 0;
     if ((o.x+t*dx)**2+(o.y+t*dy)**2+(o.z+t*dz)**2 > c.r*c.r) continue;
@@ -550,6 +550,7 @@ export function rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit) {
       const enter=Math.max(0,(x-hx)*ix,(y-hy)*iy,(z-hz)*iz);
       if (enter>end || enter>Math.min((x+hx)*ix,(y+hy)*iy,(z+hz)*iz)) continue;
       end=hit=enter;
+      if(pick)pick.body=c;
       if (!hit) return 0;
     }
   }
@@ -749,6 +750,14 @@ export function stepChunk(c, dt) {
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
   const p = c.mesh.position, q = c.mesh.quaternion, v = c.vel, w = c.om, L = c.L, n = c.n;
   v.y -= G * dt;
+  // A force-limited spring keeps suspended chunks in the contact solver.
+  // Heavier bodies accelerate more slowly and retain momentum on release.
+  if(c.tether){
+    tA.copy(c.tether).sub(p).multiplyScalar(48).addScaledVector(v,-13);
+    tA.y+=G;
+    v.addScaledVector(tA.clampLength(0,Math.min(110,85000/c.mass)),dt);
+    w.multiplyScalar(Math.exp(-3*dt));c.rest=0;
+  }
   if (c.bearing) {
     // One unilateral impulse at release, then the normal solver takes over.
     // The angular Jacobian for an upward reaction is r cross (0,1,0).
@@ -889,7 +898,7 @@ export function stepChunk(c, dt) {
     let remaining = 0, resist = 0, nk = 0, broke = 0, friction = 0;
     chunkMatCnt.fill(0);
     for (let j = 0; j < cn; j++) {
-      const s = cS[j], k = cK[j], rnd = .6 + .8 * Math.random();
+      const s = cS[j], k = cK[j], rnd = .6 + .8 * hash3(s, k, c.M[k]);
       if (s >= 0) {
         const ms = mat[s];
         if (ms) {
@@ -959,9 +968,9 @@ export function stepChunk(c, dt) {
       fracture(c,tP,Math.max(-vn,Math.sqrt(wallSpeed),c.dv));return;
     }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
-    if (stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }
+    if (!c.tether && stable && c.age > 6 && v.lengthSq() < 1) { stamp(c); return; }
   } else c.rest = 0;
-  if (c.age > 30 * Math.sqrt(9.81 / G)) { stamp(c); return; }
+  if (!c.tether && c.age > 30 * Math.sqrt(9.81 / G)) { stamp(c); return; }
   p.addScaledVector(v, dt);
   const hx = w.x * dt * .5, hy = w.y * dt * .5, hz = w.z * dt * .5, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
   q.set(qx + hx * qw + hy * qz - hz * qy, qy + hy * qw + hz * qx - hx * qz, qz + hz * qw + hx * qy - hy * qx, qw - hx * qx - hy * qy - hz * qz).normalize();

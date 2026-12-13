@@ -287,7 +287,7 @@ function gridRay(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo 
   return -1;
 }
 
-function gridLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
+export function gridLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays that may start far outside the grid: clip to its box first
   let t0 = 0, t1 = maxT;
   if (dx) { const a = -ox / dx, b = (W.NX * VS - ox) / dx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (ox < 0 || ox > W.NX * VS) t1 = -1;
   if (dz) { const a = -oz / dz, b = (W.NZ * VS - oz) / dz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (oz < 0 || oz > W.NZ * VS) t1 = -1;

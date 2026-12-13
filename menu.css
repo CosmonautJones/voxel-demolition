@@ -272,3 +272,39 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
 #rift:not(.city) #nextView{display:none}
 #rift.city #cityTools #homeView{grid-column:span 1}
 #rift #nextView svg{vertical-align:middle;pointer-events:none}
+
+/* Flight controls leave the centre of the scene open for aiming. */
+#rift #pilot,#rift.flying #cityTools,#rift.review #fly,#rift.flying #riftStress,#rift.flying #riftBest{display:none}
+#rift #fly{color:#90ebff;border-color:#74ddffbd}
+#rift #fly[aria-pressed=true]{background:#9deaff;color:#051a25}
+#rift.flying #pilot{display:block;pointer-events:none}
+#rift.flying #riftField{cursor:grab}
+#rift.flying #riftField:active{cursor:grabbing}
+#pilot #sight{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;
+  border:1.5px solid #fff9;border-radius:50%;box-shadow:0 0 8px #0007,inset 0 0 9px #0006}
+#sight i{display:block;width:5px;height:5px;background:white;box-shadow:0 0 6px var(--power);border-radius:50%;margin:8.5px}
+#flightHud{position:absolute;left:50%;transform:translateX(-50%);top:30px;font:600 12px system-ui;white-space:nowrap;
+  color:white;background:#061323bf;padding:4px 8px;border-radius:4px}
+#pilot #powers,#pilot #airMoves{display:flex;align-items:center;position:absolute;gap:5px;background:#06101ee8;
+  border:1px solid #b3e2ff47;box-shadow:0 4px 18px #0004;border-radius:11px;padding:5px}
+#pilot #powers{left:50%;top:15%;transform:translateX(-50%);white-space:nowrap}
+#pilot #airMoves{right:3%;top:50%;transform:translateY(-50%);flex-direction:column}
+#rift #pilot button{padding:9px 12px;border-color:transparent;background:#ffffff0b;font:650 13px system-ui;touch-action:none}
+#rift #pilot button:hover{background:#ffffff20;color:white}
+#rift #pilot button[aria-pressed=true],#rift #pilot #cast{background:var(--power);color:#041423}
+#rift #airMoves button{width:84px;height:48px}
+#rift #pilot #gravityMode{color:#bbdcff;border-left:1px solid #abd2f544}
+#pilot small{opacity:.65;margin-right:6px}
+@media(max-width:820px),(max-height:520px){
+ #rift #pilot button{font-size:11px;padding:8px}
+ #pilot small,#rift.flying #riftHint{display:none}
+ #rift #airMoves button{width:56px;height:42px}
+ #pilot #powers{gap:2px;top:17%;padding:3px}
+ #rift.flying #roll{top:37%}
+ #rift #roll button{padding:7px 2px}
+}
+@media(max-height:390px){
+ #rift #roll{top:32%;gap:3px}
+ #rift #roll button{padding:5px 2px}
+ #pilot #powers{top:19%}
+}

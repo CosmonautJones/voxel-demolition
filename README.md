@@ -4,9 +4,23 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Flight
+
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=79#flight) | [Watch gameplay](shots/flight.mp4)
+
+![Holding a section of the facade with Magnet](shots/flight.jpg)
+
+Press **F** in Storm to switch between orbit and first-person flight. Right-drag to look, move with WASD, descend with Q, rise with E and hold Shift to smash through walls. Use the left mouse button or Space to cast.
+
+- **1 / Twin rays** cuts along your aim while held.
+- **2 / Pulse** charges while held. Release for a radial blast.
+- **3 / Magnet** pulls a connected section or grabs falling debris. Aim again and tap to throw. Heavy pieces lag and gravity curves the throw.
+
+On touch, drag to steer and hold Glide or Boost to move. Use the action button for the selected power. Tap the planet name to cycle Earth, Moon and Mars gravity. Restart restores Earth gravity. Replay lets you orbit the destruction.
+
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=78#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=79#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![The Storm district at dusk](shots/district.jpg)
 
@@ -38,7 +52,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=78#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=79#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 

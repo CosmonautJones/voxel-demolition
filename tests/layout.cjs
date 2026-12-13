@@ -33,5 +33,9 @@ await fire('touchStart',[150,230]);await fire('touchMove',[115,285]);await fire(
 const zoom=await p.evaluate(async()=>(await import('./js/storm.js')).storm.range);
 if(zoom>=1||await p.evaluate(()=>DEMO.stats().voxels)!==before)throw Error('pinch failed or caused damage');
 await p.tap('#pauseRun');await p.tap('#continueRun');await p.tap('#homeView');
+await p.tap('#fly');await inspect('Flight');
+await p.setViewportSize({width:390,height:844});
+await p.tap('#power2');await p.tap('#cast');await p.waitForFunction(()=>document.querySelector('#cast').textContent==='Throw');
+await p.tap('#cast');await p.waitForFunction(()=>document.querySelector('#cast').textContent==='Pull');
 return sizes.length+' viewport sizes and touch navigation';
 };
