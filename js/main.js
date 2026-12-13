@@ -357,14 +357,19 @@ setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else if (S.menuTab === 'act') setActivity(S.act); else setLevel(0);
 initRift(() => setLevel(SCENES.findIndex(s=>s.name==='Cascade')),reset,drawMenu);
 async function enterSpace(universe=false){
+  const lab=universe==='perigee';
   if(inSpace||rift.on)return;
   inSpace=true;document.body.classList.add('inSpace');
   const exit=()=>{
     inSpace=false;document.body.classList.remove('inSpace');
-    if(['#cosmos','#universe'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
-    resize();drawMenu();document.getElementById(universe?'openUniverse':'openCosmos').focus({preventScroll:true});
+    if(['#cosmos','#universe','#perigee'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    resize();drawMenu();document.getElementById(lab?'openPerigee':universe?'openUniverse':'openCosmos').focus({preventScroll:true});
   };
   try{
+    if(lab){
+      const {openPerigee}=await import('./perigee.js');
+      openPerigee(exit);return;
+    }
     if(universe){
       const {openUniverse}=await import('./universe.js');
       openUniverse(exit);return;
@@ -376,6 +381,8 @@ async function enterSpace(universe=false){
     });
   });}catch(err){exit();throw err;}
 }
+document.getElementById('openPerigee').onclick=()=>enterSpace('perigee');
+if(location.hash==='#perigee')enterSpace('perigee');
 document.getElementById('openCosmos').onclick=()=>enterSpace();
 document.getElementById('openUniverse').onclick=()=>enterSpace(true);
 if(location.hash==='#universe')enterSpace(true);
@@ -435,7 +442,7 @@ window.DEMO = {
     if (su) { syncSettingsUI(); save(); }
   },
   stats: () => ({
-    scene: inSpace?(document.getElementById('universe')?'Universe':'Cosmos'):rift.on ? (rift.city?'Storm':'Rift') : SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
+    scene: inSpace?(document.getElementById('perigee')?'Perigee':document.getElementById('universe')?'Universe':'Cosmos'):rift.on ? (rift.city?'Storm':'Rift') : SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
     mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length >> 1, shots: shots.length, nuke: !!S.nuke,
     mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
     hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,

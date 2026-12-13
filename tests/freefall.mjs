@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {physicalTime,speed,coast} from '../js/freefall.js';
+assert.ok(Math.abs(speed-7823.2)<1e-10);
+assert.equal(physicalTime(.17),0);
+assert.equal(physicalTime(1),3);
+for(let i=1;i<=10000;i++)assert.ok(physicalTime(i/10000)>physicalTime((i-1)/10000));
+const origin={x:0,y:0,z:0},p={x:2,y:-4,z:10};
+assert.deepEqual(coast({},p,origin,3),p);
+assert.deepEqual(coast({},p,p,0),p);
+const a=coast({},origin,{x:speed,y:0,z:0},.001);
+assert.ok(Math.abs(a.x-7.8232)<1e-8&&a.y>0&&a.y<.00001);
+const b=coast({},origin,{x:0,y:1,z:0},3);
+assert.ok(b.x<0&&Math.abs(b.y-3)<.00001);
+console.log('PASS orbital drift, velocity and timeline');

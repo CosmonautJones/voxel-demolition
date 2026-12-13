@@ -4,9 +4,21 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Perigee
+
+[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=85#perigee) · [Watch all three encounters](shots/perigee.mp4)
+
+![Argus breaking up above the cloud deck](shots/breakup.jpg)
+
+Choose **Debris field**, press **Space**, then drag the timeline back to the first flash. Use **C** to cycle through four views, drag to orbit and scroll or pinch to zoom. **1 / 2 / 3** switch encounters. **H** hides the instruments, **R** resets time and **Esc** returns to the menu. Film speed scales a nonlinear clock. The readout shows simulated milliseconds.
+
+Argus is a fictional telescope with 198 separable modules. Its 144 solar tiles fracture into irregular wedges on direct contact. The encounter uses a relative speed of 17,500 mph (7,823.2 m/s). Initial contacts come from ray intersections against the intact geometry. The following three seconds use short-range relative orbital motion in a free-falling frame. Material failure, fragment kicks and flashes are artistic approximations. The simulation omits secondary collisions, penetration and thermal analysis.
+
+Run `node tests/freefall.mjs` for numerical checks and `node tests/browser.cjs perigee` for browser playback and layout checks.
+
 ## Universe
 
-[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=84#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=85#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
 
 ![Two interacting galaxies](shots/encounter.jpg)
 
@@ -23,7 +35,7 @@ Run the orbital conservation and collision tests with `node tests/gravity.mjs` a
 
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=84#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=84#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=85#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=85#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 
@@ -36,7 +48,7 @@ The relay connects two simulations. It spends a full charge to open a city sessi
 
 ## Cosmos
 
-[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=84#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
+[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=85#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
 
 Press **G** to open the galaxy. Pick a star or press **1-4** to travel between Helion, Borealis, Pyra and Viridia. Each has six worlds. Time stops in systems you leave. Return to find their surviving planets, debris and stellar remnants. Leaving Cosmos clears the session.
 
@@ -50,7 +62,7 @@ Cosmos runs a separate miniature orbital simulation. The planets and their debri
 
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=84#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=85#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -64,7 +76,7 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=84#storm) | [Watch gameplay](shots/storm80.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=85#storm) | [Watch gameplay](shots/storm80.mp4)
 
 ![Meridian and the harbor](shots/meridian.jpg)
 
@@ -104,7 +116,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=84#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=85#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 
