@@ -4,7 +4,8 @@ module.exports=async page=>{
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   await page.setViewportSize({width:1152,height:648});
   await page.click('#openStorm');
-  await page.waitForFunction(()=>document.querySelector('#riftTime').textContent==='0 / 25');
+  const towers=await page.evaluate(async()=>(await import('./js/storm.js')).towerCount);
+  await page.waitForFunction(n=>document.querySelector('#riftTime').textContent==='0 / '+n,towers);
   const initial=await page.evaluate(()=>[DEMO.stats().voxels,DEMO.chunks.length,DEMO.check().bad]);
   check(initial[0]>310000 && !initial[1] && !initial[2],'unstable spawn '+initial);
   await page.mouse.move(480,300);

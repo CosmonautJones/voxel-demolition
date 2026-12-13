@@ -108,21 +108,35 @@ let ground, paveTex;
   // uSt: the middle of that grid (x, z), how far out the towers were cleared, and whether this ground has streets at all (sand has none)
   const stU = { value: new THREE.Vector4(CX0, CZ0, 0, 1) };
   m.material.onBeforeCompile = s => {
-    s.uniforms.uSt = stU; s.uniforms.uDistrict=architectureU;
+    s.uniforms.uSt = stU; s.uniforms.uTide=timeU; s.uniforms.uKey={value:SUN_DIR}; s.uniforms.uDistrict=architectureU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;uniform float uDistrict;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;uniform float uTide;uniform vec3 uKey;uniform float uDistrict;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
 {vec2 sp=vWp.xz-uSt.xy,sd=abs(fract(sp/34.)-.5)*34.;float sm=min(sd.x,sd.y),sM=max(sd.x,sd.y),fw=fwidth(sm)+.001;
 float stOn=uSt.w*step(48.,max(abs(sp.x),abs(sp.y)))*step(uSt.z,length(sp)),road=stOn*(1.-smoothstep(2.6-fw,2.6+fw,sm)),kerb=stOn*(1.-smoothstep(3.-fw,3.+fw,sm))*(1.-road);
 float stFar=1.-smoothstep(90.,200.,distance(vWp.xz,cameraPosition.xz)),dash=road*stFar*(1.-smoothstep(.1-fw,.1+fw,sm))*step(.5,fract((sd.x<sd.y?sp.y:sp.x)/5.))*step(3.4,sM);
 diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);
 if(uDistrict==1.){
-  float radius=max(abs(sp.x),abs(sp.y));
-  float ring=abs(radius-39.);
-  float line=1.-smoothstep(.06,.12+fw,ring);
-  float stripe=step(.5,fract((sp.x+sp.y)/4.));
-  float edge=1.-smoothstep(.05,.11+fw,abs(ring-3.7));
-  vec3 asphalt=mix(vec3(.035,.04,.054),vec3(.53,.41,.21),max(line*stripe,edge*.5));
-  diffuseColor.rgb=mix(diffuseColor.rgb,asphalt,1.-smoothstep(4.2,4.4,ring));
+  // The island ends at the simulation boundary. A quay and a tidal channel
+  // separate it from the lower-detail backdrop across the water.
+  float bank=max(abs(sp.x),abs(sp.y))-64.;
+  if(bank>=0. && bank<22.){
+    vec2 river=abs(sp.x)>abs(sp.y)?sp.yx:sp;
+    float wave=dsN(river*vec2(.65,4.)+uTide*.18);
+    float chop=dsN(river*vec2(.18,1.3)-uTide*.13);
+    vec3 view=normalize(cameraPosition-vWp);
+    vec3 reflected=reflect(-view,normalize(vec3((wave-.5)*.11,1.,(chop-.5)*.17)));
+    float glint=pow(max(0.,dot(reflected,uKey)),90.);
+    float fresnel=pow(1.-clamp(view.y,0.,1.),3.);
+    float dist=min(bank,22.-bank);
+    float foam=(1.-smoothstep(.0,1.5,dist))*(.18+.82*wave);
+    diffuseColor.rgb=mix(vec3(.008,.052,.095),vec3(.07,.19,.24),chop)*(.75+wave*.55);
+    totalEmissiveRadiance+=vec3(.22,.36,.51)*fresnel+vec3(1.,.57,.26)*glint*1.8+vec3(.09,.20,.24)*foam;
+    float wall=1.-smoothstep(.16,.33,dist);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.10,.12),wall);
+    totalEmissiveRadiance+=wall*vec3(1.7,.72,.15)*(1.-smoothstep(.03,.075,abs(fract(river.x*.33)-.5)));
+  }else if(bank>=22.){
+    diffuseColor.rgb*=.28;
+  }
 }
 if(uSt.w<.5){float dn=dsN(vWp.xz*.018)*.6+dsN(vWp.xz*.06+7.)*.3+dsN(vWp.xz*.25+19.)*.1,rip=dsN(vec2(vWp.x*.012+vWp.z*.004,vWp.z*.11));   // open sand: broad light and dark drifts, and long streaks the wind has combed
 diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,.95,.8),smoothstep(.45,.75,rip)*.5);}}`);
@@ -166,7 +180,7 @@ roads.material.onBeforeCompile=s=>{
     #include <opaque_fragment>`);
 };
 export function paintRoads(lots, lotW, nx = NX0) {   // asphalt, lane dashes down each street, kerbed paving under every lot
-  const sz = nx===320 ? 2048 : 1024, k = sz / nx, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
+  const sz = nx===320 || architectureU.value===1 ? 2048 : 1024, k = sz / nx, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
   g.fillStyle = '#34363a'; g.fillRect(0, 0, sz, sz);
   for (let i = 0; i < 26000; i++) { const v = 40 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v},${v + 3},.3)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
   const mids = [lots[0] / 2]; for (let i = 0; i < lots.length; i++) mids.push(lots[i] + lotW + (i + 1 < lots.length ? (lots[i + 1] - lots[i] - lotW) / 2 : (nx - lots[i] - lotW) / 2));
@@ -251,7 +265,9 @@ export const SKY = [], nightU = { value: 0 };
   sky.frustumCulled = false; scene.add(sky); R.skyMesh = sky;
   R.skyClear = rad => {   // no towers within rad metres of the middle (0 puts them all back)
     R.skyR = rad;
-    for (let i = 0, k = 0; i < list.length; i += 5, k++) { const v = Math.hypot(list[i] - CX0, list[i + 1] - CZ0) < rad ? 0 : 1; m4s.makeScale(list[i + 2] * v, list[i + 4] * v, list[i + 3] * v).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s); }
+    for (let i = 0, k = 0; i < list.length; i += 5, k++) { const dx=Math.abs(list[i]-CX0), dz=Math.abs(list[i+1]-CZ0);
+      const hidden=architectureU.value===1 ? Math.max(dx-list[i+2]/2,dz-list[i+3]/2)<86 : Math.hypot(dx,dz)<rad;
+      const v=hidden?0:1; m4s.makeScale(list[i + 2] * v, list[i + 4] * v, list[i + 3] * v).setPosition(list[i], 0, list[i + 1]); sky.setMatrixAt(k, m4s); }
     sky.instanceMatrix.needsUpdate = true;
   };
 }

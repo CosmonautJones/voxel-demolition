@@ -61,7 +61,11 @@ export function ihDel(i) {   // linear probing with backward-shift deletion, so 
 }
 
 export function ihReset() {
-  W.ihB = 16; W.ihK = new Int32Array(2 << 16).fill(-1); W.ihN = 0;
+  // Reserve a half-full table for Storm on first entry. Reusing it on
+  // restart avoids five rehashes while the city is being constructed.
+  W.ihB = bed.active ? 21 : 16;
+  if(W.ihK.length !== (2 << W.ihB))W.ihK=new Int32Array(2 << W.ihB);
+  W.ihK.fill(-1); W.ihN=0;
 }
 
 export const idx = (x, y, z) => (y * W.NZ + z) * W.NX + x;
@@ -103,8 +107,8 @@ export function resizeLayer(L, cap) {
   L.bd = new Uint8Array((cap >> 10) + 1).fill(1); L.bb = new Int16Array(((cap >> 10) + 1) * 4);   // bb: the footprint each 1024 instances lie within, for the solver; bd: that footprint is out of date
 }
 
-export const LS = makeLayer(lsMat, 720000, true, true);
-export const LG = makeLayer(glassMat, 170000, false);
+export const LS = makeLayer(lsMat, 840000, true, true);
+export const LG = makeLayer(glassMat, 280000, false);
 export const LW = makeLayer(waterMat, 160000, false);
 export const LAYERS = [LS, LG, LW];
 export const layerOf = m => m === GLASS ? LG : m === WATER ? LW : LS;   // which layer draws a material: solids, glass, or water
@@ -281,7 +285,7 @@ export function rayLong(ox,oy,oz,dx,dy,dz,maxT) {
   return hooks.rayChunks(ox,oy,oz,dx,dy,dz,maxT,hit);
 }
 
-function gridRay(ox, oy, oz, dx, dy, dz, maxT, lim = 400) { // Amanatides–Woo voxel traversal; returns distance or -1
+function gridRay(ox, oy, oz, dx, dy, dz, maxT, lim = W.NX + W.NZ + NY + 3) { // Amanatides–Woo voxel traversal; returns distance or -1
   const NX = W.NX, NZ = W.NZ, yUse = W.yUse, mat = W.mat;
   let x = Math.floor(ox * INV), y = Math.floor(oy * INV), z = Math.floor(oz * INV);
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
@@ -302,7 +306,13 @@ export function gridLong(ox, oy, oz, dx, dy, dz, maxT) {   // raycast for rays t
   if (dx) { const a = -ox / dx, b = (W.NX * VS - ox) / dx; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (ox < 0 || ox > W.NX * VS) t1 = -1;
   if (dz) { const a = -oz / dz, b = (W.NZ * VS - oz) / dz; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (oz < 0 || oz > W.NZ * VS) t1 = -1;
   if (dy > 0) t1 = Math.min(t1, (NY * VS - oy) / dy); else if (dy < 0 && oy > NY * VS) t0 = Math.max(t0, (NY * VS - oy) / dy);
-  if (t1 > t0) { t0 += 1e-4; const t = gridRay(ox + dx * t0, oy + dy * t0, oz + dz * t0, dx, dy, dz, t1 - t0, 1400); if (t >= 0) return t0 + t; }
+  // Each iteration steps one axis, so a corner-to-corner ray may visit
+  // NX + NZ + NY cells, even though its Euclidean length is much shorter.
+  if (t1 > t0) {
+    t0 += Math.min(1e-4,(t1-t0)*.5);
+    const t = gridRay(ox + dx*t0,oy + dy*t0,oz + dz*t0,dx,dy,dz,t1-t0);
+    if (t >= 0) return t0 + t;
+  }
   const tg = dy < 0 ? -oy / dy : -1;
   return tg >= 0 && tg <= maxT ? tg : -1;
 }
@@ -323,7 +333,7 @@ export function scorch(px, py, pz, R0, R1) {
     if (d2 >= R12 || d2 < R02) continue;
     if (mat[i - 1] && mat[i + 1] && mat[i - NX] && mat[i + NX] && mat[i - NXZ] && mat[i + NXZ]) continue;
     const g = 1 - (Math.sqrt(d2) - r0) / (R1 - r0), f = 1 - .62 * g * g * (.3 + .7 * hash3(x + seed, y, z)), q = inst(i), c = q * 3;
-    C[c] *= f; C[c + 1] *= f * .97; C[c + 2] *= f * .94; blk[q >> 10] = 1; n++;
+    W.watch?.(LS,q); C[c] *= f; C[c + 1] *= f * .97; C[c + 2] *= f * .94; blk[q >> 10] = 1; n++;
   }
   if (n) LS.dirty = true;
 }

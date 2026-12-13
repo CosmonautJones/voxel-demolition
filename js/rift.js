@@ -2,7 +2,8 @@ import {flight,fly,flyStep,setupFlight,halt,gravity} from './flight.js';
 import {film,captureFrame,restoreFrame,showFrame,playback,leaveFilm,resetFilm} from './history.js';
 import {effects,stormState,resumeStorm,reflectCity} from './storm.js';
 import {setupClip,stopClip} from './clip.js';
-import {storm,clearStorm,buildCity,countDown,cityView,stepStorm,strikeCity} from './storm.js';
+import {citySpan} from './street.js';
+import {storm,towerSites,towerCount,districtNames,clearStorm,buildCity,countDown,cityView,stepStorm,strikeCity} from './storm.js';
 import {collapse} from './physics.js';
 import {stressU,renderer} from './render.js';
 import * as THREE from 'three';
@@ -121,7 +122,7 @@ function slice(e){
   }
   S.structDirty=true; S.shadowDirty=true;
   flash=.46;
-  light.position.copy(plane.projectPoint(point.set(32,10,31),point)); light.position.z+=4;
+  light.position.copy(plane.projectPoint(point.set(storm.cx,storm.cy,storm.cz),point)); light.position.z+=4;
   tone('sine',1350,65,.35,.17); boom(.48,280,.85);
   if(rift.city)return;
   $('riftHint').textContent=used<3?'Cut again in midair  /  '+(3-used)+' left':'Watch the skyline settle';
@@ -131,9 +132,9 @@ let navigation='',second=null;
 const held=new Set();
 function moveFocus(right,forward,up=0){
   const c=Math.cos(storm.angle),s=Math.sin(storm.angle);
-  storm.cx=THREE.MathUtils.clamp(storm.cx+c*right-s*forward,4,60);
-  storm.cz=THREE.MathUtils.clamp(storm.cz-s*right-c*forward,4,60);
-  storm.cy=THREE.MathUtils.clamp(storm.cy+up,1,36);
+  storm.cx=THREE.MathUtils.clamp(storm.cx+c*right-s*forward,4,rift.city?citySpan-4:60);
+  storm.cz=THREE.MathUtils.clamp(storm.cz-s*right-c*forward,4,rift.city?citySpan-4:60);
+  storm.cy=THREE.MathUtils.clamp(storm.cy+up,1,rift.city?75:36);
   S.shadowDirty=true;
 }
 function clearDrag(){
@@ -146,9 +147,43 @@ const viewpoints=[
   [8,46.4,5.7,-.55,.17,.18],
   [27.3,41.6,2.95,.17,.045,.105],
   [12.8,12.8,2.14,.02,.015,.027],
-  [32,33,19,.83,.22,.64]
+  [32,33,19,.83,.22,.64],
+  [96,32,10,2.45,.36,.84],
+  [32,96,12,-.94,.25,.78],
+  [96,96,23,.6,.29,1.12],
+  [64,64,9,.34,1.04,2.42]
 ];
 let nextView=0;
+function districtAt(x,z){return Number(x>=citySpan/2)+2*Number(z>=citySpan/2);}
+// A compact live map. Use the actual parcel registry and the replay's
+// standing flags, so rewinding never leaks the current destruction state.
+const overview=()=>!flight.active&&storm.cx===citySpan/2&&storm.cz===citySpan/2&&storm.range>=2;
+let mapKey='';
+function drawMap(frame=null){
+  const x=flight.active?camera.position.x:storm.cx,z=flight.active?camera.position.z:storm.cz;
+  const yaw=flight.active?camera.rotation.y:storm.angle;
+  const key=[Math.round(x),Math.round(z),Math.round(yaw*30),frame?.time??storm.down,flight.active,overview()].join('/');
+  if(key===mapKey)return;
+  mapKey=key;
+  const ctx=$('mapCanvas').getContext('2d');
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,128,128);
+  ctx.fillStyle='#072036';ctx.fillRect(0,0,128,128);
+  if(!overview()){ctx.fillStyle='#143d53';ctx.fillRect(64*(x>=64),64*(z>=64),64,64);}
+  ctx.fillStyle='#42708a';ctx.fillRect(63.5,0,1,128);ctx.fillRect(0,63.5,128,1);
+  towerSites.forEach((b,i)=>{
+    ctx.fillStyle=(frame?frame.meta.state.standing[i]:b.standing)?['#8ad1ec','#e8af71','#86dcb6','#c5b6f9'][districtAt(b.x*VS,b.z*VS)]:'#ff4942';
+    const w=b.roof>110?6:4;
+    ctx.fillRect(b.x*VS-w/2,b.z*VS-w/2,w,w);
+  });
+  if(overview())return;
+  ctx.translate(x,z);ctx.rotate(-yaw);ctx.fillStyle='#fff';ctx.strokeStyle='#102437';ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);
+  ctx.closePath();ctx.fill();ctx.stroke();
+}
+function showDistrict(){
+  const button=$('districtJump'),label=overview()?'City':districtNames[districtAt(storm.cx,storm.cz)];
+  if(button.textContent!==label)button.textContent=label;
+}
 function home(){
   nextView=0;
   Object.assign(storm,rift.city?{cx:32,cz:32,cy:10,angle:.33,tilt:.53,range:1}
@@ -156,7 +191,7 @@ function home(){
   S.shadowDirty=true;
 }
 function begin(){
-  fly(false);gravity(9.81);
+  mapKey='';fly(false);gravity(9.81);
   S.shake=0;home();$('orbitMode').textContent='Orbit';
   $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
@@ -187,7 +222,8 @@ export function initRift(load,reset,menu){
     <header><div><b id="riftTitle">RIFT</b><span id="riftPips"></span></div>
     <div id="riftNumbers"><span>CLEARED <strong id="riftScore"></strong></span><span><span id="riftUnit">SECONDS</span> <strong id="riftTime"></strong></span></div>
     <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
-    <div id="roll"><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
+    <div id="roll"><button id="districtJump" title="Next district (M)" aria-label="Next district">Downtown</button><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
+    <button id="cityMap" title="City overview (G)" aria-label="City overview"><canvas id="mapCanvas" width="256" height="256"></canvas></button>
     <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
     <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="nextView" aria-label="Next camera view" title="Cycle views (V)"><svg width="19" height="17" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="11" r="4"/></svg></button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
     <dialog id="breakPanel" aria-labelledby="breakTitle">
@@ -204,12 +240,15 @@ export function initRift(load,reset,menu){
   function toggleFlight(){
     if(!rift.city||film.on||rift.paused)return;
     clearDrag();idle=0;
-    fly(!flight.active);
+    const district=flight.active ? districtAt(camera.position.x,camera.position.z) : overview()?0:districtAt(storm.cx,storm.cz);
+    fly(!flight.active,district);
     if(flight.active){
       used++;finish=false;
       $('riftHint').textContent='Drag to steer / WASD + Q E / Shift to boost / Hold Space for power';
     }else{
-      home();$('riftHint').textContent='Click to strike / Hold to charge / Drag to slice / F to fly';
+      $('riftPips').textContent='';home();storm.cx+=district%2*64;storm.cz+=district>=2?64:0;
+      if(district===3)storm.cy=18;
+      $('riftHint').textContent='Click to strike / Hold to charge / Drag to slice / F to fly';
     }
   }
   setupFlight(field,()=>rift.on&&rift.city&&!rift.paused&&!film.on,toggleFlight);
@@ -291,8 +330,20 @@ export function initRift(load,reset,menu){
     $('riftStress').setAttribute('aria-pressed',String(!!stressU.value));
     $('riftHint').textContent=stressU.value?'Support load   /   Green · stable     Amber · strained     Red · critical':rift.city?'Tap for lightning or swipe to slice':'Drag through the towers';
   };
-  function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,rift.city ? .025*52/Math.max(52,39/camera.aspect) : .16,1.65);S.shadowDirty=true;}
+  function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,rift.city ? .025*52/Math.max(52,39/camera.aspect) : .16,rift.city?3.35:1.65);S.shadowDirty=true;}
   $('homeView').onclick=home;
+  $('cityMap').onclick=()=>{
+    if(flight.active)toggleFlight();
+    clearDrag();Object.assign(storm,{cx:64,cz:64,cy:9,tilt:1.12,angle:0,range:2.3,shake:0});
+    S.shadowDirty=true;
+  };
+  $('districtJump').onclick=()=>{
+    clearDrag();
+    const next=(districtAt(storm.cx,storm.cz)+1)%4;
+    Object.assign(storm,{cx:next%2?96:32,cz:next>=2?96:32,cy:next===3?18:10,
+      tilt:.55,angle:[.33,2.42,-.85,.62][next],range:next===3?1.14:1,shake:0});
+    showDistrict();S.shadowDirty=true;
+  };
   $('nextView').onclick=()=>{
     clearDrag();
     const [cx,cz,cy,angle,tilt,distance]=viewpoints[nextView];
@@ -395,6 +446,8 @@ export function initRift(load,reset,menu){
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
       e.preventDefault();held.add(e.code);
     }else if(!e.repeat&&e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)$('orbitMode').click();
+    else if(rift.city&&!e.repeat&&e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey)$('cityMap').click();
+    else if(rift.city&&!e.repeat&&e.code==='KeyM'&&!e.ctrlKey&&!e.metaKey)$('districtJump').click();
     else if(rift.city&&!e.repeat&&e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey)$('nextView').click();
     else if(e.code==='Home'){
       e.preventDefault();$('homeView').click();
@@ -427,9 +480,9 @@ export function stepRift(dt,world){
     const frame=showFrame();
     $('scrub').value=Math.floor(film.cursor);
     $('riftBest').textContent='Replay  /  '+frame.time.toFixed(1)+' s';
-    $('riftTime').textContent=frame.meta.down+' / 25';
+    $('riftTime').textContent=frame.meta.down+' / '+towerCount;
     $('riftScore').textContent=frame.meta.score+'%';
-    cityView(dt);reflectCity(0,frame);return true;
+    cityView(dt);showDistrict();drawMap(frame);reflectCity(0,frame);return true;
   }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
@@ -443,8 +496,12 @@ export function stepRift(dt,world){
   }
   if(rift.city){
     stepStorm(sim,dt);
-    if(flight.active)flyStep(sim);else cityView(dt);
-    world(used?sim:0,sim);
+    if(flight.active){
+      flyStep(sim);
+      const name=districtNames[districtAt(camera.position.x,camera.position.z)];
+      if($('riftPips').textContent!==name)$('riftPips').textContent=name;
+    }else {cityView(dt);showDistrict();}
+    drawMap();world(used?sim:0,sim);
     reflectCity(sim);
     // Let the last HUD and probe updates land before sleeping. A new
     // gesture, resize or camera change wakes the renderer.
@@ -454,7 +511,7 @@ export function stepRift(dt,world){
     if(elapsed-lastScore>.18||settled){
       lastScore=elapsed;
       score=Math.max(0,Math.round(100*(1-highCount()/Math.max(1,total))));$('riftScore').textContent=score+'%';
-      $('riftTime').textContent=countDown()+' / 25';
+      $('riftTime').textContent=countDown()+' / '+towerCount;
       $('riftBest').textContent='Largest '+collapse.largest.toLocaleString()+'  ·  '+Math.round(collapse.released*.008).toLocaleString()+' t moved';
     }
     if(flight.active||!used||idle<.2&&!active||elapsed<2||chunks.some(c=>c.n>35&&(c.vel.lengthSq()>.04||c.om.lengthSq()>.02))||S.structDirty||storm.light>0||flash>0){

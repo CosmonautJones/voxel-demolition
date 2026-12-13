@@ -6,7 +6,7 @@ import {INV,G,setGravity,NY} from './constants.js';
 import {W,idx,gridLong,damageSphere,scorch,NB} from './world.js';
 import {releaseBody,rayChunks,chunks,solve} from './physics.js';
 import {audioInit,tone,boom} from './audio.js';
-import {surface,dig} from './street.js';
+import {surface,dig,citySpan} from './street.js';
 import {puff,fx} from './fx.js';
 
 const $=id=>document.getElementById(id);
@@ -47,12 +47,12 @@ export function halt(){
   for(const m of rig.children)m.visible=false;
   shine.intensity=0;
 }
-export function fly(on){
+export function fly(on,district=0){
   halt();detach();flight.active=on;
   $('rift').classList.toggle('flying',on);
   $('fly').setAttribute('aria-pressed',String(on));$('fly').textContent=on?'Orbit':'Fly';
   if(on){
-    audioInit();scene.add(rig,shine);pos.set(32,9.5,60);
+    audioInit();scene.add(rig,shine);pos.set(32+(district%2)*64,district===3?18:9.5,60+(district>=2?64:0));
     yaw=pitch=shake=elapsed=cool=hitTimer=0;select(0);pose();
   }else scene.remove(rig,shine);
   S.shadowDirty=true;
@@ -64,9 +64,9 @@ function pose(){
 }
 function aim(pick=null){
   dir.copy(forward);
-  const grid=gridLong(pos.x,pos.y,pos.z,dir.x,dir.y,dir.z,95);
-  const distance=rayChunks(pos.x,pos.y,pos.z,dir.x,dir.y,dir.z,95,grid,pick);
-  target.copy(pos).addScaledVector(dir,distance<0?95:distance+.03);
+  const grid=gridLong(pos.x,pos.y,pos.z,dir.x,dir.y,dir.z,citySpan*1.6);
+  const distance=rayChunks(pos.x,pos.y,pos.z,dir.x,dir.y,dir.z,citySpan*1.6,grid,pick);
+  target.copy(pos).addScaledVector(dir,distance<0?citySpan*1.6:distance+.03);
   if(target.y<1&&dir.y<0)target.copy(pos).addScaledVector(dir,(1-pos.y)/dir.y);
   return distance;
 }
@@ -170,7 +170,7 @@ export function flyStep(dt){
   const speed=velocity.length(),steps=Math.max(1,Math.ceil(speed*dt/.45));
   for(let j=0;j<steps;j++){
     pos.addScaledVector(velocity,dt/steps);
-    pos.x=clamp(pos.x,1,63);pos.z=clamp(pos.z,1,63);pos.y=clamp(pos.y,surface(pos.x,pos.z)+.8,50);
+    pos.x=clamp(pos.x,1,citySpan-1);pos.z=clamp(pos.z,1,citySpan-1);pos.y=clamp(pos.y,surface(pos.x,pos.z)+.8,citySpan*.77);
     if(speed<.45)continue;
     const radius=.64+speed*.035;
     const count=damageSphere(pos.x,pos.y,pos.z,radius,830,velocity.x/speed,velocity.y/speed,velocity.z/speed,1.4,true);
@@ -279,7 +279,7 @@ export function setupFlight(field,enabled,toggle){
     if(e.code==='KeyF'){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle();return;
     }
-    if(!live()||['KeyP','Escape','KeyR'].includes(e.code))return;
+    if(!live()||['KeyP','Escape','KeyR','KeyG'].includes(e.code))return;
     e.stopImmediatePropagation();
     if(!/^(Key[WASDQE]|ShiftLeft|ShiftRight|Space|Digit[123])$/.test(e.code))return;
     e.preventDefault();if(e.repeat)return;

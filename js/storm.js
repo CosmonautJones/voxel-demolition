@@ -1,3 +1,5 @@
+import {outerCity,outerTowers} from './districts.js';
+export {districtNames} from './districts.js';
 import * as THREE from 'three';
 import {VS,HP0,hash3,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
 import {B,put} from './buildings.js';
@@ -11,7 +13,9 @@ import {dig} from './street.js';
 
 const palette=[[.96,.37,.09],[.19,.59,.86],[.92,.75,.45],[.14,.78,.7],[.77,.82,.88]];
 const heights=[10,6,16,7,11, 6,14,8,12,5, 9,8,15,9,8, 5,9,7,11,6, 4,6,5,4,6];
+export const towerCount=heights.length+outerTowers;
 const parcels=[],rooms=[];
+export const towerSites=parcels;
 const roomLight=new THREE.PointLight(0xffd29e,0,2.7,2);
 // One pool of light follows the nearest surviving ceiling fixture.
 // Cached addresses are rebuilt even when restoring a saved district.
@@ -173,8 +177,8 @@ function storefront(x,z,h){
 }
 export function buildCity(skip=false){
   scene.add(flash,bolts,roomLight);flash.intensity=0;
-  R.skyClear(48);
-  for(let i=0;i<25;i++){
+  R.skyClear(102);
+  for(let i=0;i<heights.length;i++){
     const gx=i%5,gz=i/5|0,h=heights[i],w=i%3===0?20:18;
     const x0=64+48*gx-w/2,z0=64+48*gz-w/2;
     B.PX=x0;B.PZ=z0;B.paint=palette[(gx+gz*2)%5];
@@ -213,6 +217,7 @@ export function buildCity(skip=false){
     furnish(i,w,h);
     finishTower(i,w,h,roof);
   }
+  outerCity(skip,parcels,fixture,plaza);
   if(!skip)buildStreets();
 }
 
@@ -277,7 +282,7 @@ function plaza(x,z){
 // without turning the whole line into a single rigid body.
 function buildStreets(){
   B.PX=B.PZ=0;
-  for(const [cross,lane,start,end] of [[false,232,22,298],[true,88,22,226],[true,232,22,226]]){
+  for(const [cross,lane,start,end] of [[false,232,22,298],[true,88,22,226],[true,232,22,226],[false,232,300,611],[true,232,294,605]]){
     B.paint=cross?palette[1]:palette[0];
     const block=(u,y,v,m,t)=>cross?put(lane+v,y,u,m,t):put(u,y,lane+v,m,t);
     for(let a=start;a<end;a+=34){
@@ -390,10 +395,10 @@ function fork(from,to,r,segments){
 }
 export function strikeCity(dir,charge=0){
   const p=camera.position;
-  const d=rayLong(p.x,p.y,p.z,dir.x,dir.y,dir.z,Math.max(160,p.length()+100));
+  const d=rayLong(p.x,p.y,p.z,dir.x,dir.y,dir.z,Math.max(205,p.length()+210));
   if(d<0)return false;
   const hit=p.clone().addScaledVector(dir,d+.075);
-  if(hit.x<0||hit.z<0||hit.x>64||hit.z>64)return false;
+  if(hit.x<0||hit.z<0||hit.x>W.NX*VS||hit.z>W.NZ*VS)return false;
   hit.y=Math.max(1,hit.y);
   bolts.clear();fork(hit.clone().add(new THREE.Vector3(-4,55,1)),hit,.115,26);
   flash.position.copy(hit).addScaledVector(dir,-2);
@@ -517,7 +522,9 @@ export function reflectCity(dt,frame=null){
   try{
     if(probeAge<=0||seek){
       probeAge=.55;
-      skyCube.position.set(36.7,9,36.7);
+      const px=Math.floor(THREE.MathUtils.clamp(camera.position.x,0,127.99)/64);
+      const pz=Math.floor(THREE.MathUtils.clamp(camera.position.z,0,127.99)/64);
+      skyCube.position.set(36.7+64*px,9,36.7+64*pz);
       skyCube.update(renderer,scene);
     }
     reflectRoad();

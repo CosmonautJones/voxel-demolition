@@ -184,7 +184,8 @@
   @keyframes mkp{from{box-shadow:0 0 0 0 rgba(255,75,51,.7)}to{box-shadow:0 0 12px 3px rgba(255,75,51,.9)}}
   @media (prefers-reduced-motion:reduce){#hLoad s,#boss s,#msg{transition:none} #lock,.mk.crit{animation:none}}
 </style>
-<link rel="stylesheet" href="menu.css?v=80">
+<link rel="stylesheet" href="menu.css?v=81">
+<link rel="stylesheet" href="cosmos.css?v=81">
 </head>
 <body>
 <div id="hud"><div id="pill"><b id="hScene"></b><i id="hLoad"><s></s></i><span id="hPct"></span></div><div id="hStress" hidden><b>Stress</b><i></i><span>U</span></div><div id="hHull" hidden><b>Hull</b><i><s></s></i></div><div id="hObj" hidden></div><div id="hCh" hidden></div><div id="hMore" hidden></div></div>
@@ -196,8 +197,9 @@
   <section id="feature">
     <h1><i></i>Voxel <strong>Demolition</strong></h1>
     <nav id="quickPlay" aria-label="Quick play">
-      <button id="openStorm"><span>Storm</span><small>Lightning &amp; flight</small></button>
-      <button id="openRift"><span>Rift</span><small>Three cuts &middot; 12 seconds</small></button>
+      <button id="openStorm"><span>Storm</span><small>Four districts</small></button>
+      <button id="openRift"><span>Rift</span><small>Three cuts</small></button>
+      <button id="openCosmos"><span>Cosmos</span><small>Orbital sandbox</small></button>
     </nav>
     <div id="brief">
       <div id="eyebrow"></div><h2 id="missionName"></h2>
@@ -254,11 +256,11 @@
   <div id="tact"></div>
   <button id="tflare" data-k="KeyX">Flare</button><button id="troll" data-k="ShiftLeft">Roll</button><button id="tbeam" data-h="KeyB">Beam</button><button id="tjump" data-h="Space">Jump</button><button id="tswap" data-k="Swap" aria-label="Next weapon"></button><button id="talt">Smash</button><button id="tfire">Fire</button>
 </div>
-<script type="importmap">{"imports":{"./js/flight.js":"./js/flight.js?v=80","./js/clip.js":"./js/clip.js?v=80","./js/street.js":"./js/street.js?v=80","./js/history.js":"./js/history.js?v=80","./js/storm.js":"./js/storm.js?v=80","./js/rift.js":"./js/rift.js?v=80","three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=80","./js/audio.js":"./js/audio.js?v=80","./js/buildings.js":"./js/buildings.js?v=80","./js/cinema.js":"./js/cinema.js?v=80","./js/constants.js":"./js/constants.js?v=80","./js/fx.js":"./js/fx.js?v=80","./js/matter.js":"./js/matter.js?v=80","./js/mission.js":"./js/mission.js?v=80","./js/physics.js":"./js/physics.js?v=80","./js/render.js":"./js/render.js?v=80","./js/state.js":"./js/state.js?v=80","./js/story.js":"./js/story.js?v=80","./js/ui.js":"./js/ui.js?v=80","./js/vehicles.js":"./js/vehicles.js?v=80","./js/weapons.js":"./js/weapons.js?v=80","./js/world.js":"./js/world.js?v=80"}}</script>
+<script type="importmap">{"imports":{"./js/cosmos.js":"./js/cosmos.js?v=81","./js/districts.js":"./js/districts.js?v=81","./js/flight.js":"./js/flight.js?v=81","./js/clip.js":"./js/clip.js?v=81","./js/street.js":"./js/street.js?v=81","./js/history.js":"./js/history.js?v=81","./js/storm.js":"./js/storm.js?v=81","./js/rift.js":"./js/rift.js?v=81","three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/ai.js":"./js/ai.js?v=81","./js/audio.js":"./js/audio.js?v=81","./js/buildings.js":"./js/buildings.js?v=81","./js/cinema.js":"./js/cinema.js?v=81","./js/constants.js":"./js/constants.js?v=81","./js/fx.js":"./js/fx.js?v=81","./js/matter.js":"./js/matter.js?v=81","./js/mission.js":"./js/mission.js?v=81","./js/physics.js":"./js/physics.js?v=81","./js/render.js":"./js/render.js?v=81","./js/state.js":"./js/state.js?v=81","./js/story.js":"./js/story.js?v=81","./js/ui.js":"./js/ui.js?v=81","./js/vehicles.js":"./js/vehicles.js?v=81","./js/weapons.js":"./js/weapons.js?v=81","./js/world.js":"./js/world.js?v=81"}}</script>
 <!-- Every module address carries the same version tag, here and in the import map above. Change them all together whenever any file under js/ changes, so no browser runs a mix of old and new modules. -->
 <!-- every script named up front (after the import map, which has to come before any module is asked for), so they all load at once: found one by one, the 3D library was only asked for after two rounds of smaller files -->
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
-<link rel="modulepreload" href="./js/main.js?v=80"><link rel="modulepreload" href="./js/constants.js?v=80"><link rel="modulepreload" href="./js/state.js?v=80"><link rel="modulepreload" href="./js/render.js?v=80"><link rel="modulepreload" href="./js/audio.js?v=80"><link rel="modulepreload" href="./js/world.js?v=80"><link rel="modulepreload" href="./js/matter.js?v=80"><link rel="modulepreload" href="./js/fx.js?v=80"><link rel="modulepreload" href="./js/physics.js?v=80"><link rel="modulepreload" href="./js/buildings.js?v=80"><link rel="modulepreload" href="./js/story.js?v=80"><link rel="modulepreload" href="./js/cinema.js?v=80"><link rel="modulepreload" href="./js/weapons.js?v=80"><link rel="modulepreload" href="./js/vehicles.js?v=80"><link rel="modulepreload" href="./js/ai.js?v=80"><link rel="modulepreload" href="./js/mission.js?v=80"><link rel="modulepreload" href="./js/ui.js?v=80">
-<script type="module" src="./js/main.js?v=80"></script>
+<link rel="modulepreload" href="./js/main.js?v=81"><link rel="modulepreload" href="./js/constants.js?v=81"><link rel="modulepreload" href="./js/state.js?v=81"><link rel="modulepreload" href="./js/render.js?v=81"><link rel="modulepreload" href="./js/audio.js?v=81"><link rel="modulepreload" href="./js/world.js?v=81"><link rel="modulepreload" href="./js/matter.js?v=81"><link rel="modulepreload" href="./js/fx.js?v=81"><link rel="modulepreload" href="./js/physics.js?v=81"><link rel="modulepreload" href="./js/buildings.js?v=81"><link rel="modulepreload" href="./js/story.js?v=81"><link rel="modulepreload" href="./js/cinema.js?v=81"><link rel="modulepreload" href="./js/weapons.js?v=81"><link rel="modulepreload" href="./js/vehicles.js?v=81"><link rel="modulepreload" href="./js/ai.js?v=81"><link rel="modulepreload" href="./js/mission.js?v=81"><link rel="modulepreload" href="./js/ui.js?v=81">
+<script type="module" src="./js/main.js?v=81"></script>
 </body>
 </html>

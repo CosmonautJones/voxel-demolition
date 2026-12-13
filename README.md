@@ -4,9 +4,19 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Cosmos
+
+[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=81#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
+
+![The Helion system](shots/cosmos.jpg)
+
+Choose **Rupture** and strike the same planet three times, place a **Singularity** to disrupt the orbits, or select **Nova** and tap Helion. The expanding shell hits the inner planets first and leaves a compact stellar remnant. Drag to orbit, scroll or pinch to zoom, and press **F** to follow the next surviving world. **R** resets the system.
+
+Cosmos runs a separate miniature orbital simulation. The planets and their debris move in a softened central gravity field. Sizes, speeds and shock propagation are tuned for play. The nebula and background stars are scenery.
+
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=80#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=81#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -20,11 +30,13 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=80#storm) | [Watch gameplay](shots/storm80.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=81#storm) | [Watch gameplay](shots/storm80.mp4)
 
-![The Storm district at dusk](shots/district.jpg)
+![Storm from above](shots/overview.jpg)
 
-Tap for a local breach, hold for about a second to charge a stronger strike, or drag to slice. The ring closes as the charge builds. Steel frames can survive a hit that takes out glazing and masonry. Damaged supports carry less weight. If the load stays too high, the most stressed section starts to give way. Switch to Stress to inspect the remaining frame. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 366,453 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+Press **M** or click the district name to cycle between Downtown, Foundry, Terrace and Crown. Press **G** or click the live map to return to the island overview. In flight, **G** switches to orbit. The map marks fallen towers in red. Damage stays in place across districts until a restart, rewind or exit. The skyline across the water is decorative.
+
+Tap for a local breach, hold for about a second to charge a stronger strike, or drag to slice. The ring closes as the charge builds. Steel frames can survive a hit that takes out glazing and masonry. Damaged supports carry less weight. If the load stays too high, the most stressed section starts to give way. Switch to Stress to inspect the remaining frame. The 128 × 128 m island contains 70 towers and starts with 791,605 active voxels. All four districts share the same physics grid. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
 
 Press **V** or tap the camera icon to cycle through the avenue, rail line, storefront, office and rooftop views. These work in live play and replay. **Home** returns to the overview. Use **WASD** to move and **Q/E** to change height.
 
@@ -52,7 +64,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=80#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=81#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 

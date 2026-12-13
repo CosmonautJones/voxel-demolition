@@ -17,7 +17,7 @@
 #actions{display:flex;width:100%;gap:12px;margin-top:21px}
 #go,#oReset{position:static;height:54px;border:0;border-radius:5px;margin:0;cursor:pointer;font:bold 19px system-ui;box-shadow:none}
 #go{width:min(320px,100%);display:flex;align-items:center;justify-content:space-between;padding:0 21px}
-#go::after{content:"➜";font-size:24px}
+#go::after{content:"âžœ";font-size:24px}
 #go:hover{background:#ffd06b}
 #oReset{background:#ffffff1c;padding:0 18px}
 #console{background:#0e151ef2;border:1px solid #ffffff22;box-shadow:0 22px 72px #0006;border-radius:13px;padding:0 clamp(15px,2.2vw,42px)}
@@ -316,3 +316,33 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  from{opacity:.4;transform:scale(1.2)}
  to{opacity:1;transform:scale(.54);border-width:5px;box-shadow:0 0 28px #6beaff,inset 0 0 14px #6beaff}
 }
+
+body.inSpace> :not(canvas):not(#cosmos),body.inSpace #rep{display:none!important}
+#quickPlay{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,.8vw,12px)}
+#openCosmos{--photo:url(shots/cosmos.jpg);--accent:#d5baff}
+#rift.flying #districtJump{display:none}
+#rift #roll #districtJump{color:#9feaff;font-size:12px;background:#071829f2;border-color:#79dcff88}
+#districtJump:after{content:' \203A'}
+@media(max-width:850px),(max-height:530px){
+ #quickPlay span{font-size:clamp(14px,2.65vw,22px);letter-spacing:.015em}
+ #quickPlay button{padding:7px}
+ #quickPlay small{font-size:9px}
+ #rift #roll #districtJump{font-size:10px}
+}
+@media(max-width:380px){#quickPlay small{display:none}}
+@media(max-height:390px){#rift:not(.flying) #roll{top:26%;gap:3px}}
+
+#rift.flying #riftPips{display:block;margin:4px 0 0;font:700 11px system-ui;text-transform:uppercase;letter-spacing:.13em}
+@media(max-height:420px) and (max-width:670px){
+ #quickPlay button{padding:5px}
+ #quickPlay span{font-size:12px}
+}
+@media(max-width:410px){#rift.flying #riftPips{font-size:8px}}
+
+#rift #cityMap{display:none;position:absolute;left:3%;bottom:5%;padding:4px;background:#051322d9;border:1px solid #acdfff65;box-shadow:0 4px 18px #0004}
+#rift.city #cityMap{display:block}
+#rift #cityMap:hover{border-color:#b6faff}
+#rift #mapCanvas{display:block;position:static;width:clamp(90px,9vw,146px);height:auto;pointer-events:none;border-radius:3px}
+@media(max-width:900px),(max-height:600px){#rift #cityMap{bottom:20%}#rift #mapCanvas{width:62px}}
+@media(max-width:440px){#rift #cityMap{bottom:22%}#rift #mapCanvas{width:50px}}
+@media(max-height:510px){#rift.city #cityMap{display:none}}

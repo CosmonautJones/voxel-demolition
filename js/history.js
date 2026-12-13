@@ -14,6 +14,15 @@ const channel=v=>Math.max(0,Math.min(255,Math.round(v*255)));
 const history=[],skins=[LS,LG],hidden=[],mocks=[];
 let shapes=new WeakMap(),pages=[[],[]],last=-1,bytes=0,display=-1,liveBed;
 const dirty=[new Set(),new Set()];
+let terrain=null,revision=-1,shownTerrain=null;
+function snapshotTerrain(){
+  // The expanded road mesh is ~400 KiB. Share it across frames until
+  // a crater changes the heightfield, just as we do with structure pages.
+  if(!terrain||revision!==bed.revision){
+    terrain=heights.slice();revision=bed.revision;
+  }
+  return terrain;
+}
 export const film={on:false,playing:false,cursor:0,restore:null,get length(){return history.length;}};
 function watch(layer,c){
   dirty[layer===LS?0:1].add(c>>10);
@@ -54,12 +63,14 @@ function retain(frame,d){
     shape.refs=(shape.refs||0)+d;
     if(shape.refs===(d>0?1:0))bytes+=shape.n*26*d;
   }
-  bytes+=d*(frame.bed.byteLength+frame.bodies.length*320);
+  frame.bed.refs=(frame.bed.refs||0)+d;
+  if(frame.bed.refs===(d>0?1:0))bytes+=frame.bed.byteLength*d;
+  bytes+=d*(frame.bodies.length*320+frame.load.length*48);
 }
 export function captureFrame(time,meta){
   if(time-last<.095&&last>=0)return;
   W.watch=watch;
-  const frame={time,meta:typeof meta.state==='function'?{...meta,state:meta.state()}:meta,load:saveLoad(),stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
+  const frame={time,meta:typeof meta.state==='function'?{...meta,state:meta.state()}:meta,load:saveLoad(),stats:{...collapse},depth:bed.depth,bed:snapshotTerrain(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
   retain(frame,1);history.push(frame);last=time;
   while(history.length>2&&(history.length>100||bytes>60*1024*1024))retain(history.shift(),-1);
 }
@@ -72,7 +83,7 @@ export function restoreFrame(frame){
     const c=spawnChunk(p,q,s.L.slice(),s.M.slice(),s.H.slice(),s.C.slice(),s.n,gen);
     c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,face,cut});
   }
-  heights.set(frame.bed);bed.dirty=true;
+  heights.set(frame.bed);bed.dirty=true;bed.revision++;
   restoreLoad(frame.load);bed.depth=frame.depth;Object.assign(collapse,frame.stats);
 }
 function proxy(i,capacity){
@@ -97,7 +108,9 @@ export function showFrame(){
   const at=Math.min(history.length-1,Math.floor(film.cursor)),frame=history[at];
   if(display===at)return frame;
   display=at;
-  heights.set(frame.bed);bed.dirty=true;
+  if(shownTerrain!==frame.bed){
+    heights.set(frame.bed);bed.dirty=true;shownTerrain=frame.bed;
+  }
   for(let t=0;t<2;t++){
     const list=frame.layers[t],m=proxy(t,list.reduce((sum,a)=>sum+a.length/3,0)),rgb=m.instanceColor.array;
     // Immutable history pages are shared across snapshots. Skip all matrix
@@ -138,7 +151,7 @@ export function showFrame(){
 }
 export function playback(extra){
   if(!history.length||film.on)return;
-  liveBed=heights.slice();
+  shownTerrain=null;liveBed=heights.slice();
   for(const m of [LS.m,LG.m,PM,dust,fxPts,...extra,...chunks.map(c=>c.mesh)]){
     if(m.visible){hidden.push(m);m.visible=false;}
   }
@@ -149,10 +162,10 @@ export function leaveFilm(){
   for(const m of hidden)m.visible=true;
   for(const m of mocks){scene.remove(m);m.dispose();if(m.geometry!==boxGeo)m.geometry.dispose();}
   hidden.length=mocks.length=0;
-  heights.set(liveBed);bed.dirty=true;
+  heights.set(liveBed);bed.dirty=true;shownTerrain=liveBed=null;
   film.on=film.playing=false;S.shadowDirty=true;
 }
 export function resetFilm(){
-  leaveFilm();liveBed=null;W.watch=null;history.length=0;bytes=0;last=-1;
+  leaveFilm();liveBed=shownTerrain=terrain=null;revision=-1;W.watch=null;history.length=0;bytes=0;last=-1;
   shapes=new WeakMap();pages=[[],[]];dirty.forEach(set=>set.clear());
 }

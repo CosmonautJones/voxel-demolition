@@ -116,6 +116,7 @@ function cycle(dir) {   // the next weapon you may use here, or in build mode th
   for (let k = 1, n = WEAP.length; k < n; k++) { const d = order[(order.indexOf(S.weapon) + dir * k + n) % n]; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
 }
 document.addEventListener('keydown', e => {
+  if(document.body.classList.contains('inSpace'))return;
   if (e.target && e.target.tagName === 'INPUT') { if (e.code === 'Escape') e.target.blur(); return; }
   if (isPaused()) {
     if (e.repeat) return;

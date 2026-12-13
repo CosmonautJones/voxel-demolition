@@ -1,5 +1,6 @@
-import {bed,streetMode,updateStreet} from './street.js';
-const stormLots = [[54,102,150,198,246],20];
+import {bed,streetMode,updateStreet,cityGrid,citySpan} from './street.js';
+const stormLots = [[54,102,150,198,246,374,422,470,518,566],20];
+let inSpace=false;
 import { rift, initRift, buildRift, stepRift } from './rift.js';
 // ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
 import {
@@ -97,7 +98,8 @@ function reset() {
   chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
   for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;
   W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
-  if ((SCENES[S.level].grid || 320) !== W.NX) setGrid(SCENES[S.level].grid || 320);
+  const grid=bed.active?cityGrid:(SCENES[S.level].grid || 320);
+  if(grid!==W.NX)setGrid(grid);
   // Keep the current buffers through construction. Rebuilding the same large site
   // used to throw them away, double capacity several times, then shrink them again.
   for (const L of LAYERS) {
@@ -117,16 +119,16 @@ function reset() {
   titan.on = false; titan.root.visible = tBeam.visible = false;
   jet.on = jet.pilot = false; jet.g.visible = ccip.visible = brute.g.visible = myTank.g.visible = false; S.mode = 'foot'; S.firing = S.ads = false; S.adsT = 0;
   eng.plan = null; eng.msg = ''; engArrow.visible = false; endCine(); S.cineCool = 0; S.timeScale = 1; cool.fill(0); S.solveWait = 0; S.peakLoad = 0; S.groanT = 0;
-  const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = SCENES[S.level].ext || 27, sk = ext / 27;
+  const wide = !!SCENES[S.level].city, sc = sun.shadow.camera, ext = bed.active ? citySpan*.74 : SCENES[S.level].ext || 27, sk = ext / 27;
   placeSun(); sc.far = 120 * sk;
-  if (R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
+  if (!bed.active && R.skyR !== (SCENES[S.level].clear || 0)) R.skyClear(SCENES[S.level].clear || 0);
   if (R.env !== (SCENES[S.level].env || '')) setEnv(SCENES[S.level].env);
   { const t = SCENES[S.level].tod;   // a site with an hour of its own takes it on arrival and gives yours back when you leave
     if (t != null) { if (S.todWas == null) S.todWas = S.tod; if (S.todSite !== S.level) setTod(t); } else if (S.todWas != null) { setTod(S.todWas); S.todWas = null; }
     S.todSite = S.level; }
   { const rd = bed.active ? stormLots : SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
     if (rd && S.roadKey !== rd[0]) { S.roadKey = rd[0]; paintRoads(rd[0], rd[1], W.NX); }
-    roads.visible = !!rd; roads.scale.setScalar(W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
+    roads.visible = !!rd; roads.scale.setScalar(bed.active ? 1 : W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
   applyShadows();
   sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
   fuelQ.length = lamps.length = 0; S.blast = null; matter.reset(); B.brick = BRICKS[0];
@@ -154,7 +156,7 @@ function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.sk
 Object.assign(hooks, {
   applyShadows, applyGravity, rayChunks, damageChunks,
   rayLong,
-  getSceneExt: () => SCENES[S.level].ext || 27,
+  getSceneExt: () => bed.active ? citySpan*.74 : SCENES[S.level].ext || 27,
   resize,
   drawHud,
   drawBar,
@@ -279,6 +281,7 @@ function drawChain(paused) {
 }
 function frame(now) {
   requestAnimationFrame(frame); const f0 = performance.now();
+  if(inSpace){last=now;return;}
   if (!rift.on) padPoll(now);
   const elapsed = Math.max(0, (now - last) / 1000), dt = Math.min(.05, elapsed); last = now; frameN++;
   const paused = isPaused(); drawChain(paused);
@@ -343,6 +346,18 @@ if (S.glowOn) initPost();
 setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else if (S.menuTab === 'act') setActivity(S.act); else setLevel(0);
 initRift(() => setLevel(SCENES.findIndex(s=>s.name==='Cascade')),reset,drawMenu);
+async function enterSpace(){
+  if(inSpace||rift.on)return;
+  inSpace=true;document.body.classList.add('inSpace');
+  const exit=()=>{
+    inSpace=false;document.body.classList.remove('inSpace');
+    if(location.hash==='#cosmos')history.replaceState(null,'',location.pathname+location.search);
+    resize();drawMenu();document.getElementById('openCosmos').focus({preventScroll:true});
+  };
+  try{const {openCosmos}=await import('./cosmos.js');openCosmos(exit);}catch(err){exit();throw err;}
+}
+document.getElementById('openCosmos').onclick=enterSpace;
+if(location.hash==='#cosmos')enterSpace();
 if (location.hash.startsWith('#lot=')) sandRead(location.hash.slice(5)).then(a => {   // a shared Sandbox lot in the address: it is asked for before it takes the place of the one kept here
   history.replaceState(null, '', location.pathname + location.search);
   if (!a) { say('THAT LINK DOES NOT HOLD A LOT', 3); return; }
@@ -398,7 +413,7 @@ window.DEMO = {
     if (su) { syncSettingsUI(); save(); }
   },
   stats: () => ({
-    scene: rift.on ? (rift.city?'Storm':'Rift') : SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
+    scene: inSpace?'Cosmos':rift.on ? (rift.city?'Storm':'Rift') : SCENES[S.level].name, gravity: G, shadows: S.shadows, voxels: LS.m.count + LG.m.count, glass: LG.m.count, bodies: chunks.length, fragments: getPc(), solveMs: S.solveMs, fps: S.fps, load: S.peakLoad,
     mode: S.mode, weapon: S.weapon, glow: !!(R.post && S.glowOn), tod: TOD[S.tod].name, layers: W.yUse, caps: [LS.cap, LG.cap], table: W.ihK.length >> 1, shots: shots.length, nuke: !!S.nuke,
     mission: mission.on ? { begun: mission.begun, over: mission.over, win: mission.win, hp: Math.round(hero.hp), flares: hero.flares, targets: mission.targets.map(T => T.name + ' ' + Math.round(T.pct * 100) + '%' + (T.done ? ' done' : '')), soldiers: getNpcN(), guns: turrets.length, vehicles: vehicles.filter(V => V.hp > 0).length } : null,
     hole: hole.on, swallowed: hole.ate, titan: titan.on ? T_NAME[titan.state] : '', titanHp: titan.hp / titan.hp0, timeScale: S.timeScale, cine: !!S.cine, replayFrames: S.recN, fires: fires.length,

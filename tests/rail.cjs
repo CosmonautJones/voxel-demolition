@@ -1,7 +1,8 @@
 // Remove the two piers below one carriage. The next span must keep its roof.
 module.exports=async page=>{
   await page.click('#openStorm');
-  await page.waitForFunction(()=>document.querySelector('#riftTime').textContent==='0 / 25');
+  const towers=await page.evaluate(async()=>(await import('./js/storm.js')).towerCount);
+  await page.waitForFunction(n=>document.querySelector('#riftTime').textContent==='0 / '+n,towers);
   const result=await page.evaluate(async()=>{
     const {idx,W,delVox}=await import('./js/world.js');
     const {solve,chunks}=await import('./js/physics.js');

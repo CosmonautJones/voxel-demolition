@@ -118,7 +118,18 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
   // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel.
   // Cache only on eligible jobs. A display toggle must never flush pending releases in solve(true).
   const shade = S.trackStress;
-  if (cn && shade) for (let c = 0; c < cnt; c++) if (stress[c] !== 0 && seenHas(cell[c])) { stress[c] = 0; LS.blk[c >> 10] = 1; LS.dirty = true; }
+  if(cn && shade){
+    // Small connected islands cost less to look up than scanning distant districts.
+    if(cn*8<cnt){
+      for(let h=0;h<cn;h++){
+        const i=cb[h];if(layerOf(mat[i])!==LS)continue;
+        const c=inst(i);
+        if(stress[c]!==0){stress[c]=0;LS.blk[c>>10]=1;LS.dirty=true;}
+      }
+    }else for(let c=0;c<cnt;c++)if(stress[c]!==0&&seenHas(cell[c])){
+      stress[c]=0;LS.blk[c>>10]=1;LS.dirty=true;
+    }
+  }
   // 3. Each one's sections, from the top down
   for (let ci = 0, c0 = 0; ci < cEnd.length; c0 = cEnd[ci++]) {
     const c1 = cEnd[ci]; if (c1 - c0 < 60) continue;
@@ -240,7 +251,11 @@ export function solve(all, region=null) {   // re-solves the next dirty tile (or
   const x0 = Math.max(1, dX0 - SUP_MAX), x1 = Math.min(NX - 2, dX1 + SUP_MAX), z0 = Math.max(1, dZ0 - SUP_MAX), z1 = Math.min(NZ - 2, dZ1 + SUP_MAX);
   let tx0 = dX0 - 1, tx1 = dX1 + 1, tz0 = dZ0 - 1, tz1 = dZ1 + 1, hard = all; gx0 = x0; gx1 = x1; gz0 = z0; gz1 = z1;
   if (t >= 0 && hX1[t] >= 0) { hard = true; tx0 = hX0[t] - 1; tx1 = hX1[t] + 1; tz0 = hZ0[t] - 1; tz1 = hZ1[t] + 1; hX0[t] = NX; hX1[t] = -1; hZ0[t] = NZ; hZ1[t] = -1; }
-  for (let y = 0; y < yUse; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
+  // In a full city rebuild only occupied cells can seed or carry support.
+  // Avoid writing one byte for every empty cell of the 640-wide volume.
+  if(x0===1&&z0===1&&x1===NX-2&&z1===NZ-2){
+    for(const L of LAYERS)for(let c=0,n=L.m.count;c<n;c++)sup[L.cell[c]]=0;
+  }else for (let y = 0; y < yUse; y++) for (let z = z0; z <= z1; z++) { const o = (y * NZ + z) * NX; sup.fill(0, o + x0, o + x1 + 1); }
   const top = buckets[SUP_MAX];
   for (let z = z0; z <= z1; z++) for (let x = x0, i = z * NX + x0; x <= x1; x++, i++) if (mat[i]) { sup[i] = SUP_MAX; top.push(i); }
   if(bed.active) for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
@@ -369,7 +384,7 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
   const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(Uint8Array.from(M,(m,i)=>surfaceCode(m,Hh[i])), 1));   // its own copy of the cube, so the surface detail knows each voxel's material
   const mesh = new THREE.InstancedMesh(geo, solidMat, n);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
-  mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.quaternion.copy(q); mesh.position.copy(o);
   scene.add(mesh);
   const c = { mesh, n, L, M, H: Hh, mass: 0, r: 0, invI: new THREE.Matrix3(),
@@ -414,7 +429,9 @@ function recenter(c) {
   mesh.position.add(shift);
   c.vel.add(queryDir.crossVectors(c.om,shift));
   mesh.instanceMatrix.needsUpdate = true;
-  mesh.boundingSphere = null;
+  // c.r includes a full voxel margin. Cull only the draw, never contacts.
+  if(!mesh.boundingSphere)mesh.boundingSphere=new THREE.Sphere();
+  mesh.boundingSphere.radius=c.r;
 }
 
 // Carry a finite part of the reaction into any section released by this
@@ -738,7 +755,7 @@ let cStride = 1;
 // the number of the first body to put a voxel there this step. A body looks its own voxels up as it marks them, so
 // every pair that meets is found once, by whichever of the two is stepped second.
 let dyn = new Uint8Array(0), dNX = 0, dynN = 0;
-const dynL = new Int32Array(131072), oL = new Uint8Array(256), oN = new Int32Array(256), oS = new Float64Array(256 * 9), cM = new THREE.Matrix3(), cC = new THREE.Matrix3(); let pushJ = 0;   // oS: for each body met, the sums of x, y, z and of their six products over the voxels that met it
+const dynL = new Int32Array(60000+2*MAX_CHUNKS*600), oL = new Uint8Array(256), oN = new Int32Array(256), oS = new Float64Array(256 * 9), cM = new THREE.Matrix3(), cC = new THREE.Matrix3(); let pushJ = 0;   // oS: for each body met, the sums of x, y, z and of their six products over the voxels that met it
 
 function push(a, b, x, y, z) {   // takes out of both what speed they close at, at this point and along tN; returns that speed (below zero: closing) and leaves the blow in pushJ
   const pa = a.mesh.position, pb = b.mesh.position; pushJ = 0;
@@ -842,7 +859,7 @@ export function stepChunk(c, dt) {
     if (cx < 0 || cx >= NX || cz < 0 || cz >= NZ) continue;
     if (me) {
       const di = ((wy * INV) >> 1) * dNXZ + (cz >> 1) * dNX + (cx >> 1), d = dyn[di];
-      if (!d) { if (dynN < 131072) { dynL[dynN++] = di; dyn[di] = me; } }
+      if (!d) { if (dynN < dynL.length) { dynL[dynN++] = di; dyn[di] = me; } }
       else if (d !== me) { if (!oN[d]) oL[on++] = d; oN[d]++; const q = d * 9; oS[q] += wx; oS[q + 1] += wy; oS[q + 2] += wz; oS[q + 3] += wx * wx; oS[q + 4] += wy * wy; oS[q + 5] += wz * wz; oS[q + 6] += wx * wy; oS[q + 7] += wx * wz; oS[q + 8] += wy * wz; }
     }
     const cy = Math.floor((wy - .3 * VS) * INV), i = (cy * NZ + cz) * NX + cx;
