@@ -17,7 +17,7 @@
 #actions{display:flex;width:100%;gap:12px;margin-top:21px}
 #go,#oReset{position:static;height:54px;border:0;border-radius:5px;margin:0;cursor:pointer;font:bold 19px system-ui;box-shadow:none}
 #go{width:min(320px,100%);display:flex;align-items:center;justify-content:space-between;padding:0 21px}
-#go::after{content:"âžœ";font-size:24px}
+#go::after{content:"\2192";font-size:24px}
 #go:hover{background:#ffd06b}
 #oReset{background:#ffffff1c;padding:0 18px}
 #console{background:#0e151ef2;border:1px solid #ffffff22;box-shadow:0 22px 72px #0006;border-radius:13px;padding:0 clamp(15px,2.2vw,42px)}
@@ -317,7 +317,7 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  to{opacity:1;transform:scale(.54);border-width:5px;box-shadow:0 0 28px #6beaff,inset 0 0 14px #6beaff}
 }
 
-body.inSpace> :not(canvas):not(#cosmos),body.inSpace #rep{display:none!important}
+body.inSpace> :not(canvas):not(#cosmos):not(#universe),body.inSpace #rep{display:none!important}
 #quickPlay{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,.8vw,12px)}
 #openCosmos{--photo:url(shots/cosmos.jpg);--accent:#d5baff}
 #rift.flying #districtJump{display:none}
@@ -375,3 +375,81 @@ body.inSpace> :not(canvas):not(#cosmos),body.inSpace #rep{display:none!important
  #rift.city:not(.flying) #roll button{padding-block:3px}
  #rift.city:not(.flying) #roll{top:22%;gap:2px}
 }
+
+#openUniverse{--photo:url(shots/universe.jpg);--accent:#8df5eb}
+#quickPlay{grid-template-columns:repeat(4,minmax(0,1fr))}
+#quickPlay span{font-size:clamp(14px,1.7vw,36px)}
+@media(max-width:1000px){#quickPlay span{font-size:clamp(12px,2.9vw,21px)}#quickPlay small{font-size:9px}}
+@media(max-width:600px),(max-height:450px){#quickPlay small{display:none}#quickPlay span{font-size:clamp(10px,3vw,16px)}}
+#universe{position:fixed;inset:0;z-index:122;color:#f7fbff;user-select:none;touch-action:none;font:600 13px system-ui,sans-serif;
+ --edge:clamp(14px,3vw,48px);--ice:#91f1eb;--line:#a9cde733;background:linear-gradient(#0306179e,transparent 22%,transparent 74%,#020512a8)}
+#uSky{position:absolute;inset:0;touch-action:none}
+#universe header,#universe footer{position:absolute;left:var(--edge);right:var(--edge);display:flex;justify-content:space-between;align-items:start;pointer-events:none}
+#universe header{top:var(--edge)}
+#universe h1{font:400 clamp(26px,3.4vw,58px)/1 Impact,"Arial Narrow",sans-serif;letter-spacing:.035em;text-transform:uppercase;margin:0 0 6px}
+#universe nav{pointer-events:auto;display:flex;align-items:center;gap:3px;background:#070f22db;border:1px solid var(--line);padding:4px;border-radius:13px;backdrop-filter:blur(15px)}
+#universe button{cursor:pointer;background:transparent;color:#e6f0ff;border:none;padding:10px 14px;border-radius:9px;min-height:36px}
+#universe button:hover,#universe button:focus-visible{background:#b3d1f32c}
+#universe button[aria-pressed=true]{background:var(--ice);color:#0b1a28;box-shadow:0 0 18px #80d8ff24}
+#uCount,#uType,#uClock{font:700 11px system-ui;text-transform:uppercase;color:var(--ice);letter-spacing:.16em}
+#uReadout,#uTime{position:absolute;top:clamp(116px,19vh,190px);text-shadow:0 2px 10px #000;pointer-events:none}
+#uReadout{left:var(--edge)}
+#uReadout strong{font:500 clamp(22px,2vw,36px) system-ui;display:block;letter-spacing:-.04em}
+#uStats{font-size:12px;color:#c1cce2}
+#universe :is(#uReadout,#uTime) nav{margin-top:13px;width:max-content}
+#universe :is(#uReadout,#uTime) button{font-size:12px;padding:6px 10px;min-height:30px}
+#uTime{text-align:right;right:var(--edge)}
+#universe footer{bottom:var(--edge);flex-direction:column;align-items:center;gap:13px}
+#universe footer small{margin-right:9px;opacity:.64;font-weight:500}
+#universe footer button{padding:14px 20px}
+#uHint,#uNotice{font-size:13px;text-shadow:0 1px 6px black;text-align:center;padding:6px 13px;background:#050c1eb3;border-radius:8px}
+#uNotice{position:absolute;top:14%;left:50%;transform:translateX(-50%);color:#ffe0ac;pointer-events:none}
+#uNotice:empty{display:none}
+#uMark{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;width:7px;height:7px;box-shadow:0 0 0 3px #0004;border:1px solid #fff9;pointer-events:none}
+@media(max-width:850px),(max-height:560px){
+ #universe{font-size:11px;--edge:12px}
+ #universe button,#universe footer button,#universe :is(#uReadout,#uTime) button{font-size:11px;min-height:32px;padding:6px 7px}
+ #universe footer small{display:none}
+ #universe footer{gap:6px}
+ #uCount,#uType,#uClock{font-size:9px;letter-spacing:.08em}
+ #uStats{font-size:10px}
+ #uReadout,#uTime{top:77px}
+ #universe :is(#uReadout,#uTime) nav{margin-top:5px}
+ #uReadout strong{font-size:17px}
+ #uHint,#uNotice{font-size:11px}
+ #uNotice{top:auto;bottom:116px}
+}
+@media(max-width:530px){
+ #universe{--edge:8px}
+ #universe footer nav{display:grid;grid-template-columns:repeat(3,1fr);width:min(100%,370px);box-sizing:border-box}
+ #universe header nav{gap:0;padding:2px}
+ #universe header button,#universe :is(#uReadout,#uTime) button{font-size:10px;padding:5px}
+ #universe h1{font-size:21px}
+ #uCount{letter-spacing:0;font-size:8px}
+ #uNotice{bottom:158px;width:max-content;max-width:85%}
+}
+@media(max-height:450px){
+ #uType,#uStats,#uHint{display:none}
+ #uNotice{bottom:62px}
+ #uReadout,#uTime{top:65px}
+}
+
+@media(max-height:530px) and (max-width:900px){
+ #quickPlay button{padding:3px}
+ #quickPlay button:after{height:16px;width:16px;top:4px;right:4px;font-size:8px}
+ #quickPlay span{font-size:clamp(9px,1.6vw,13px)}
+ #quickPlay small{display:none}
+}
+#uTime nav{margin-left:auto}
+#universe #uBack:disabled{opacity:.55;cursor:default}
+@media(max-width:530px){
+ #uTime{top:76px}
+ #universe #uTime nav{display:grid;grid-template-columns:1fr 1fr}
+ #universe #uTime button{min-height:26px}
+}
+
+#quickPlay button{container-type:inline-size}
+#quickPlay button span{font-size:min(22cqw,34px)}
+#quickPlay button small{font-size:min(11cqw,14px)}
+#universe #uEncounter{margin-top:9px;border:1px solid #ffce9859;color:#ffce98;background:#1d1620cf;pointer-events:auto}
+@media(max-height:450px){#universe #uEncounter{margin-top:4px}}

@@ -4,9 +4,26 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Universe
+
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=84#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+
+![Two interacting galaxies](shots/encounter.jpg)
+
+The starting galaxy has 14 stars, 42 planets, 10 moons, 8 rocks and one central black hole. All 75 bodies interact, including the systems outside the camera view. Choose **Galaxy collision** for a second inclined disk and watch the two cores pass. The initial encounter has 128 bodies. **New** generates another seed.
+
+- **F** follows a star, **P** cycles its planets and moons, **G** returns to the galaxy. Drag to orbit and scroll or pinch to zoom.
+- **1** explores. **2-4** add a planet, star or black hole. Tap for a circular velocity around the focus or drag to set a launch velocity. The turquoise curve estimates a two-body path. Other masses can pull the body off that path.
+- **5** changes a body's velocity by dragging from it. **6** ruptures a body. A star leaves a compact remnant. Holes absorb bodies that cross their contact radius.
+- **Space** pauses, **R** changes time scale, **T** toggles trails. **Z** steps back up to five simulated seconds and pauses. Recent history holds about twenty seconds. Save and Load store one local checkpoint of the bodies, simulation time, random state and camera settings. Visual dust and trails restart on load.
+
+The solver uses Newtonian gravity in game units, a fixed 1/120 step and swept contacts. It caps gravitating bodies at 144 and slows simulated time during heavy frames. Another 4,096 tracer particles respond to stars and black holes without pulling on them. The distant stellar disk, gravitational lensing and accretion effects are visual approximations. Universe is independent of the authored Cosmos systems and Storm.
+
+Run the orbital conservation and collision tests with `node tests/gravity.mjs` and the interaction checks with `node tests/browser.cjs universe`.
+
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=83#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=83#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=84#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=84#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 
@@ -19,7 +36,7 @@ The relay connects two simulations. It spends a full charge to open a city sessi
 
 ## Cosmos
 
-[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=83#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
+[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=84#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
 
 Press **G** to open the galaxy. Pick a star or press **1-4** to travel between Helion, Borealis, Pyra and Viridia. Each has six worlds. Time stops in systems you leave. Return to find their surviving planets, debris and stellar remnants. Leaving Cosmos clears the session.
 
@@ -33,7 +50,7 @@ Cosmos runs a separate miniature orbital simulation. The planets and their debri
 
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=83#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=84#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -47,7 +64,7 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=83#storm) | [Watch gameplay](shots/storm80.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=84#storm) | [Watch gameplay](shots/storm80.mp4)
 
 ![Meridian and the harbor](shots/meridian.jpg)
 
@@ -87,7 +104,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=83#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=84#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 
