@@ -6,9 +6,13 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Cosmos
 
-[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=81#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
+[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=82#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
 
-![The Helion system](shots/cosmos.jpg)
+Press **G** to open the galaxy. Pick a star or press **1-4** to travel between Helion, Borealis, Pyra and Viridia. Each has six worlds. Time stops in systems you leave. Return to find their surviving planets, debris and stellar remnants. Leaving Cosmos clears the session.
+
+[Watch a jump to Pyra and a supernova](shots/galaxy.mp4)
+
+![Galaxy navigation](shots/galaxy.jpg)
 
 Choose **Rupture** and strike the same planet three times, place a **Singularity** to disrupt the orbits, or select **Nova** and tap Helion. The expanding shell hits the inner planets first and leaves a compact stellar remnant. Drag to orbit, scroll or pinch to zoom, and press **F** to follow the next surviving world. **R** resets the system.
 
@@ -16,7 +20,7 @@ Cosmos runs a separate miniature orbital simulation. The planets and their debri
 
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=81#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=82#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -30,13 +34,19 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=81#storm) | [Watch gameplay](shots/storm80.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=82#storm) | [Watch gameplay](shots/storm80.mp4)
 
-![Storm from above](shots/overview.jpg)
+![Meridian and the harbor](shots/meridian.jpg)
 
-Press **M** or click the district name to cycle between Downtown, Foundry, Terrace and Crown. Press **G** or click the live map to return to the island overview. In flight, **G** switches to orbit. The map marks fallen towers in red. Damage stays in place across districts until a restart, rewind or exit. The skyline across the water is decorative.
+**N** opens the island map. Select any island, or fly toward another shore with **Shift**. The flight display shows the distance to the crossing. Nine islands span 448 m across, with 36 districts, 502 towers and 4,038,386 voxels at the start of a fresh run.
 
-Tap for a local breach, hold for about a second to charge a stronger strike, or drag to slice. The ring closes as the charge builds. Steel frames can survive a hit that takes out glazing and masonry. Damaged supports carry less weight. If the load stays too high, the most stressed section starts to give way. Switch to Stress to inspect the remaining frame. The 128 × 128 m island contains 70 towers and starts with 791,605 active voxels. All four districts share the same physics grid. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+![The island map](shots/atlas.jpg)
+
+Only your current island runs full physics. The others show simplified skylines and fallen towers. Crossing the halfway point of a channel rebuilds the active island and can cause a short pause. Leaving an island freezes its damage, terrain, moving bodies and gravity until you return. Powers and loose objects stay within the active simulation. Travel ends recording and starts a fresh replay buffer. Restart resets the current island. Switching to Rift or leaving Storm clears the archipelago.
+
+Press **M** or click the district name to cycle through four districts on the current island. Press **G** or click the live map to return to the island overview. In flight, **G** switches to orbit. The map marks fallen towers in red. Damage stays in place across districts until a restart, rewind or exit.
+
+Tap for a local breach, hold for about a second to charge a stronger strike, or drag to slice. The ring closes as the charge builds. Steel frames can survive a hit that takes out glazing and masonry. Damaged supports carry less weight. If the load stays too high, the most stressed section starts to give way. Switch to Stress to inspect the remaining frame. The 128 × 128 m island contains 70 towers and starts with 791,605 active voxels. All four districts share the same physics grid. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away.
 
 Press **V** or tap the camera icon to cycle through the avenue, rail line, storefront, office and rooftop views. These work in live play and replay. **Home** returns to the overview. Use **WASD** to move and **Q/E** to change height.
 
@@ -64,7 +74,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=81#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=82#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 

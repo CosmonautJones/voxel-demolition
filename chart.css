@@ -1,0 +1,51 @@
+#rift #atlasChart{--side:min(78dvh,61vw,740px,calc(96vw - 206px - var(--gutter) - 2 * var(--pad)));--pad:clamp(12px,2.4vw,34px);--gutter:clamp(18px,3vw,48px);background:#061522;color:#f3faff;padding:0;margin:auto;max-width:97vw;max-height:96dvh;border:1px solid #75dfff52;border-radius:18px;box-shadow:0 40px 150px #000a;overflow:hidden}
+#atlasChart::backdrop{background:#000916d9;backdrop-filter:blur(6px)}
+#atlasChart .atlasInner{position:relative;display:grid;grid-template-columns:var(--side) clamp(206px,23vw,305px);grid-template-rows:auto 1fr;grid-template-areas:"map title" "map info";column-gap:var(--gutter);padding:var(--pad);background:radial-gradient(ellipse at 24% 14%,#174155,transparent 74%)}
+#atlasChart .atlasHeading{grid-area:title;align-self:end;padding-top:clamp(14px,9vh,112px)}
+#atlasChart .atlasKicker{font:700 clamp(10px,1.07vw,13px) system-ui;letter-spacing:.14em;text-transform:uppercase;color:#8fc6de}
+#atlasChart h2,#atlasChart h3{font:400 clamp(29px,3.5vw,54px)/1 Impact,"Arial Narrow",sans-serif;letter-spacing:.025em;text-transform:uppercase;margin:6px 0 0}
+#atlasChart .atlasMap{grid-area:map;align-self:center;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:var(--side);height:var(--side);position:relative;overflow:hidden;border-radius:9px;box-shadow:0 0 0 1px #8fe9fa3b,0 14px 42px #0004}
+#atlasChart #chartOcean{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#rift #atlasChart .isle{display:flex;align-items:flex-end;justify-content:center;position:relative;background:transparent;border:1px solid transparent;color:white;padding:0 0 4%;margin:4%;min-width:0;outline-offset:-3px}
+#atlasChart .isle span{padding:.28em .6em;line-height:1.2;border-radius:4px;background:#02111cf5;box-shadow:0 1px 9px #0008;font-size:clamp(10px,calc(var(--side) * .023),16px);color:var(--signal)}
+#rift #atlasChart .isle[aria-current=true]{border:2px solid white}
+#atlasChart .isle[aria-current=true] span{background:white;color:#072132}
+#rift #atlasChart .isle:is(:hover,:focus-visible){background:#96e9ff1c;border-color:var(--signal);box-shadow:inset 0 0 26px #acddff26}
+#atlasChart .atlasReadout{grid-area:info;display:flex;flex-direction:column;align-self:center;gap:clamp(10px,3vh,30px)}
+#atlasChart h3{margin:0;font-size:clamp(26px,3.4vw,46px)}
+#atlasChart .atlasStats{display:flex;justify-content:space-between;border-block:1px solid #75dcff38;padding:14px 0;color:#b4cedd;font-size:clamp(11px,1.05vw,14px)}
+#atlasChart em{display:block;font:700 clamp(17px,1.8vw,26px) system-ui;color:white;font-variant-numeric:tabular-nums}
+#atlasChart .atlasLegend{display:flex;align-items:center;gap:5px;font-size:clamp(10px,1vw,13px);color:#b8d2e3}
+#atlasChart .atlasLegend i:first-child{width:9px;height:9px;border:1px solid white}
+#atlasChart .atlasLegend i:last-child:after{content:'\00D7';font:700 17px system-ui;color:#ff674f;margin-left:4px}
+#rift #chartVisit{background:#91ecff;color:#021827;border:0;padding:13px 4px}
+#rift #chartVisit:hover{background:white}
+#rift #closeChart{position:absolute;top:var(--pad);right:var(--pad);font:400 25px/1 system-ui;padding:0;width:36px;height:36px;border-radius:50%}
+@media(max-height:560px) and (orientation:landscape){
+ #rift #atlasChart{--side:min(84dvh,55vw,calc(96vw - 226px - var(--gutter)));--pad:10px}
+ #atlasChart .atlasHeading{padding:4px 0 12px}
+ #atlasChart .atlasReadout{gap:8px}
+ #atlasChart .atlasStats{padding:6px 0}
+ #atlasChart .atlasLegend{display:none}
+ #atlasChart h2{font-size:24px}
+ #rift #chartVisit{padding:8px 4px}
+ #atlasChart .isle span{font-size:10px}
+}
+@media(orientation:portrait),(max-width:520px){
+ #rift #atlasChart{--side:min(88vw,63dvh,720px);--pad:10px}
+ #atlasChart .atlasInner{grid-template-columns:var(--side);grid-template-rows:auto var(--side) auto;grid-template-areas:"title" "map" "info";row-gap:10px}
+ #atlasChart .atlasHeading{padding:0}
+ #atlasChart h2{font-size:24px;margin-top:3px}
+ #atlasChart .atlasReadout{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px}
+ #atlasChart .atlasLegend,#atlasChart #chartRegion{display:none}
+ #atlasChart .atlasStats{border:0;gap:12px;justify-self:end;padding:0;font-size:10px}
+ #atlasChart h3{font-size:20px}
+ #atlasChart em{font-size:15px}
+ #rift #chartVisit{grid-column:span 2;padding:9px}
+}
+@media(max-height:480px) and (max-width:520px){
+ #rift #atlasChart{--side:min(87vw,72dvh)}
+ #atlasChart .atlasReadout,#atlasChart .atlasKicker{display:none}
+ #atlasChart .atlasInner{grid-template-rows:auto var(--side);grid-template-areas:"title" "map"}
+ #rift #closeChart{width:30px;height:30px}
+}

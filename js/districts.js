@@ -4,7 +4,7 @@ import {STEEL,CONC,BRICK,WOOD,GLASS} from './constants.js';
 import {B,put} from './buildings.js';
 
 export const districtNames=['Downtown','Foundry','Terrace','Crown'];
-const zones=[
+export const zones=[
   {x:320,z:0,paint:[[.91,.38,.11],[.78,.19,.09],[.38,.51,.58]],
     plan:[5,0,6,0,4, 0,8,0,7,0, 6,0,10,0,6, 0,5,0,6,0, 5,0,7,5,4]},
   {x:0,z:320,paint:[[.33,.81,.69],[.89,.66,.42],[.89,.85,.78]],
@@ -115,7 +115,7 @@ function tower(zone,i,w,floors,lamp){
 }
 
 // A braced cargo gantry with a suspended motor and an open bay beneath.
-function gantry(lamp){
+export function gantry(lamp){
   for(const x of [-14,14])for(const z of [-4,4]){
     for(let y=0;y<32;y++){
       put(x,y,z,STEEL);put(x+Math.sign(x),y,z,STEEL);
@@ -133,7 +133,7 @@ function gantry(lamp){
   for(let y=29;y<32;y++)put(9,y,0,STEEL,.48);
   for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)put(x+9,29,z,STEEL,.65);
 }
-function cargo(i){
+export function cargo(i){
   const paint=B.paint;
   for(const z of [-5,5]){
     const top=(z<0&&i%3===0)?16:10;
@@ -148,7 +148,7 @@ function cargo(i){
   }
   B.paint=paint;
 }
-function plazaRing(lamp){
+export function plazaRing(lamp){
   for(let x=-8;x<=8;x++)for(let z=-8;z<=8;z++){
     const r=x*x+z*z;
     if(r>72)continue;

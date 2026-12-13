@@ -3,7 +3,7 @@
 // Playback uses separate meshes. Only "Resume here" replaces the simulation.
 import * as THREE from 'three';
 import {VS} from './constants.js';
-import {W,LS,LG,surfaceCode,addVox} from './world.js';
+import {W,LS,LG,LAYERS,ihSet,resizeLayer,surfaceCode,addVox} from './world.js';
 import {scene,boxGeo,glassMat,solidMat} from './render.js';
 import {chunks,spawnChunk,saveLoad,restoreLoad,collapse} from './physics.js';
 import {PM,dust,fxPts} from './fx.js';
@@ -52,7 +52,7 @@ function body(c){
     shape={n,bounds:c.bounds,version:c.mesh.instanceColor.version,yielded:c.yielded,L:c.L.slice(0,3*n),C:c.mesh.instanceColor.array.slice(0,3*n),M:c.M.slice(0,n),H:c.H.slice(0,n)};
     shapes.set(c,shape);
   }
-  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),face:c.face,cut:c.cut};
+  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),face:c.face,cut:c.cut,dented:c.dented,nextCrush:c.nextCrush};
 }
 function retain(frame,d){
   for(const group of frame.layers)for(const page of group){
@@ -74,14 +74,70 @@ export function captureFrame(time,meta){
   retain(frame,1);history.push(frame);last=time;
   while(history.length>2&&(history.length>100||bytes>60*1024*1024))retain(history.shift(),-1);
 }
+// Travel is infrequent, so use a lossless snapshot instead of replay's RGB8
+// pages. A 640 x 640 x 300 grid fits 27 address bits. The next four identify
+// the material and bit 31 reuses the previous RGB triple (mostly glazing).
+const CELL_MASK=0x07ffffff;
+function storeLayer(layer){
+  const n=layer.m.count,cells=new Uint32Array(n),hp=new Uint8Array(n);
+  const rgb=layer.m.instanceColor.array;
+  let count=0;
+  for(let j=0,k=0;j<n;j++,k+=3){
+    const i=layer.cell[j];
+    const same=j>0&&rgb[k]===rgb[k-3]&&rgb[k+1]===rgb[k-2]&&rgb[k+2]===rgb[k-1];
+    cells[j]=i|(W.mat[i]<<27)|(same?0x80000000:0);
+    hp[j]=W.hp[i];
+    if(!same)count+=3;
+  }
+  if(count===3*n)return {cells,hp,colors:rgb.slice(0,count)};
+  const colors=new Float32Array(count);
+  for(let j=0,k=0,out=0;j<n;j++,k+=3)if(!(cells[j]>>>31)){
+    colors[out++]=rgb[k];colors[out++]=rgb[k+1];colors[out++]=rgb[k+2];
+  }
+  return {cells,hp,colors};
+}
+export function islandFrame(meta){
+  if(W.N>CELL_MASK+1)throw Error('Island exceeds packed grid capacity');
+  return {time:meta.elapsed,meta,grid:W.NX,packed:LAYERS.map(storeLayer),
+    load:saveLoad(),stats:{...collapse},depth:bed.depth,bed:(liveBed||heights).slice(),
+    bodies:chunks.filter(c=>!c.dead).map(body)};
+}
+// reset() emptied the layers and will run solveAll() once after this.
+// Write the instance streams in draw order, avoiding per-cell dirty queues.
+function restoreLayer({cells,hp,colors},t){
+  const layer=LAYERS[t],n=cells.length;
+  if(n>layer.max||layer.m.count)throw Error('Expected empty island layer with sufficient capacity');
+  if(n>layer.cap)resizeLayer(layer,n+(n>>3)+8192);
+  const A=layer.m.instanceMatrix.array,C=layer.m.instanceColor.array;
+  let highest=0;
+  for(let j=0,k=0,c=-3;j<n;j++,k+=3){
+    const word=cells[j],i=word&CELL_MASK,m=word>>>27&15;
+    if(!(word>>>31))c+=3;
+    W.mat[i]=m;W.hp[i]=hp[j];W.sup[i]=1;ihSet(i,j);
+    layer.cell[j]=i;
+    if(layer.stress){layer.stress[j]=0;layer.mt[j]=surfaceCode(m,hp[j]);}
+    if(i>highest)highest=i;
+    const a=j*16;
+    A[a]=A[a+5]=A[a+10]=A[a+15]=1;
+    A[a+12]=(i%W.NX+.5)*VS;
+    A[a+13]=(Math.floor(i/W.NXZ)+.5)*VS;
+    A[a+14]=(Math.floor(i/W.NX)%W.NZ+.5)*VS;
+    C[k]=colors[c];C[k+1]=colors[c+1];C[k+2]=colors[c+2];
+  }
+  if(n)W.yUse=Math.max(W.yUse,1+Math.floor(highest/W.NXZ));
+  layer.m.count=n;layer.blk.fill(1);layer.bd.fill(1);layer.dirty=true;
+}
 export function restoreFrame(frame){
-  for(const list of frame.layers)for(const page of list)for(let j=0;j<page.length;j+=3){
+  if(frame.packed){
+    if(frame.grid!==W.NX)throw Error('Island grid mismatch');
+    frame.packed.forEach(restoreLayer);
+  }else for(const list of frame.layers)for(const page of list)for(let j=0;j<page.length;j+=3){
     const rgb=page[j+2];
     addVox(page[j],page[j+1]&255,page[j+1]>>8,(rgb&255)/255,((rgb>>8)&255)/255,(rgb>>16)/255);
   }
-  for(const {shape:s,p,q,vel,om,gen,age,rest,dv,ph,bearing,face,cut} of frame.bodies){
+  for(const {shape:s,p,q,vel,om,gen,age,rest,dv,ph,bearing,face,cut,dented,nextCrush} of frame.bodies){
     const c=spawnChunk(p,q,s.L.slice(),s.M.slice(),s.H.slice(),s.C.slice(),s.n,gen);
-    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,face,cut});
+    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,face,cut,dented,nextCrush});
   }
   heights.set(frame.bed);bed.dirty=true;bed.revision++;
   restoreLoad(frame.load);bed.depth=frame.depth;Object.assign(collapse,frame.stats);

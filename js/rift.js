@@ -1,4 +1,7 @@
-import {flight,fly,flyStep,setupFlight,halt,gravity} from './flight.js';
+import {atlas,saveIsland,loadIsland,clearAtlas,forgetIsland} from './atlas.js';
+import {islandNames} from './boroughs.js';
+import {setupChart,openChart} from './chart.js';
+import {flight,crossChannel,fly,flyStep,setupFlight,halt,gravity} from './flight.js';
 import {film,captureFrame,restoreFrame,showFrame,playback,leaveFilm,resetFilm} from './history.js';
 import {effects,stormState,resumeStorm,reflectCity} from './storm.js';
 import {setupClip,stopClip} from './clip.js';
@@ -158,7 +161,7 @@ function districtAt(x,z){return Number(x>=citySpan/2)+2*Number(z>=citySpan/2);}
 // A compact live map. Use the actual parcel registry and the replay's
 // standing flags, so rewinding never leaks the current destruction state.
 const overview=()=>!flight.active&&storm.cx===citySpan/2&&storm.cz===citySpan/2&&storm.range>=2;
-let mapKey='';
+let mapKey='',travel;
 function drawMap(frame=null){
   const x=flight.active?camera.position.x:storm.cx,z=flight.active?camera.position.z:storm.cz;
   const yaw=flight.active?camera.rotation.y:storm.angle;
@@ -190,8 +193,8 @@ function home(){
     :{cx:32,cz:30,cy:10,angle:.27,tilt:-.038,range:1});
   S.shadowDirty=true;
 }
-function begin(){
-  mapKey='';fly(false);gravity(9.81);
+function begin(keepFlying=false){
+  mapKey='';if(!keepFlying)fly(false);gravity(9.81);
   S.shake=0;home();$('orbitMode').textContent='Orbit';
   $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
@@ -209,11 +212,12 @@ function begin(){
   $('riftSwitch').textContent=rift.city?'Switch to Rift':'Switch to Storm';
   $('riftUnit').textContent=rift.city?'TOWERS DOWN':'SECONDS';
   if(rift.city){
-    $('riftHint').textContent=matchMedia('(pointer:fine)').matches?'Click to strike / Hold to charge / Drag to slice / Right drag to orbit':'Tap to strike / Hold to charge / Swipe to slice';
+    $('riftHint').textContent=matchMedia('(pointer:fine)').matches?'Click to strike / Hold to charge / Drag to slice / N for islands':'Tap to strike / Hold to charge / Swipe to slice';
     $('riftPips').textContent='';
+    $('atlasOpen').textContent=islandNames[atlas.id];
     $('riftBest').textContent='';
   }
-  $('riftScore').textContent='0%'; $('riftTime').textContent='12.0';
+  $('riftScore').textContent='0%'; $('riftTime').textContent=rift.city?'0 / '+towerCount:'12.0';
 }
 export function initRift(load,reset,menu){
   document.body.insertAdjacentHTML('beforeend',`
@@ -222,7 +226,7 @@ export function initRift(load,reset,menu){
     <header><div><b id="riftTitle">RIFT</b><span id="riftPips"></span></div>
     <div id="riftNumbers"><span>CLEARED <strong id="riftScore"></strong></span><span><span id="riftUnit">SECONDS</span> <strong id="riftTime"></strong></span></div>
     <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
-    <div id="roll"><button id="districtJump" title="Next district (M)" aria-label="Next district">Downtown</button><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
+    <div id="roll"><button id="atlasOpen" title="World map (N)" aria-label="Open world map"></button><button id="districtJump" title="Next district (M)" aria-label="Next district">Downtown</button><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
     <button id="cityMap" title="City overview (G)" aria-label="City overview"><canvas id="mapCanvas" width="256" height="256"></canvas></button>
     <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
     <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="nextView" aria-label="Next camera view" title="Cycle views (V)"><svg width="19" height="17" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="11" r="4"/></svg></button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
@@ -252,6 +256,44 @@ export function initRift(load,reset,menu){
     }
   }
   setupFlight(field,()=>rift.on&&rift.city&&!rift.paused&&!film.on,toggleFlight);
+  // Keep the simulation paused behind the chart. The dialog owns focus.
+  function closeChart(){rift.paused=false;S.shadowDirty=true;}
+  travel=(id,crossing=false)=>{
+    closeChart();
+    if(id===atlas.id||!Number.isInteger(id)||id<0||id>8)return;
+    stopClip();clearDrag();
+    const airborne=flight.active,power=flight.power,pace=slow;
+    countDown();
+    saveIsland({state:stormState(),gravity:G,down:storm.down,score,used,total,elapsed});
+    resetFilm();
+    atlas.id=id;
+    const frame=loadIsland(id);
+    film.restore=frame;
+    try{reset();}finally{film.restore=null;}
+    begin(crossing);
+    if(frame){
+      const m=frame.meta;
+      gravity(m.gravity);score=m.score;total=m.total;used=m.used;elapsed=m.elapsed;
+      storm.down=m.down;
+    }
+    if(airborne){
+      if(!crossing)fly(true,0,power);
+      used=Math.max(used,1);
+      $('riftHint').textContent='Shift to boost / Fly across the water / N for islands';
+    }
+    if(crossing){slow=pace;$('riftSpeed').textContent=slow===1?'Slow motion':slow+'x speed';$('riftSpeed').setAttribute('aria-pressed',String(slow!==1));}
+    $('riftTime').textContent=storm.down+' / '+towerCount;
+    $('riftScore').textContent=score+'%';
+    S.shadowDirty=true;
+  };
+  setupChart(id=>travel(id),closeChart);
+  $('atlasOpen').onclick=()=>{
+    if(!rift.city||rift.paused||film.on)return;
+    clearDrag();halt();rift.paused=true;
+    const ruins=new Map(atlas.ruins);
+    ruins.set(atlas.id,towerSites.map(b=>b.standing));
+    openChart(atlas.id,ruins);
+  };
   const panel=$('breakPanel');
   function pauseRun(){
     if(!rift.on||rift.paused)return;
@@ -314,7 +356,7 @@ export function initRift(load,reset,menu){
     scene.add(light); load();begin();
   }
   function exit(){
-    fly(false);
+    fly(false);clearAtlas();
     music(S.musicOn?'music_menu':'',.2);
     stopClip();resetFilm();syncReviewControls();clearDrag(); clearStorm(); rift.on=false; scene.remove(light); $('rift').hidden=true;
     document.body.classList.remove('inRift'); Object.assign(S,previous);
@@ -323,7 +365,7 @@ export function initRift(load,reset,menu){
   }
   $('openRift').onclick=()=>{audioInit();open();};
   $('openStorm').onclick=()=>{audioInit();open(true);};
-  $('riftSwitch').onclick=()=>{stopClip();closeReview();resetFilm();rift.city=!rift.city;reset();begin();};
+  $('riftSwitch').onclick=()=>{stopClip();closeReview();resetFilm();clearAtlas();rift.city=!rift.city;reset();begin();};
   $('riftStress').onclick=()=>{
     if(flight.active)return;
     stressU.value=1-stressU.value;S.shadowDirty=true;
@@ -375,7 +417,7 @@ export function initRift(load,reset,menu){
   $('zoomOut').onclick=()=>adjust(0,1.22);
   field.onwheel=e=>{e.preventDefault();if(flight.active)return;adjust(0,Math.exp(e.deltaY*.001));};
   $('riftExit').onclick=exit;
-  $('riftReset').onclick=()=>{const again=flight.active;stopClip();closeReview();resetFilm();reset();begin();if(again)toggleFlight();};
+  $('riftReset').onclick=()=>{const again=flight.active;if(rift.city)forgetIsland(atlas.id);stopClip();closeReview();resetFilm();reset();begin();if(again)toggleFlight();};
   $('riftSpeed').onclick=()=>{
     slow=slow===1 ? .5 : slow===.5 ? .2 : 1;
     $('riftSpeed').textContent=slow===1?'Slow motion':slow+'× speed';
@@ -435,7 +477,7 @@ export function initRift(load,reset,menu){
   window.addEventListener('blur',clearDrag);
   window.addEventListener('keyup',e=>held.delete(e.code),true);
   window.addEventListener('keydown',e=>{
-    if(!rift.on)return;
+    if(!rift.on||$('atlasChart')?.open)return;
     e.stopImmediatePropagation();
     if(e.code==='Escape'||e.code==='KeyP'){
       e.preventDefault();
@@ -446,6 +488,7 @@ export function initRift(load,reset,menu){
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
       e.preventDefault();held.add(e.code);
     }else if(!e.repeat&&e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)$('orbitMode').click();
+    else if(rift.city&&!e.repeat&&e.code==='KeyN'&&!e.ctrlKey&&!e.metaKey)$('atlasOpen').click();
     else if(rift.city&&!e.repeat&&e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey)$('cityMap').click();
     else if(rift.city&&!e.repeat&&e.code==='KeyM'&&!e.ctrlKey&&!e.metaKey)$('districtJump').click();
     else if(rift.city&&!e.repeat&&e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey)$('nextView').click();
@@ -498,6 +541,8 @@ export function stepRift(dt,world){
     stepStorm(sim,dt);
     if(flight.active){
       flyStep(sim);
+      const destination=crossChannel();
+      if(destination!==null)travel(destination,true);
       const name=districtNames[districtAt(camera.position.x,camera.position.z)];
       if($('riftPips').textContent!==name)$('riftPips').textContent=name;
     }else {cityView(dt);showDistrict();}

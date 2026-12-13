@@ -1,3 +1,4 @@
+import {film} from './history.js';
 import {bed,streetMode,updateStreet,cityGrid,citySpan} from './street.js';
 const stormLots = [[54,102,150,198,246,374,422,470,518,566],20];
 let inSpace=false;
@@ -96,8 +97,10 @@ function reset() {
   for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); c.mesh.geometry.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
   chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
-  for (const L of LAYERS) for (let c = 0, n = L.m.count; c < n; c++) W.mat[L.cell[c]] = 0;
-  W.sup.fill(0, 0, W.yUse * W.NXZ); W.yUse = 0; ihReset();
+  for(const L of LAYERS)for(let c=0;c<L.m.count;c++){
+    const i=L.cell[c]; W.mat[i]=W.sup[i]=0;
+  }
+  W.yUse = 0; ihReset();
   const grid=bed.active?cityGrid:(SCENES[S.level].grid || 320);
   if(grid!==W.NX)setGrid(grid);
   // Keep the current buffers through construction. Rebuilding the same large site
@@ -135,7 +138,8 @@ function reset() {
   SBOX.fight = !!S.sandFight && !!SCENES[S.level].sand && S.camp < 0; S.sandFight = false;   // the Sandbox as a battle: asked for once, and a reset goes back to building
   const C = S.camp >= 0 ? CAMP[S.camp] : S.level === SKI ? S.skC : S.actC || (SBOX.fight ? SBOX.job : null);
   if (rift.on) buildRift(); else if (C && C.whole) track(C.whole[0], C.whole[1], C.whole[2], SCENES[S.level].build); else (C && C.build || SCENES[S.level].build)();
-  bakeAO(); setMist(SCENES[S.level].mist); stepAir.t = 0;
+  if(!film.restore)bakeAO();
+  setMist(SCENES[S.level].mist); stepAir.t = 0;
   for (const L of LAYERS) {
     const target = L.m.count + (L.m.count >> 2) + 8192;
     if (target > L.cap || L.cap > target * 1.5) resizeLayer(L, target);
@@ -286,7 +290,12 @@ function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000), dt = Math.min(.05, elapsed); last = now; frameN++;
   const paused = isPaused(); drawChain(paused);
   if (rift.on) {
-    if(!stepRift(dt,stepWorld)) return;
+    if(!stepRift(dt,stepWorld)){fpsN=fpsT=0;return;}
+    // Report only rendered frames. Exclude idle views and the initial sector build.
+    if(elapsed>0&&elapsed<.5){
+      fpsT+=elapsed;fpsN++;
+      if(fpsT>=.75){S.fps=Math.round(fpsN/fpsT);fpsN=fpsT=0;}
+    }
     updateStreet(); hear(false,dt);
     renderer.shadowMap.needsUpdate = S.shadowDirty || (chunks.length>0 && !(frameN%2));
     S.shadowDirty=false;

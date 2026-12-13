@@ -16,6 +16,16 @@ module.exports=async p=>{
   const pieces=Number(await p.getAttribute('#cosmos','data-fragments'));
   assert.equal(await worlds(),0);
   await p.setViewportSize({width:320,height:568});
+  await p.keyboard.press('g');
+  assert.equal(await p.getAttribute('#cosmos','data-view'),'galaxy');
+  for(const i of [1,2,3]){
+    await p.click('#cosmosSystem'+i);
+    assert.equal(await p.getAttribute('#cosmos','data-system'),['Helion','Borealis','Pyra','Viridia'][i]);
+    assert.equal(await worlds(),6);
+    await p.click('#cosmosGalaxy');
+  }
+  await p.keyboard.press('1');
+  assert.equal(await worlds(),0);
   await p.click('#cosmosReset');assert.equal(await worlds(),6);
   await p.click('#cosmosFocus');await p.waitForTimeout(400);
   await p.click('#cosmosPower0');await p.mouse.click(160,284);

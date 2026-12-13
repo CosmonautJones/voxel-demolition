@@ -20,8 +20,8 @@ async function build() {
       });
     }}]
   });
-  const css=(read('menu.css')+String.fromCharCode(10)+read('cosmos.css')).replace(/shots\/(\w+)\.jpg/g,(_,s)=>data('shots/'+s+'.jpg','image/jpeg'));
-  const html=read('index.html').replace(/<link rel="stylesheet" href="cosmos.css[^>]+>/,'').replace(/<link [^>]*https:[^>]*>/g,'')
+  const css=(read('menu.css')+String.fromCharCode(10)+read('cosmos.css')+String.fromCharCode(10)+read('chart.css')).replace(/shots\/(\w+)\.jpg/g,(_,s)=>data('shots/'+s+'.jpg','image/jpeg'));
+  const html=read('index.html').replace(/<link rel="stylesheet" href="(?:cosmos|chart).css[^>]+>/g,'').replace(/<link [^>]*https:[^>]*>/g,'')
     .replace(/<link rel="stylesheet" href="menu.css[^>]+>/,()=>'<style>'+css+'</style>')
     .replace(/<script type="importmap">[\s\S]+?<\/body>/,()=>'<script type="module">\nconst soundFiles='+JSON.stringify(audio)+';\n'+outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'\n</script>\n<!-- Three.js\n'+license+'-->\n</body>');
   if (/import\.meta\.url|import\(\x60three|https:\/\/cdn.jsdelivr/.test(html)) throw Error('Unexpected external dependency');

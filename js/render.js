@@ -108,35 +108,45 @@ let ground, paveTex;
   // uSt: the middle of that grid (x, z), how far out the towers were cleared, and whether this ground has streets at all (sand has none)
   const stU = { value: new THREE.Vector4(CX0, CZ0, 0, 1) };
   m.material.onBeforeCompile = s => {
+    Object.assign(s.uniforms,{uWet:wetView.enabled,uMirror:wetView.image,uReflect:wetView.matrix});
     s.uniforms.uSt = stU; s.uniforms.uTide=timeU; s.uniforms.uKey={value:SUN_DIR}; s.uniforms.uDistrict=architectureU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;uniform float uTide;uniform vec3 uKey;uniform float uDistrict;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;uniform float uWet;uniform mat4 uReflect;uniform sampler2D uMirror;uniform float uTide;uniform vec3 uKey;uniform float uDistrict;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
 {vec2 sp=vWp.xz-uSt.xy,sd=abs(fract(sp/34.)-.5)*34.;float sm=min(sd.x,sd.y),sM=max(sd.x,sd.y),fw=fwidth(sm)+.001;
 float stOn=uSt.w*step(48.,max(abs(sp.x),abs(sp.y)))*step(uSt.z,length(sp)),road=stOn*(1.-smoothstep(2.6-fw,2.6+fw,sm)),kerb=stOn*(1.-smoothstep(3.-fw,3.+fw,sm))*(1.-road);
 float stFar=1.-smoothstep(90.,200.,distance(vWp.xz,cameraPosition.xz)),dash=road*stFar*(1.-smoothstep(.1-fw,.1+fw,sm))*step(.5,fract((sd.x<sd.y?sp.y:sp.x)/5.))*step(3.4,sM);
 diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);
 if(uDistrict==1.){
-  // The island ends at the simulation boundary. A quay and a tidal channel
-  // separate it from the lower-detail backdrop across the water.
-  float bank=max(abs(sp.x),abs(sp.y))-64.;
-  if(bank>=0. && bank<22.){
-    vec2 river=abs(sp.x)>abs(sp.y)?sp.yx:sp;
-    float wave=dsN(river*vec2(.65,4.)+uTide*.18);
-    float chop=dsN(river*vec2(.18,1.3)-uTide*.13);
-    vec3 view=normalize(cameraPosition-vWp);
-    vec3 reflected=reflect(-view,normalize(vec3((wave-.5)*.11,1.,(chop-.5)*.17)));
-    float glint=pow(max(0.,dot(reflected,uKey)),90.);
-    float fresnel=pow(1.-clamp(view.y,0.,1.),3.);
-    float dist=min(bank,22.-bank);
-    float foam=(1.-smoothstep(.0,1.5,dist))*(.18+.82*wave);
-    diffuseColor.rgb=mix(vec3(.008,.052,.095),vec3(.07,.19,.24),chop)*(.75+wave*.55);
-    totalEmissiveRadiance+=vec3(.22,.36,.51)*fresnel+vec3(1.,.57,.26)*glint*1.8+vec3(.09,.20,.24)*foam;
-    float wall=1.-smoothstep(.16,.33,dist);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.10,.12),wall);
-    totalEmissiveRadiance+=wall*vec3(1.7,.72,.15)*(1.-smoothstep(.03,.075,abs(fract(river.x*.33)-.5)));
-  }else if(bank>=22.){
-    diffuseColor.rgb*=.28;
+  // One continuous ocean. Terrain, shells of distant islands and bridges
+  // cover it with depth-tested surfaces. Reflection reuses the road probe.
+  vec2 sea=vWp.xz;
+  vec3 view=normalize(cameraPosition-vWp);
+  float range=distance(vWp,cameraPosition);
+  float swell=dsN(sea*vec2(.17,.4)+uTide*vec2(.13,-.27));
+  float closeWater=1.-smoothstep(26.,125.,range);
+  float wave=dsN(sea*vec2(.64,2.16)+swell*1.4+uTide*vec2(-.25,.61));
+  float chop=(wave-.5)*(.6+.4*closeWater)+.4*(swell-.5);
+  vec3 ripple=normalize(vec3((swell-.5)*.18,1.,chop*.24));
+  float sunward=max(0.,dot(reflect(-view,ripple),uKey));
+  float fresnel=pow(1.-clamp(view.y,0.,1.),3.);
+  vec2 shore=abs(sp)-64.;
+  float bank=max(shore.x,shore.y);
+  float foam=(1.-smoothstep(.05,1.3,max(0.,bank)))*smoothstep(.29,.82,wave);
+  vec3 ocean=mix(vec3(.004,.021,.045),vec3(.014,.085,.13),swell);
+  diffuseColor.rgb=ocean*(1.+chop*.46);
+  vec3 refl=mix(vec3(.08,.22,.46),vec3(.8,.39,.19),pow(sunward,4.));
+  if(uWet>.5){
+    vec4 clip=uReflect*vec4(vWp.x,1.01,vWp.z,1.);
+    vec2 uvp=clip.xy/max(.01,clip.w)*.5+.5;
+    vec2 border=min(uvp,1.-uvp);
+    float strength=smoothstep(.0,.09,min(border.x,border.y));
+    vec2 offset=vec2((swell-.5)*.013,chop*.078);
+    vec3 mirror=texture2D(uMirror,uvp+offset).rgb;
+    refl=mix(refl,mirror,strength*.78);
   }
+  totalEmissiveRadiance+=refl*(.16+.7*fresnel)+vec3(1.,.46,.14)*(pow(sunward,32.)*.43+pow(sunward,450.)*2.4);
+  totalEmissiveRadiance+=vec3(.058,.17,.24)*foam;
+  totalEmissiveRadiance+=vec3(.23,.13,.11)*smoothstep(180.,600.,range);
 }
 if(uSt.w<.5){float dn=dsN(vWp.xz*.018)*.6+dsN(vWp.xz*.06+7.)*.3+dsN(vWp.xz*.25+19.)*.1,rip=dsN(vec2(vWp.x*.012+vWp.z*.004,vWp.z*.11));   // open sand: broad light and dark drifts, and long streaks the wind has combed
 diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,.95,.8),smoothstep(.45,.75,rip)*.5);}}`);
@@ -325,6 +335,7 @@ export function setEnv(env) {   // what lies round a site: '' is the city, 'dese
 export function skyHit(x, y, z) {
   x -= R.skyMesh.position.x; z -= R.skyMesh.position.z;
   if (R.env) { for (let i = 0; i < MESA.length; i += 5) if (y < MESA[i + 4] && x > MESA[i] && x < MESA[i + 1] && z > MESA[i + 2] && z < MESA[i + 3]) return true; return false; }
+  if (!R.skyMesh.visible) return false;
   for (let i = 0; i < SKY.length; i += 5) if (y < SKY[i + 4] && x > SKY[i] && x < SKY[i + 1] && z > SKY[i + 2] && z < SKY[i + 3]) return !R.skyR || Math.hypot((SKY[i] + SKY[i + 1]) / 2 - CX0, (SKY[i + 2] + SKY[i + 3]) / 2 - CZ0) >= R.skyR;
   return false;
 }

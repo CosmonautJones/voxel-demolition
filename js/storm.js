@@ -1,5 +1,8 @@
+import {atlas} from './atlas.js';
+import {buildIsland, islandDistricts} from './boroughs.js';
+import {showHarbor,hideHarbor} from './harbor.js';
 import {outerCity,outerTowers} from './districts.js';
-export {districtNames} from './districts.js';
+export let districtNames;
 import * as THREE from 'three';
 import {VS,HP0,hash3,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
 import {B,put} from './buildings.js';
@@ -13,7 +16,7 @@ import {dig} from './street.js';
 
 const palette=[[.96,.37,.09],[.19,.59,.86],[.92,.75,.45],[.14,.78,.7],[.77,.82,.88]];
 const heights=[10,6,16,7,11, 6,14,8,12,5, 9,8,15,9,8, 5,9,7,11,6, 4,6,5,4,6];
-export const towerCount=heights.length+outerTowers;
+export let towerCount=heights.length+outerTowers;
 const parcels=[],rooms=[];
 export const towerSites=parcels;
 const roomLight=new THREE.PointLight(0xffd29e,0,2.7,2);
@@ -48,6 +51,7 @@ const cylinder=new THREE.CylinderGeometry(1,1,1,5);
 const up=new THREE.Vector3(0,1,0);
 export const storm={cx:32,cz:32,cy:10,angle:.33,range:1,tilt:.53,shake:0,light:0,down:0,turn:0};
 export function clearStorm(){
+  hideHarbor();
   if(parcels.length){
     skyCube.position.set(0,0,0);skyCube.update(renderer,scene);
   }
@@ -178,6 +182,14 @@ function storefront(x,z,h){
 export function buildCity(skip=false){
   scene.add(flash,bolts,roomLight);flash.intensity=0;
   R.skyClear(102);
+  showHarbor(atlas.id,atlas.ruins);
+  districtNames=islandDistricts(atlas.id);
+  if(atlas.id!==4){
+    buildIsland(atlas.id,skip,parcels,fixture,plaza);
+    towerCount=parcels.length;
+    return;
+  }
+  towerCount=heights.length+outerTowers;
   for(let i=0;i<heights.length;i++){
     const gx=i%5,gz=i/5|0,h=heights[i],w=i%3===0?20:18;
     const x0=64+48*gx-w/2,z0=64+48*gz-w/2;

@@ -24,3 +24,26 @@
 }
 @media(max-width:360px){#cosmos button{padding:6px;font-size:11px}}
 @media(max-height:450px){#cosmosHelp{display:none}#cosmos header,#cosmos footer{padding:5px 9px}}
+
+#cosmos #cosmosGalaxy{color:#9ef7ff;border-color:#84e0ff56}
+#cosmos #cosmosGalaxy[aria-pressed=true]{color:#06132f}
+#cosmos[data-view="galaxy"] :is(footer,#cosmosSlow,#cosmosReset,#cosmosField){display:none}
+#cosmosCatalog{position:absolute;inset:0;pointer-events:none}
+#cosmosCatalog>div{position:absolute;bottom:7%;width:100%;text-align:center;text-shadow:0 2px 7px #000}
+#cosmosCatalog button{position:absolute;left:calc(50% + var(--sx)*min(42vw,63vh));top:calc(50% - var(--sy)*54vh);transform:translate(-50%,-50%);pointer-events:auto;
+  min-width:110px;background:#061128df;color:#fff;font:650 16px system-ui;letter-spacing:.04em;box-shadow:0 6px 25px #01071788;border:1px solid #ffffff40}
+#cosmosCatalog button::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:white;box-shadow:0 0 5px 2px var(--beacon),0 0 21px 8px var(--beacon);margin:0 10px 2px 0}
+#cosmosCatalog button:is(:hover,:focus-visible,[aria-current=true]){border-color:var(--beacon)}
+#cosmosCatalog span{display:block;font:650 10px system-ui;letter-spacing:.12em;text-transform:uppercase;color:var(--beacon);margin-top:5px}
+@media(max-width:620px),(max-height:480px){
+ #cosmosCatalog button{font-size:13px;min-width:92px}
+ #cosmosCatalog span{font-size:8px}
+ #cosmos button{padding-inline:6px}
+ #cosmos header{padding:9px}
+ #cosmosCount{max-width:114px}
+}
+@media(max-width:365px){
+ #cosmos header{padding:6px}
+ #cosmos header button{padding-inline:4px}
+ #cosmosCount{max-width:80px}
+}

@@ -1,4 +1,6 @@
 // Storm's first-person rig. All powers act on the existing world and bodies.
+import {islandNames} from './boroughs.js';
+import {atlas} from './atlas.js';
 import * as THREE from 'three';
 import {camera,scene} from './render.js';
 import {S} from './state.js';
@@ -47,13 +49,13 @@ export function halt(){
   for(const m of rig.children)m.visible=false;
   shine.intensity=0;
 }
-export function fly(on,district=0){
+export function fly(on,district=0,power=0){
   halt();detach();flight.active=on;
   $('rift').classList.toggle('flying',on);
   $('fly').setAttribute('aria-pressed',String(on));$('fly').textContent=on?'Orbit':'Fly';
   if(on){
     audioInit();scene.add(rig,shine);pos.set(32+(district%2)*64,district===3?18:9.5,60+(district>=2?64:0));
-    yaw=pitch=shake=elapsed=cool=hitTimer=0;select(0);pose();
+    yaw=pitch=shake=elapsed=cool=hitTimer=0;select(power);pose();
   }else scene.remove(rig,shine);
   S.shadowDirty=true;
 }
@@ -157,6 +159,32 @@ function beam(){
   flash(target,red,55);S.shadowDirty=true;
   for(let j=0;j<5;j++)fx(target.x,target.y,target.z,Math.random()*6-3,3,Math.random()*6-3,.09,.28,1,-6);
 }
+// Swap the simulation at the midpoint of a channel. Preserve the camera,
+ // pilot momentum, power selection and held movement inputs across the seam.
+// Intersect horizontal travel with the next handoff plane, including strafing.
+function approach(){
+  const speed=Math.hypot(velocity.x,velocity.z);
+  if(speed<2)return '';
+  const distance=(v,p)=>Math.abs(v)<.001?Infinity:((v>0?citySpan+16:-16)-p)*speed/v;
+  const x=distance(velocity.x,pos.x),z=distance(velocity.z,pos.z);
+  const d=Math.min(x,z);
+  if(d>45)return '';
+  const col=atlas.id%3+(x<=z?Math.sign(velocity.x):0);
+  const row=Math.floor(atlas.id/3)+(z<=x?Math.sign(velocity.z):0);
+  if(col<0||col>2||row<0||row>2)return 'Outer coast';
+  return islandNames[row*3+col]+' / '+Math.max(0,Math.ceil(d))+' m';
+}
+export function crossChannel(){
+  const side=v=>v< -16?-1:v>citySpan+16?1:0;
+  const dx=side(pos.x),dz=side(pos.z);
+  if(!(dx||dz))return null;
+  detach();
+  pos.x-=dx*(citySpan+32);pos.z-=dz*(citySpan+32);
+  life=shake=shine.intensity=0;
+  for(const m of rig.children)m.visible=false;
+  pose();
+  return atlas.id+dx+dz*3;
+}
 export function flyStep(dt){
   elapsed+=dt;shake*=Math.exp(-9*dt);shine.intensity*=Math.exp(-15*dt);hitTimer-=dt;
   for(const m of rig.children)m.visible=false;
@@ -168,9 +196,12 @@ export function flyStep(dt){
   velocity.lerp(wish,1-Math.exp(-9*dt));
   // Sweep at intervals shorter than the clearance radius, including slow frames.
   const speed=velocity.length(),steps=Math.max(1,Math.ceil(speed*dt/.45));
+  const col=atlas.id%3,row=Math.floor(atlas.id/3);
   for(let j=0;j<steps;j++){
     pos.addScaledVector(velocity,dt/steps);
-    pos.x=clamp(pos.x,1,citySpan-1);pos.z=clamp(pos.z,1,citySpan-1);pos.y=clamp(pos.y,surface(pos.x,pos.z)+.8,citySpan*.77);
+    pos.x=clamp(pos.x,col===0?1:-18,col===2?citySpan-1:citySpan+18);
+    pos.z=clamp(pos.z,row===0?1:-18,row===2?citySpan-1:citySpan+18);
+    pos.y=clamp(pos.y,surface(pos.x,pos.z)+.8,citySpan*.77);
     if(speed<.45)continue;
     const radius=.64+speed*.035;
     const count=damageSphere(pos.x,pos.y,pos.z,radius,830,velocity.x/speed,velocity.y/speed,velocity.z/speed,1.4,true);
@@ -214,6 +245,8 @@ export function flyStep(dt){
     m.scale.setScalar(charge ? .12+charge*.23:c.r*1.05);
     m.rotation.set(elapsed*(1+j*.3),elapsed*2+j,elapsed+j);
   });
+  const label=approach();
+  if($('channel').textContent!==label)$('channel').textContent=label;
   $('flightHud').textContent=flight.body?flight.body.n+' voxels  /  Throw':charge?Math.round(charge*100)+'%':Math.round(speed)+' m/s';
 }
 
@@ -221,7 +254,7 @@ export function setupFlight(field,enabled,toggle){
   $('roll').insertAdjacentHTML('afterbegin','<button id="fly" title="Toggle flight (F)" aria-pressed="false">Fly</button>');
   $('rift').insertAdjacentHTML('beforeend',`
     <div id="pilot">
-      <div id="sight"><i></i><span id="flightHud"></span></div>
+      <div id="sight"><i></i><span id="channel"></span><span id="flightHud"></span></div>
       <div id="powers">${names.map((name,i)=>'<button id="power'+i+'"><small>'+(i+1)+'</small>'+name+'</button>').join('')}
       <button id="gravityMode" title="Change gravity">Earth</button></div>
       <div id="airMoves"><button id="glide">Glide</button><button id="thrust">Boost</button><button id="cast">Fire</button></div>
@@ -279,7 +312,7 @@ export function setupFlight(field,enabled,toggle){
     if(e.code==='KeyF'){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle();return;
     }
-    if(!live()||['KeyP','Escape','KeyR','KeyG'].includes(e.code))return;
+    if(!live()||['KeyP','Escape','KeyR','KeyG','KeyN'].includes(e.code))return;
     e.stopImmediatePropagation();
     if(!/^(Key[WASDQE]|ShiftLeft|ShiftRight|Space|Digit[123])$/.test(e.code))return;
     e.preventDefault();if(e.repeat)return;
