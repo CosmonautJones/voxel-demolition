@@ -419,26 +419,58 @@ function crushZone(c,x,y,z,vx,vy,vz,energy){
   puff(x,y,z,Math.min(18,3+Math.sqrt(lost)),radius,1.4+radius*.35);
 }
 
+// The floor can only push up within the convex hull of the remaining
+// bearing faces. Project the centre of mass onto that footprint. An uneven
+// distribution of columns under a balanced slab must not induce rotation.
+function bearingPoint(cells,nx,p){
+  const stride=nx+1, corners=new Set();
+  for(const i of cells){
+    const v=i+Math.floor(i/nx);
+    corners.add(v);corners.add(v+1);corners.add(v+stride);corners.add(v+stride+1);
+  }
+  const pts=Array.from(corners).sort((a,b)=>a-b);
+  const x=i=>(i%stride)*VS,z=i=>Math.floor(i/stride)*VS;
+  const cross=(a,b,c)=>(x(b)-x(a))*(z(c)-z(a))-(z(b)-z(a))*(x(c)-x(a));
+  const hull=[];
+  function append(v,base){
+    while(hull.length>=base+2 && cross(hull[hull.length-2],hull[hull.length-1],v)<=0)hull.pop();
+    hull.push(v);
+  }
+  for(const v of pts)append(v,0);
+  const last=hull.length-1;
+  for(let i=pts.length-2;i>=0;i--)append(pts[i],last);
+  let best=Infinity,bx=p.x,bz=p.z,inside=true;
+  for(let i=1;i<hull.length;i++){
+    const a=hull[i-1],b=hull[i],ax=x(a),az=z(a),dx=x(b)-ax,dz=z(b)-az;
+    const rx=p.x-ax,rz=p.z-az;
+    if(dx*rz-dz*rx < -1e-8)inside=false;
+    const t=clampv((rx*dx+rz*dz)/(dx*dx+dz*dz),0,1);
+    const d=(rx-t*dx)**2+(rz-t*dz)**2;
+    if(d<best){best=d;bx=ax+t*dx;bz=az+t*dz;}
+  }
+  return inside?[p.x,p.z]:[bx,bz];
+}
+
 export function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat, hp = W.hp;
   const m = comp.length, SC = LS.m.instanceColor.array;
   // A failed section may still be bearing on a few solid cells. Only count
   // supported cells outside the released set (its own support flags are -1).
-  let contacts = 0, px = 0, pz = 0;
+  const contacts = [];
   const L = new Float32Array(m * 3), M = new Uint8Array(m), Hh = new Uint8Array(m), C = new Float32Array(m * 3);
   for (let k = 0; k < m; k++) {
     const i = comp[k], x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, ci = inst(i) * 3;
     L[k * 3] = (x + .5) * VS; L[k * 3 + 1] = (y + .5) * VS; L[k * 3 + 2] = (z + .5) * VS;
     const below = i - NXZ;
     if (shade === 1 && below >= 0 && W.sup[below] > 0 && mat[below] && !LOOSE[mat[below]] && mat[below] !== GLASS) {
-      contacts++; px += x; pz += z;
+      contacts.push(z*NX+x);
     }
     M[k] = mat[i]; Hh[k] = hp[i]; C[k * 3] = SC[ci] * shade; C[k * 3 + 1] = SC[ci + 1] * shade; C[k * 3 + 2] = SC[ci + 2] * shade;
     delVox(i);
   }
   const c = spawnChunk(ZERO, IDQ, L, M, Hh, C, m, 0);
   if(shade===1) inheritShock(c);
-  if (contacts) c.bearing = [(px/contacts+.5)*VS, (pz/contacts+.5)*VS];
+  if (contacts.length) c.bearing = bearingPoint(contacts,NX,c.mesh.position);
   if (S.blast) kick(c, shade < 1 ? 1.4 : .45);   // a car wreck is thrown mostly upward
   return c;
 }
@@ -812,7 +844,7 @@ export function stepChunk(c, dt) {
     const cnE = cn * st, ce = cnE <= 4 ? cnE : 2 * Math.sqrt(cnE);
     const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
     const stable = p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
-    let remaining = 0, resist = 0, nk = 0, broke = 0, keyed = 0;
+    let remaining = 0, resist = 0, nk = 0, broke = 0, friction = 0;
     chunkMatCnt.fill(0);
     for (let j = 0; j < cn; j++) {
       const s = cS[j], k = cK[j], rnd = .6 + .8 * Math.random();
@@ -823,9 +855,9 @@ export function stepChunk(c, dt) {
             resist += CAP[ms]; broke++; chunkMatCnt[ms]++;
             if (Math.random() < .06) puff((s % NX + .5) * VS, (((s / NXZ) | 0) + .5) * VS, ((((s / NX) | 0) % NZ) + .5) * VS, 2, .5, 1.3);
             shed(s, 2, v.x * .3, v.y * .3, v.z * .3, .5); delVox(s); S.structDirty = true;
-          } else { remaining++; keyed++; }
+          } else { remaining++; friction += ms === GLASS ? .32 : ms === STEEL ? .46 : .7; }
         }
-      } else remaining++;
+      } else { remaining++; friction+=.7; }
       if (F > CAP[c.M[k]] * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
     }
     if(wall>=0 && wallSpeed>4){
@@ -842,7 +874,7 @@ export function stepChunk(c, dt) {
         if (vt > 1e-4) {
           tT.multiplyScalar(1 / vt); tA.copy(tR).cross(tT); invInertiaMul(c, tA); tA.cross(tR);
           const mt = 1 / (1 / c.mass + Math.max(0, tA.dot(tT)));
-          tJ.addScaledVector(tT, -Math.min(keyed * st > 3 ? 1e9 : .7 * j, vt * mt * .9));
+          tJ.addScaledVector(tT, -Math.min(friction/remaining * j, vt * mt * .9));
         }
       }
       v.addScaledVector(tJ, 1 / c.mass); tA.copy(tR).cross(tJ); invInertiaMul(c, tA); w.add(tA);
@@ -861,7 +893,7 @@ export function stepChunk(c, dt) {
       c.dented=true;dig(tP.x,tP.z,Math.min(3.8,.094*Math.cbrt(meff*vn*vn)));
     }
     if (gd > 0) p.y += gd * .8;
-    w.multiplyScalar(Math.max(0, 1 - (stable ? 6 : .25) * dt)); v.multiplyScalar(Math.max(0, 1 - .8 * dt));
+    w.multiplyScalar(Math.max(0, 1 - (stable ? 6 : .25) * dt)); v.y *= Math.max(0, 1 - .8 * dt);
     if (nk) { const ks = kills.subarray(0, nk).sort(); for (let j = nk - 1; j >= 0; j--) { chunkShed(c, ks[j], 2, .5); chunkRemove(c, ks[j]); } }
     if (c.n <= 3) { dissolve(c); return; }
     if(nk && (nk>=n*.06 || n<240)) recenter(c);

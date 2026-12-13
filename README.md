@@ -6,7 +6,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=73#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=74#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![A chain collapse in Storm](shots/storm.jpg)
 
@@ -22,9 +22,9 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=73#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=74#rift) · [Watch a real run](shots/rift.mp4)
 
-Drag across the towers to slice them. Direction carries newly released sections sideways. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section in the opposite direction. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
+Drag across the towers to slice them. A cut removes material without launching it sideways. Reversing the same stroke leaves the same initial motion in both Rift and Storm. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section at a new angle. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
 
 ![Three towers tilting after the first cut](shots/rift.jpg)
 

@@ -11,7 +11,7 @@ module.exports = async page => page.evaluate(async () => {
     B.PX=B.PZ=0;
     const cells=[];
     for(let x=20;x<=30;x++)for(let z=30;z<=32;z++) {
-      if(x===edge) put(x,0,z,d.ids.CONC);
+      if(x===edge || (edge===-2 && [20,21,30].includes(x))) put(x,0,z,d.ids.CONC);
       put(x,1,z,d.ids.CONC);
       const i=idx(x,1,z); W.sup[i]=-1; cells.push(i);
     }
@@ -21,6 +21,7 @@ module.exports = async page => page.evaluate(async () => {
   }
   const spin=[slab(20),slab(30),slab(-1)];
   check(spin[0]<0 && spin[1]>0 && Math.abs(spin[0]+spin[1])<1e-5 && spin[2]===0,'support reactions '+spin);
+  check(Math.abs(slab(-2))<1e-7,'asymmetric columns tipped a balanced slab');
   const start=()=>{d.setActivity(d.ACTV.findIndex(a=>a.name==='Cascade'));d.tick(.05)};
   const drop=i=>{
     for(const cell of d.mission.targets[i].cells)

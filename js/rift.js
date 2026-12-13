@@ -87,11 +87,13 @@ function slice(e){
       }else $('riftHint').textContent='Outside the district / Aim at a nearby building';
     }
  $('riftLine').style.opacity=0; return; }
-  plane.setFromCoplanarPoints(camera.position,aim(origin),aim(e));
+  // A cut removes material. It supplies no momentum. Evaluate identical
+  // endpoints in a canonical order, even on a vertical stroke.
+  const reverse=origin.clientX>e.clientX || (origin.clientX===e.clientX && origin.clientY>e.clientY);
+  plane.setFromCoplanarPoints(camera.position,aim(reverse?e:origin),aim(reverse?origin:e));
   if(plane.normal.y<0) plane.negate();
   const width=rift.city ? .44 : .32;
   let n=sliceBodies(plane,width);
-  const air=chunks.length;
   for(const layer of [LS,LG]) for(let j=layer.m.count-1;j>=0;j--) {
     const i=layer.cell[j],x=(i%W.NX+.5)*VS,y=(Math.floor(i/W.NXZ)+.5)*VS,z=(Math.floor(i/W.NX)%W.NZ+.5)*VS;
     if(Math.abs(plane.distanceToPoint(point.set(x,y,z)))>width) continue;
@@ -105,15 +107,6 @@ function slice(e){
   if(!n){ $('riftLine').style.opacity=0; $('riftHint').textContent='Missed the skyline. Try another angle.';return; }
   used++;
   solve(true); S.structDirty=true; S.shadowDirty=true;
-  // The sweep carries newly freed decks sideways. Subsequent motion is simulated.
-  const sign=e.clientX>=origin.clientX?1:-1;
-  for(let k=air;k<chunks.length;k++) {
-    const c=chunks[k];
-    const force=rift.city?5.3:2.6;
-    c.vel.x+=sign*force*Math.cos(storm.angle); c.vel.y+=.55;
-    c.vel.z-=sign*force*Math.sin(storm.angle); c.om.z-=sign*.48*Math.cos(storm.angle);
-    c.om.x-=sign*.48*Math.sin(storm.angle);
-  }
   flash=.46;
   light.position.copy(plane.projectPoint(point.set(32,10,31),point)); light.position.z+=4;
   tone('sine',1350,65,.35,.17); boom(.48,280,.85);
@@ -141,7 +134,7 @@ function home(){
   S.shadowDirty=true;
 }
 function begin(){
-  home();$('orbitMode').textContent='Orbit';
+  S.shake=0;home();$('orbitMode').textContent='Orbit';
   $('orbitMode').setAttribute('aria-pressed','false');
   clearDrag(); resetFilm(); $('rift').classList.remove('review'); $('review').disabled=true;
   idle=used=elapsed=flash=score=0; lastScore=-1; finish=false; slow=1;
