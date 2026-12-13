@@ -388,7 +388,7 @@ function fork(from,to,r,segments){
     a=b;
   }
 }
-export function strikeCity(dir){
+export function strikeCity(dir,charge=0){
   const p=camera.position;
   const d=rayLong(p.x,p.y,p.z,dir.x,dir.y,dir.z,Math.max(160,p.length()+100));
   if(d<0)return false;
@@ -402,9 +402,9 @@ export function strikeCity(dir){
   // A surface burst and a short channel following the incoming ray.
   // No parcel lookup: roofs, bridges, rubble and moving pieces use the same hit.
   const {x,y,z}=hit;
-  const inner=hit.clone().addScaledVector(dir,1.55);
-  const broken=damageSphere(x,y,z,2.65,800,dir.x,dir.y,dir.z,1.8,true)
-    +damageSphere(inner.x,inner.y,inner.z,2.85,990,dir.x,dir.y,dir.z,1.5,true);
+  const inner=hit.clone().addScaledVector(dir,1.08+.47*charge);
+  const broken=damageSphere(x,y,z,2.1+.75*charge,660+580*charge,dir.x,dir.y,dir.z,1.8,true)
+    +damageSphere(inner.x,inner.y,inner.z,2.16+.94*charge,735+750*charge,dir.x,dir.y,dir.z,1.5,true);
   if(inner.y<3.85)dig(inner.x,inner.z,Math.min(3.6,3.85-inner.y));
   for(let j=0;j<6;j++)puff(x+Math.sin(j),y,z+Math.cos(j),5,2,1.8);
   if(broken){
@@ -418,7 +418,7 @@ export function strikeCity(dir){
     for(let k=start;k<chunks.length;k++){
       const c=chunks[k],arm=hit.clone().sub(c.mesh.position);
       if(arm.length()>c.r+3)continue;
-      const dv=Math.min(8,5.8*Math.sqrt(10000/Math.max(1,c.mass)));
+      const dv=Math.min(9,(4.3+2.5*charge)*Math.sqrt(10000/Math.max(1,c.mass)));
       const impulse=dir.clone().multiplyScalar(dv);
       c.vel.add(impulse);
       c.om.add(arm.cross(impulse).multiplyScalar(1.6/(4+c.r*c.r)).clampLength(0,1.5));

@@ -3,7 +3,7 @@ import {bed,surface} from './street.js';
 import * as THREE from 'three';
 import { VS, HALF, G, GLASS, WOOD, FUEL, SAND, hash3 } from './constants.js';
 import { fuelQ, hole, lamps } from './state.js';
-import { scene, camera, boxGeo, solidMat, mistU } from './render.js';
+import { scene, camera, boxGeo, solidMat, mistU, SUN_DIR } from './render.js';
 import { W, inst, LS, LG, layerOf, solidW, placeRubble } from './world.js';
 
 // ───────────────────────── shared FX primitives (used by weapons, vehicles, mission, ai)
@@ -149,10 +149,10 @@ dustGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3).setUsage(THR
 dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dSize, 1).setUsage(THREE.DynamicDrawUsage));
 dustGeo.setAttribute('aAlpha', new THREE.BufferAttribute(dAlpha, 1).setUsage(THREE.DynamicDrawUsage));
 export const dustMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, uniforms: { uScale: { value: 1 }, uLin: { value: 0 } },   // uLin: 1 while drawing into the glow pass's linear target
+  transparent: true, depthWrite: false, uniforms: { uSun: { value: SUN_DIR }, uScale: { value: 1 }, uLin: { value: 0 } },   // uLin: 1 while drawing into the glow pass's linear target
   // a puff thins out as it comes to fill the view (its width against its distance), so dust up close is a cloud passing and never a grey sheet over everything
-  vertexShader: 'attribute float aSize;attribute float aAlpha;uniform float uScale;varying float vA;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);float d=max(.1,-mv.z);vA=aAlpha*(1.-smoothstep(.6,1.3,aSize/d));gl_PointSize=aSize*uScale/d;gl_Position=projectionMatrix*mv;}',
-  fragmentShader: `varying float vA;uniform float uLin;
+  vertexShader: 'attribute float aSize;attribute float aAlpha;uniform float uScale;uniform vec3 uSun;varying vec2 vSun;varying float vA;varying vec2 vSeed;void main(){vSun=(viewMatrix*vec4(uSun,0.)).xy;vSeed=vec2(aSize*.41,position.y*.18);vec4 mv=modelViewMatrix*vec4(position,1.);float d=max(.1,-mv.z);vA=aAlpha*(1.-smoothstep(.6,1.3,aSize/d));gl_PointSize=aSize*uScale/d;gl_Position=projectionMatrix*mv;}',
+  fragmentShader: `varying float vA;varying vec2 vSeed;varying vec2 vSun;uniform float uLin;
     float grain(vec2 p){
       vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
       q+=dot(q,q.yzx+33.33);
@@ -167,11 +167,13 @@ export const dustMat = new THREE.ShaderMaterial({
       vec2 c=gl_PointCoord-.5;
       float r=dot(c,c)*4.;
       if(r>1.||vA<.001)discard;
-      vec2 p=c*6.+vA*1.5;
+      vec2 p=c*5.5+vSeed+vA*.8;
       float density=fogNoise(p)*.7+fogNoise(2.7*p)*.3;
-      float a=1.-smoothstep(.0,1.,r);
+      float a=1.-smoothstep(.0,1.,r+( .5-density)*.45);
       vec3 k=mix(vec3(.42,.38,.36),vec3(.94,.87,.77),clamp(.66-c.y*.82+density*.32-.16,0.,1.));
-      gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA*(.32+density*1.25));
+      float sunward=clamp(.5+dot(vec2(c.x,-c.y),vSun)*1.4,0.,1.);
+      k*=mix(vec3(.71,.77,.86),vec3(1.13,1.04,.95),sunward);
+      gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA*(.24+density*1.22));
     }`
 });
 export const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; scene.add(dust);
@@ -196,7 +198,10 @@ export function impactDust(x,y,z,strength,vx,vz){
     const i=dHead;
     puff(x+dx*.55,y+.22,z+dz*.55,1,.35,1.3+strength*1.3);
     dVel[3*i]=dx*speed+vx*.27;
-    dVel[3*i+1]=.8+Math.random()*1.7;
+    // Coarse dust spreads low while finer material rises in the wake.
+    const coarse=j%3!==0;
+    dVel[3*i+1]=coarse?.32+Math.random()*.42:1.6+Math.random()*1.65;
+    if(coarse)dS0[i]*=.72;
     dVel[3*i+2]=dz*speed+vz*.27;
     dMax[i]=dLife[i]=2+strength+Math.random();
   }
@@ -238,7 +243,7 @@ fxGeo.setAttribute('aHeat', new THREE.BufferAttribute(fHeat, 1).setUsage(THREE.D
 fxGeo.setAttribute('aAlpha', new THREE.BufferAttribute(fAl, 1).setUsage(THREE.DynamicDrawUsage));
 export const fxMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, uniforms: dustMat.uniforms,
-  vertexShader: 'attribute float aSize;attribute float aHeat;attribute float aAlpha;uniform float uScale;varying float vA;varying float vH;void main(){vH=aHeat;vec4 mv=modelViewMatrix*vec4(position,1.);float d=max(.1,-mv.z);vA=aAlpha*(1.-smoothstep(.6,1.3,aSize/d)*(1.-smoothstep(.05,.3,aHeat)));gl_PointSize=aSize*uScale/d;gl_Position=projectionMatrix*mv;}',   // smoke thins the same way; flame does not
+  vertexShader: 'attribute float aSize;attribute float aHeat;attribute float aAlpha;uniform float uScale;uniform vec3 uSun;varying vec2 vSun;varying float vA;varying float vH;void main(){vH=aHeat;vec4 mv=modelViewMatrix*vec4(position,1.);float d=max(.1,-mv.z);vA=aAlpha*(1.-smoothstep(.6,1.3,aSize/d)*(1.-smoothstep(.05,.3,aHeat)));gl_PointSize=aSize*uScale/d;gl_Position=projectionMatrix*mv;}',   // smoke thins the same way; flame does not
   fragmentShader: 'varying float vA;varying float vH;uniform float uLin;void main(){vec2 c=gl_PointCoord-.5;float a=smoothstep(1.,0.,dot(c,c)*4.);vec3 k=mix(vec3(.11,.1,.095),mix(vec3(2.6,.75,.08),vec3(3.2,2.8,2.),smoothstep(.55,1.,vH)),smoothstep(0.,.5,vH));gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA);}'
 });
 export const fxPts = new THREE.Points(fxGeo, fxMat); fxPts.frustumCulled = false; fxPts.renderOrder = 2; scene.add(fxPts);

@@ -332,10 +332,10 @@ export const solidMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metaln
 // before it could shimmer.
 export const timeU = { value: 0 };
 scene.onBeforeRender = () => { timeU.value = S.clock; };
-const D_VPARS = '#include <common>\nattribute float aMat;varying float vMat;varying vec3 vLp;varying vec3 vWq;';
-const D_VSET = '#include <begin_vertex>\nvMat=aMat;vLp=position;\n#ifdef USE_INSTANCING\nvWq=(instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif';
+const D_VPARS = '#include <common>\nattribute float aMat;varying float vWear;varying float vMat;varying vec3 vLp;varying vec3 vWq;';
+const D_VSET = '#include <begin_vertex>\nvMat=mod(aMat,16.);vWear=floor(aMat/16.)/15.;vLp=position;\n#ifdef USE_INSTANCING\nvWq=(instanceMatrix*vec4(position,1.)).xyz;\n#else\nvWq=(modelMatrix*vec4(position,1.)).xyz;\n#endif';
 const D_FPARS = `#include <common>
-varying float vMat;varying vec3 vLp;varying vec3 vWq;uniform float uTime;
+varying float vMat;varying vec3 vLp;varying vec3 vWq;varying float vWear;uniform float uTime;
 float dh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float dh3(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float dvn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dh(i),dh(i+vec2(1.,0.)),f.x),mix(dh(i+vec2(0.,1.)),dh(i+vec2(1.,1.)),f.x),f.y);}`;
@@ -356,6 +356,16 @@ else if(mt==5){gr=.2;ed=.14;}
 else if(mt==6){tn=(1.+(dh(vec2(floor(fm.y*160.),floor(fm.x*.9)))-.5)*.08*clamp(1.-fwm*120.,0.,1.))*(1.-.4*(1.-smoothstep(.03,.06,length(abs(fu-.5)-.36)))*lf);ed=.3;e0=.9;}
 else if(mt==8){ed=0.;gr=.2;}
 else if(mt==10){float k=dh3(floor(vWq*9.)+.5),f=.5+.5*sin(uTime*(1.+k*2.)+k*40.);f*=f;tn=mix(.3,1.3,f);ed=0.;totalEmissiveRadiance+=diffuseColor.rgb*(.12+.7*f);}
+// Broken aggregate and ragged paint edges stay in object space as slabs turn.
+if(vWear>.03 && (mt==1||mt==2||mt==6)){
+  float noise=dvn(fm*36.);
+  float scar=abs(fract(fm.x*2.9+fm.y*1.35+dvn(fm*7.)*.58+noise*.18)-.5);
+  float cut=1.-smoothstep(.014,.028+fwu*.6,scar);
+  vec3 exposed=mt==6?vec3(.54,.59,.65):vec3(.36,.3,.23);
+  float chip=smoothstep(1.03-vWear*.37,1.1,lm*.78+noise*.42);
+  diffuseColor.rgb=mix(diffuseColor.rgb,exposed*(.42+noise),chip*vWear*.86);
+  diffuseColor.rgb*=1.-cut*vWear*lf*.87;
+}
 diffuseColor.rgb*=(1.-ed*smoothstep(e0,1.,lm)*lf)*(1.+(dh3(floor(vWq*40.))-.5)*gr*lf)*tn;
 }`;
 const D_ROUGH = '#include <roughnessmap_fragment>\nif(vMat>5.5&&vMat<6.5)roughnessFactor=.5;';
@@ -428,6 +438,15 @@ float gwN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gwH(
     float night=totalEmissiveRadiance.r;
     totalEmissiveRadiance=night*lamp*frame*office*(1.+strip*4.)*smoothstep(.6,.85,tint);
     diffuseColor.rgb*=mix(vec3(.045,.12,.22),vec3(.27,.46,.66),frame);
+    // Recessed headers and a cooler, sharper grazing reflection.
+    if(uSite==1. && tint<1.15){
+      float rim=1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+      float reveal=smoothstep(.045,.18,t)*(1.-smoothstep(.82,.95,t));
+      diffuseColor.rgb*=.62+.38*reveal;
+      totalEmissiveRadiance*=.78+.22*reveal;
+      totalEmissiveRadiance+=vec3(.09,.18,.30)*rim*rim*frame;
+      roughnessFactor=mix(.19,.07,frame);
+    }
     diffuseColor.a=uSite==1. && tint<1.15 ? .44 : .72;
     if(tint>1.15)totalEmissiveRadiance=vec3(1.,.55,.18)*(.5+night*3.);
     if(uSite==1. && vColor.g>.78)totalEmissiveRadiance=vColor.r>.65?vec3(3.3,.84,.14):vec3(.05,1.34,2.6);

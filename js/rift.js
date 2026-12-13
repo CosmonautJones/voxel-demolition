@@ -28,7 +28,7 @@ export function buildRift() {
   clearStorm();
   if(rift.city){
     buildCity(!!film.restore);
-    if(film.restore){restoreFrame(film.restore);resumeStorm(film.restore.meta.state);}
+    if(film.restore){gravity(film.restore.meta.gravity??9.81);restoreFrame(film.restore);resumeStorm(film.restore.meta.state);}
     return;
   }
   for (const [x0,z0,floors,paint] of [[98,148,6,[.97,.39,.09]],[146,135,9,[.16,.75,.88]],[194,148,7,[.97,.39,.09]]]) {
@@ -78,13 +78,14 @@ function trace(e){
   l.style.opacity=1;
   return Math.hypot(dx,dy);
 }
+const chargeAt=e=>Math.min(1,Math.max(0,(e.timeStamp-origin.timeStamp-180)/850));
 function slice(e){
   idle=0;
   if(trace(e)<(e.pointerType==='touch'?16:8)) {
     if(rift.city){
-      if(strikeCity(aim(e).sub(camera.position).normalize())){
+      if(strikeCity(aim(e).sub(camera.position).normalize(),chargeAt(e))){
         used++;
-        if(!stressU.value)$('riftHint').textContent='Click or tap to strike / Drag to slice';
+        if(!stressU.value)$('riftHint').textContent='Tap to strike / Hold to charge / Drag to slice';
       }else $('riftHint').textContent='Outside the district / Aim at a nearby building';
     }
  $('riftLine').style.opacity=0; return; }
@@ -137,7 +138,7 @@ function moveFocus(right,forward,up=0){
 }
 function clearDrag(){
   navigation='';second=null;held.clear();
-  origin=null;
+  origin=null;$('boltCharge').hidden=true;
   $('riftLine').style.opacity=0;
 }
 const viewpoints=[
@@ -173,7 +174,7 @@ function begin(){
   $('riftSwitch').textContent=rift.city?'Switch to Rift':'Switch to Storm';
   $('riftUnit').textContent=rift.city?'TOWERS DOWN':'SECONDS';
   if(rift.city){
-    $('riftHint').textContent=matchMedia('(pointer:fine)').matches?'Click to strike / Drag to slice / Right drag to orbit / WASD to move':'Tap to strike / Swipe to slice / Pinch to explore';
+    $('riftHint').textContent=matchMedia('(pointer:fine)').matches?'Click to strike / Hold to charge / Drag to slice / Right drag to orbit':'Tap to strike / Hold to charge / Swipe to slice';
     $('riftPips').textContent='';
     $('riftBest').textContent='';
   }
@@ -182,7 +183,7 @@ function begin(){
 export function initRift(load,reset,menu){
   document.body.insertAdjacentHTML('beforeend',`
   <section id="rift" hidden aria-label="Rift">
-    <div id="riftField"><i id="riftLine"></i></div>
+    <div id="riftField"><i id="riftLine"></i><i id="boltCharge" hidden></i></div>
     <header><div><b id="riftTitle">RIFT</b><span id="riftPips"></span></div>
     <div id="riftNumbers"><span>CLEARED <strong id="riftScore"></strong></span><span><span id="riftUnit">SECONDS</span> <strong id="riftTime"></strong></span></div>
     <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
@@ -208,7 +209,7 @@ export function initRift(load,reset,menu){
       used++;finish=false;
       $('riftHint').textContent='Drag to steer / WASD + Q E / Shift to boost / Hold Space for power';
     }else{
-      home();$('riftHint').textContent='Click to strike / Drag to slice / F to fly';
+      home();$('riftHint').textContent='Click to strike / Hold to charge / Drag to slice / F to fly';
     }
   }
   setupFlight(field,()=>rift.on&&rift.city&&!rift.paused&&!film.on,toggleFlight);
@@ -261,7 +262,7 @@ export function initRift(load,reset,menu){
     closeReview();resetFilm();film.restore=frame;
     reset();film.restore=null;
     [storm.angle,storm.tilt,storm.range,storm.cx,storm.cy,storm.cz]=view;
-    gravity(frame.meta.gravity??9.81);
+
     idle=0;used=frame.meta.used;elapsed=frame.time;lastScore=-1;flash=light.intensity=0;
     $('review').disabled=true;$('riftStress').setAttribute('aria-pressed','false');
   };
@@ -335,7 +336,7 @@ export function initRift(load,reset,menu){
     if(flight.active)return;
     if(e.pointerType==='touch'&&origin?.pointerType==='touch'&&!second){
       field.setPointerCapture(e.pointerId);second=e;navigation='touch';
-      $('riftLine').style.opacity=0;return;
+      $('boltCharge').hidden=true;$('riftLine').style.opacity=0;return;
     }
     if(!origin && ($('orbitMode').getAttribute('aria-pressed')==='true'||e.button===2||e.button===1||e.shiftKey)){
       e.preventDefault();field.setPointerCapture(e.pointerId);origin=e;
@@ -347,6 +348,10 @@ export function initRift(load,reset,menu){
     if(film.on){field.setPointerCapture(e.pointerId);origin=e;return;}
     audioInit(); music(S.musicOn?'music_fight':'',.14);
     field.setPointerCapture(e.pointerId); origin=e; flash=0; light.intensity=0;
+    if(rift.city){
+      const ring=$('boltCharge');
+      ring.style.left=e.clientX+'px';ring.style.top=e.clientY+'px';ring.hidden=false;
+    }
   };
   field.onpointermove=e=>{
     if(navigation==='touch'){
@@ -369,9 +374,9 @@ export function initRift(load,reset,menu){
       storm.angle-=(e.clientX-origin.clientX)*.006;
       pitch((e.clientY-origin.clientY)*.005);
       origin=e;
-    }else trace(e);
+    }else if(trace(e)>=(e.pointerType==='touch'?16:8))$('boltCharge').hidden=true;
   };
-  field.onpointerup=e=>{if(navigation==='touch'){clearDrag();return;}if(origin?.pointerId===e.pointerId){if(!film.on&&!navigation)slice(e);origin=null;navigation='';}};
+  field.onpointerup=e=>{if(origin?.pointerId===e.pointerId)$('boltCharge').hidden=true;if(navigation==='touch'){clearDrag();return;}if(origin?.pointerId===e.pointerId){if(!film.on&&!navigation)slice(e);origin=null;navigation='';}};
   field.onpointercancel=clearDrag;
   field.onlostpointercapture=e=>{
     if(origin?.pointerId===e.pointerId||second?.pointerId===e.pointerId)clearDrag();

@@ -308,3 +308,11 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  #rift #roll button{padding:5px 2px}
  #pilot #powers{top:19%}
 }
+
+#boltCharge{position:absolute;pointer-events:none;width:60px;height:60px;margin:-30px;
+ border-radius:50%;box-sizing:border-box;border:2px solid #bdeaff;opacity:0;
+ animation:chargeBolt .85s .18s linear forwards}
+@keyframes chargeBolt{
+ from{opacity:.4;transform:scale(1.2)}
+ to{opacity:1;transform:scale(.54);border-width:5px;box-shadow:0 0 28px #6beaff,inset 0 0 14px #6beaff}
+}

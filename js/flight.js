@@ -4,7 +4,7 @@ import {camera,scene} from './render.js';
 import {S} from './state.js';
 import {INV,G,setGravity,NY} from './constants.js';
 import {W,idx,gridLong,damageSphere,scorch,NB} from './world.js';
-import {releaseBody,rayChunks,chunks} from './physics.js';
+import {releaseBody,rayChunks,chunks,solve} from './physics.js';
 import {audioInit,tone,boom} from './audio.js';
 import {surface,dig} from './street.js';
 import {puff,fx} from './fx.js';
@@ -227,7 +227,11 @@ export function setupFlight(field,enabled,toggle){
       <div id="airMoves"><button id="glide">Glide</button><button id="thrust">Boost</button><button id="cast">Fire</button></div>
     </div>`);
   $('fly').onclick=toggle;
-  $('gravityMode').onclick=()=>gravity(gravities[(gravities.findIndex(x=>x[1]===G)+1)%3][1]);
+  $('gravityMode').onclick=()=>{
+    gravity(gravities[(gravities.findIndex(x=>x[1]===G)+1)%3][1]);
+    // The changed weight also acts on damaged structures still standing.
+    solve(true);S.structDirty=S.shadowDirty=true;
+  };
   names.forEach((_,i)=>$('power'+i).onclick=()=>select(i));
   const live=()=>flight.active&&enabled();
   function hold(id,down,up){

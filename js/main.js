@@ -22,7 +22,7 @@ import {
   getPc, resetParticles, stepParticles, shed, dustMat, resetDust, stepDust,
   fx, fires, resetFx, stepFx, stepFires, stepTracers, fxCount, setMist, stepAir,
 } from './fx.js';
-import { solve, solveAll, chunks, clearCollapse, stepChunks, rayChunks, damageChunks } from './physics.js';
+import { solve, solveAll, chunks, advanceLoad, clearCollapse, stepChunks, rayChunks, damageChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits, sandRead, sandKeep } from './buildings.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
@@ -231,6 +231,7 @@ function stepWorld(dt,rdt) {
   }
   acc = Math.max(0, acc);
   if (acc >= STEP) acc %= STEP;
+  advanceLoad(dt);
   if (S.crushT > 0 && (S.crushT -= dt) <= 0) S.structDirty = true;
   S.solveWait -= rdt; S.clock += rdt;
   if (S.structDirty && (S.solveWait <= 0 || hk.n)) {   // hk.n: a building is waiting to be let go, and that does not wait

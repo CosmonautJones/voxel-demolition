@@ -3,9 +3,9 @@
 // Playback uses separate meshes. Only "Resume here" replaces the simulation.
 import * as THREE from 'three';
 import {VS} from './constants.js';
-import {W,LS,LG,addVox} from './world.js';
+import {W,LS,LG,surfaceCode,addVox} from './world.js';
 import {scene,boxGeo,glassMat,solidMat} from './render.js';
-import {chunks,spawnChunk,collapse} from './physics.js';
+import {chunks,spawnChunk,saveLoad,restoreLoad,collapse} from './physics.js';
 import {PM,dust,fxPts} from './fx.js';
 import {bed,heights} from './street.js';
 import {S} from './state.js';
@@ -59,7 +59,7 @@ function retain(frame,d){
 export function captureFrame(time,meta){
   if(time-last<.095&&last>=0)return;
   W.watch=watch;
-  const frame={time,meta:typeof meta.state==='function'?{...meta,state:meta.state()}:meta,stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
+  const frame={time,meta:typeof meta.state==='function'?{...meta,state:meta.state()}:meta,load:saveLoad(),stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
   retain(frame,1);history.push(frame);last=time;
   while(history.length>2&&(history.length>100||bytes>60*1024*1024))retain(history.shift(),-1);
 }
@@ -73,7 +73,7 @@ export function restoreFrame(frame){
     c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,face,cut});
   }
   heights.set(frame.bed);bed.dirty=true;
-  bed.depth=frame.depth;Object.assign(collapse,frame.stats);
+  restoreLoad(frame.load);bed.depth=frame.depth;Object.assign(collapse,frame.stats);
 }
 function proxy(i,capacity){
   let m=mocks[i];
@@ -110,7 +110,7 @@ export function showFrame(){
       first=Math.min(first,k);
       for(let j=0;j<page.length;j+=3,k++){
         const i=page[j],color=page[j+2];
-        if(t===0)m.geometry.attributes.aMat.array[k]=page[j+1]&255;
+        if(t===0)m.geometry.attributes.aMat.array[k]=surfaceCode(page[j+1]&255,page[j+1]>>8);
         matrix.makeTranslation((i%W.NX+.5)*VS,(Math.floor(i/W.NXZ)+.5)*VS,(Math.floor(i/W.NX)%W.NZ+.5)*VS);
         m.setMatrixAt(k,matrix);
         rgb[3*k]=(color&255)/255;rgb[3*k+1]=((color>>8)&255)/255;rgb[3*k+2]=(color>>16)/255;
@@ -127,7 +127,7 @@ export function showFrame(){
   let k=0;
   for(const {shape:s,p,q} of frame.bodies){
     moving.instanceColor.array.set(s.C,3*k);
-    moving.geometry.attributes.aMat.array.set(s.M,k);
+    for(let j=0;j<s.n;j++)moving.geometry.attributes.aMat.array[k+j]=surfaceCode(s.M[j],s.H[j]);
     for(let i=0;i<s.n;i++,k++){
       pos.fromArray(s.L,i*3).applyQuaternion(q).add(p);
       moving.setMatrixAt(k,matrix.compose(pos,q,unit));

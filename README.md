@@ -6,7 +6,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=79#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=80#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -20,11 +20,11 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=79#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=80#storm) | [Watch gameplay](shots/storm80.mp4)
 
 ![The Storm district at dusk](shots/district.jpg)
 
-Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 366,453 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+Tap for a local breach, hold for about a second to charge a stronger strike, or drag to slice. The ring closes as the charge builds. Steel frames can survive a hit that takes out glazing and masonry. Damaged supports carry less weight. If the load stays too high, the most stressed section starts to give way. Switch to Stress to inspect the remaining frame. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 366,453 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
 
 Press **V** or tap the camera icon to cycle through the avenue, rail line, storefront, office and rooftop views. These work in live play and replay. **Home** returns to the overview. Use **WASD** to move and **Q/E** to change height.
 
@@ -52,7 +52,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=79#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=80#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 

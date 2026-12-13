@@ -10,7 +10,7 @@ import { scene, camera, boxGeo, solidMat } from './render.js';
 import { boom, boomThrottled, playMatImpact, playMatBatch, playSlam, sample } from './audio.js';
 import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1, hk,
-  HOFF, NB, addVox, delVox, placeRubble, layerOf, matter,
+  HOFF, NB, receivedDamage, showWear, surfaceCode, touch, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
 import { emit, shed, puff, impactDust } from './fx.js';
 
@@ -49,13 +49,37 @@ export function sectionStress(lo, hi, Wmass, cx, cz) {   // fills bearS[lo..hi) 
     for (let j = lo; j < hi; j++) if (bearS[j] >= 0) {
       const sg = Wmass / n + Wmass * (ga * (bX[j] + .5 - mx) + gb * (bZ[j] + .5 - mz));
       if (sg < 0) { if (it < 3) { bearS[j] = -1; drop++; } else bearS[j] = 0; }
-      else { const r = sg / BS[bM[j]]; bearS[j] = r; if (r > peak) peak = r; }
+      else { const m=bM[j], health=bed.active ? .56+.44*W.hp[bearV[j]]/HP0[m] : 1;
+        const r = sg / (BS[m]*health); bearS[j] = r; if (r > peak) peak = r; }
     }
     if (!drop) break;
   }
   return peak;
 }
 
+// Deadlines run in simulation time. Re-evaluate the actual load before
+// breaking a support so unloading it during the yield interval can save it.
+const yielding=new Map();
+let loadTime=0;
+export function advanceLoad(dt){
+  if(!bed.active)return;
+  loadTime+=dt;
+  if(yielding.size)S.crushT=Math.max(S.crushT,.12);
+  for(const [v,state] of yielding){
+    if(W.mat[v]!==state.m){yielding.delete(v);continue;}
+    if(state.due<=loadTime&&!state.queued){
+      touch(v%W.NX,Math.floor(v/W.NX)%W.NZ,false);
+      state.queued=true;S.structDirty=true;
+    }
+  }
+}
+export function saveLoad(){
+  return Array.from(yielding,([v,s])=>[v,s.m,s.due-loadTime]);
+}
+export function restoreLoad(list=[]){
+  yielding.clear();loadTime=0;
+  for(const [v,m,due] of list)yielding.set(v,{m,due,queued:false});
+}
 export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, four numbers each, looked at in the same pass; returns how many of its numbers were used
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, N = W.N, mat = W.mat, sup = W.sup;
   const cnt = LS.m.count, cell = LS.cell, stress = LS.stress, kill = [], yUse = W.yUse;
@@ -85,6 +109,12 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
     grow(i0);
   } };
   seed(x0, x1, z0, z1); let used = 0; if (more) for (; used < more.length && cn < LOOK_MAX; used += 4) seed(more[used], more[used + 1], more[used + 2], more[used + 3]);
+  // Only reconsider timers belonging to components covered by this pass.
+  const pending=new Set();
+  for(const [v,state] of yielding){
+    if(seenHas(v))pending.add(v);
+    else if(state.queued&&sup[v]<=0)yielding.delete(v);
+  }
   // 2. Their old stress shading comes off, in one pass over the instances and without a lookup for each voxel.
   // Cache only on eligible jobs. A display toggle must never flush pending releases in solve(true).
   const shade = S.trackStress;
@@ -121,9 +151,19 @@ export function analyse(x0, x1, z0, z1, more) {   // more: further footprints, f
       if (r >= worst) { worst = r; wLo = bi; wHi = hi; worstS.set(bearS.subarray(bi, hi), bi); }
     }
     if (fail >= 0) { tipped = true; for (let h = c0; h < c1; h++) if (((cb[h] / NXZ) | 0) > fail) sup[cb[h]] = 0; }
-    else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) kill.push(bearV[j]);
+    else if (worst > 1) for (let j = wLo; j < wHi; j++) if (worstS[j] > 1) {
+      const v=bearV[j],m=mat[v];
+      if(!bed.active){kill.push(v);continue;}
+      const delay=clampv((m===STEEL?1.05:.68)/worstS[j]**1.5,.09,1.05);
+      const prior=yielding.get(v);
+      const due=prior?.m===m?Math.min(prior.due,loadTime+delay):loadTime+delay;
+      if(due<=loadTime){kill.push(v);yielding.delete(v);}
+      else {pending.delete(v);yielding.set(v,{m,due,queued:false});}
+    }
   }
   for (let h = 0; h < cn; h++) seenClr(cb[h]);
+  for(const v of pending)yielding.delete(v);
+
   if (peak >= 0) { S.peakLoad = peak; S.groanX = peakX; S.groanY = peakY; S.groanZ = peakZ; }
   else if (x0 <= 1 && x1 >= NX - 2 && z0 <= 1 && z1 >= NZ - 2) S.peakLoad = 0;
   if (kill.length) {                         // crushed masonry; look again shortly, because the load has moved
@@ -326,7 +366,7 @@ export function kick(c, lift = .45) {
 }
 
 export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
-  const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(M, 1));   // its own copy of the cube, so the surface detail knows each voxel's material
+  const geo = boxGeo.clone(); geo.setAttribute('aMat', new THREE.InstancedBufferAttribute(Uint8Array.from(M,(m,i)=>surfaceCode(m,Hh[i])), 1));   // its own copy of the cube, so the surface detail knows each voxel's material
   const mesh = new THREE.InstancedMesh(geo, solidMat, n);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(C, 3);
   mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
@@ -340,6 +380,8 @@ export function spawnChunk(o, q, L, M, Hh, C, n, gen) {
 
 // Game-scale impact thresholds relative to concrete. Worn sections fracture
 // earlier, masonry chips along seams, metal tends to stay in larger sheets.
+// Scale both the material baseline and the incremental loss after chipping.
+function fractureBase(){return bed.active?4.25:FRACT_V;}
 const toughness = [1,1,.74,.86,.32,.6,1.85,.65];
 const chipping = [1,1,1.38,.67,1.5,1,.25,1];
 // Preserve every surviving voxel's world position and instantaneous velocity.
@@ -365,7 +407,7 @@ function recenter(c) {
   // Immutable local bounds are shared with recorded frames.
   c.bounds=n>=350?[(lx+hx)/2,(ly+hy)/2,(lz+hz)/2,hx-lx+VS,hy-ly+VS,hz-lz+VS]:null;
   c.mass = mass;
-  c.fractureSpeed = FRACT_V * strength/mass;
+  c.fractureSpeed = fractureBase() * strength/mass;
   c.r = Math.sqrt(r2) + VS;
   c.invI.set(ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz).invert();
   const shift = queryPoint.set(mx,my,mz).applyQuaternion(mesh.quaternion);
@@ -380,7 +422,7 @@ function recenter(c) {
 const shocks=[];
 export const collapse={released:0,largest:0,hits:0,crushed:0,peak:0};
 export function clearCollapse(){
-  shocks.length=0;
+  restoreLoad();shocks.length=0;
   for(const key in collapse) collapse[key]=0;
 }
 function inheritShock(c){
@@ -420,8 +462,8 @@ function crushZone(c,x,y,z,vx,vy,vz,energy){
       const m=mat[i];if(!m||LOOSE[m])continue;
       const f=1-(yz+((a+.5)*VS-cx)**2)/(radius*radius);
       if(f<=0)continue;
-      const damage=f*(112+Math.min(185,speed*18))*(.85+.3*hash3(a,b,d))/toughness[m];
-      if(damage<hp[i]){if(W.watch)W.watch(layerOf(m),inst(i));hp[i]-=Math.floor(damage);continue;}
+      const damage=receivedDamage(m,f*(112+Math.min(185,speed*18))*(.85+.3*hash3(a,b,d))/toughness[m]);
+      if(damage<hp[i]){if(W.watch)W.watch(layerOf(m),inst(i));hp[i]-=Math.floor(damage);showWear(i);continue;}
       if(lost%8===0)shed(i,2,vx*.34,1+vy*.12,vz*.34,1);
       delVox(i);lost++;
     }
@@ -520,6 +562,7 @@ function chunkRemove(c, k) {
   c.mass -= DENS[c.M[k]];
   if (k !== last) {
     L[k * 3] = L[last * 3]; L[k * 3 + 1] = L[last * 3 + 1]; L[k * 3 + 2] = L[last * 3 + 2]; c.M[k] = c.M[last]; c.H[k] = c.H[last];
+    c.mesh.geometry.attributes.aMat.array[k]=c.mesh.geometry.attributes.aMat.array[last];
     A[k * 16 + 12] = A[last * 16 + 12]; A[k * 16 + 13] = A[last * 16 + 13]; A[k * 16 + 14] = A[last * 16 + 14];
     C[k * 3] = C[last * 3]; C[k * 3 + 1] = C[last * 3 + 1]; C[k * 3 + 2] = C[last * 3 + 2];
   }
@@ -570,17 +613,21 @@ export function damageChunks(x,y,z,r,power,kick,seed,brokenByMat,hitsByMat) {
     for (let k=c.n-1; k>=0; k--) {
       const i=k*3, d2=(L[i]-p.x)**2+(L[i+1]-p.y)**2+(L[i+2]-p.z)**2;
       if (d2>=r*r) continue;
-      const f=1-d2/(r*r), dmg=power*f*f*(.55+.9*hash3(seed,k,c.gen)), m=c.M[k];
+      const f=1-d2/(r*r), m=c.M[k], dmg=receivedDamage(m,power*f*f*(.55+.9*hash3(seed,k,c.gen)));
       if (dmg>=c.H[k]) {
         brokenByMat[m]++; movingHits.broken++;
         chunkShed(c,k,2.5*kick,.55);
         chunkRemove(c,k);
       } else {
+        const hp=c.H[k],loss=bed.active ? Math.min(hp-1,Math.round(dmg)) : dmg;
+        if(loss<=0)continue;
         hitsByMat[m]++; movingHits.damaged++;
-        const hp=c.H[k];
-        c.H[k]-=dmg;
-        c.fractureSpeed-=FRACT_V*.45*DENS[m]*toughness[m]*(hp-c.H[k])/(HP0[m]*c.mass);
-        colors.array[i]*=.8; colors.array[i+1]*=.8; colors.array[i+2]*=.8;
+        c.H[k]-=loss;
+        const attr=c.mesh.geometry.attributes.aMat;
+        attr.array[k]=surfaceCode(m,c.H[k]);attr.needsUpdate=true;
+        c.fractureSpeed-=fractureBase()*.45*DENS[m]*toughness[m]*(hp-c.H[k])/(HP0[m]*c.mass);
+        const shade=bed.active ? 1-.42*loss/HP0[m] : .8;
+        colors.array[i]*=shade;colors.array[i+1]*=shade;colors.array[i+2]*=shade;
         colors.needsUpdate=true;
       }
     }
@@ -745,6 +792,7 @@ function buckle(c,contact,normal,speed){
   }
   if(bent){c.yielded=true;recenter(c);}
 }
+function cap(m){return bed.active&&m===STEEL?12400:CAP[m];}
 export function stepChunk(c, dt) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat;
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
@@ -902,14 +950,14 @@ export function stepChunk(c, dt) {
       if (s >= 0) {
         const ms = mat[s];
         if (ms) {
-          if (F > CAP[ms] * (.6 + .8 * hash3(s, 5, 9))) {
-            resist += CAP[ms]; broke++; chunkMatCnt[ms]++;
+          if (F > cap(ms) * (.6 + .8 * hash3(s, 5, 9))) {
+            resist += cap(ms); broke++; chunkMatCnt[ms]++;
             if (Math.random() < .06) puff((s % NX + .5) * VS, (((s / NXZ) | 0) + .5) * VS, ((((s / NX) | 0) % NZ) + .5) * VS, 2, .5, 1.3);
             shed(s, 2, v.x * .3, v.y * .3, v.z * .3, .5); delVox(s); S.structDirty = true;
           } else { remaining++; friction += ms === GLASS ? .32 : ms === STEEL ? .46 : .7; }
         }
       } else { remaining++; friction+=.7; }
-      if (F > CAP[c.M[k]] * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
+      if (F > cap(c.M[k]) * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
     }
     if(seated && broke){
       collapse.crushed+=broke;
@@ -963,8 +1011,8 @@ export function stepChunk(c, dt) {
     // A glancing impact on the fresh seam already crushes local cells
     // above. Use the normal shock, not sliding speed, for bulk fracture.
     const seamCrush=seated && -vn<c.fractureSpeed*1.55;
-    if (!seamCrush && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -c.fractureSpeed && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
-    if(!seamCrush && c.n>480 && c.gen<5 && (chunks.length<MAX_CHUNKS*2 || c.n>1500) && (-vn>c.fractureSpeed*.82 || wallSpeed>c.fractureSpeed**2*1.7 || (stable && c.r>4 && c.dv>1.25))){
+    if (!seamCrush && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -c.fractureSpeed && c.dv > .8) || (broke * st > 40 && c.n > 300 && -vn > c.fractureSpeed*.72 && c.dv>1.1))) { fracture(c, tP, -vn); return; }
+    if(!seamCrush && c.n>480 && c.gen<5 && (chunks.length<MAX_CHUNKS*2 || c.n>1500) && (-vn>c.fractureSpeed*.82 || wallSpeed>c.fractureSpeed**2*1.7 || (stable && c.r>4 && c.dv>1.25 && -vn>c.fractureSpeed*.55))){
       fracture(c,tP,Math.max(-vn,Math.sqrt(wallSpeed),c.dv));return;
     }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);

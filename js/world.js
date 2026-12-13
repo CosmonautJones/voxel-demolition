@@ -2,7 +2,7 @@ import {bed,surface} from './street.js';
 // ───────────────────────── voxel grid, instanced layers, raycast, radial damage
 import * as THREE from 'three';
 import {
-  VS, INV, NY, NX0, NZ0, CX0, CZ0, AIR, CONC, WOOD, GLASS, RUB, FUEL, SAND, WATER, LAVA, LOOSE, HP0, TILE, AO_F, DX, DZ, clampv, hash3,
+  VS, INV, NY, NX0, NZ0, CX0, CZ0, AIR, CONC, STEEL, WOOD, GLASS, RUB, FUEL, SAND, WATER, LAVA, LOOSE, HP0, TILE, AO_F, DX, DZ, clampv, hash3,
 } from './constants.js';
 import { S, hooks } from './state.js';
 import { scene, boxGeo, lsMat, glassMat, waterMat, R } from './render.js';
@@ -159,6 +159,16 @@ export function bakeAO() {
   }
 }
 
+// Low nibble = material. High nibble = visible wear, with no extra vertex stream.
+export function surfaceCode(m,h){
+  return m | (Math.max(0,Math.round(15*(1-h/HP0[m])))<<4);
+}
+export function showWear(i){
+  const m=W.mat[i],L=layerOf(m);
+  if(!L.mt)return;
+  const c=inst(i);
+  L.mt[c]=surfaceCode(m,W.hp[i]);L.blk[c>>10]=1;L.dirty=true;
+}
 export function addVox(i, m, h, r, g, b) {
   const L = layerOf(m), c = L.m.count;
   if (c >= L.cap) { if (c >= L.max) return false; resizeLayer(L, L.cap * 2); }
@@ -167,7 +177,7 @@ export function addVox(i, m, h, r, g, b) {
   if (y >= W.yUse) W.yUse = y + 1;
   a[o] = a[o + 5] = a[o + 10] = a[o + 15] = 1; a[o + 12] = (x + .5) * VS; a[o + 13] = (y + .5) * VS; a[o + 14] = (z + .5) * VS;
   const ca = L.m.instanceColor.array; ca[c * 3] = r; ca[c * 3 + 1] = g; ca[c * 3 + 2] = b;
-  if (L.stress) { L.stress[c] = 0; L.mt[c] = m; }
+  if (L.stress) { L.stress[c] = 0; L.mt[c] = surfaceCode(m,h); }
   W.sup[i] = 1;                  // counts as held until the solver has looked at its tile
   if (!LOOSE[m]) touch(x, z);    // loose matter lying where it fell cannot take support away from anything: no re-solve needed
   L.m.count = c + 1; L.blk[c >> 10] = L.bd[c >> 10] = 1; L.dirty = true; return true;
@@ -318,6 +328,11 @@ export function scorch(px, py, pz, R0, R1) {
   if (n) LS.dirty = true;
 }
 
+// Storm frames absorb more work per cell. Leave legacy contract budgets intact.
+export function receivedDamage(material,energy){
+  if(!bed.active)return energy;
+  return energy*(material===STEEL ? .24 : material===CONC ? .72 : 1);
+}
 export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { // smooth-kernel radial damage with per-voxel noise
   const combat = hooks.getCombat();
   if (!quiet && combat.any) hooks.npcBlast(px, py, pz, R * .75 + .3);   // quiet: the blocks alone, for hands that claw at a wall
@@ -332,14 +347,18 @@ export function damageSphere(px, py, pz, R, Pw, dx, dy, dz, kick = 1, quiet) { /
     const i = (y * NZ + z) * NX + x, m = mat[i]; if (!m) continue;
     const ex = (x + .5) * VS - px, ey = (y + .5) * VS - py, ez = (z + .5) * VS - pz, d2 = ex * ex + ey * ey + ez * ez;
     if (d2 >= R2) continue;
-    const f = 1 - d2 / R2, dmg = Pw * f * f * (.55 + .9 * hash3(x + seed, y, z));
+    const f = 1 - d2 / R2, dmg = receivedDamage(m,Pw * f * f * (.55 + .9 * hash3(x + seed, y, z)));
     if (dmg >= hp[i]) {
       const l = Math.sqrt(d2) + .05, sp = (1.5 + 2.5 * f) * kick;
       hooks.shed(i, 2.5, ex / l * sp + dx * 3 * f, ey / l * sp + dy * 3 * f + 1, ez / l * sp + dz * 3 * f, m === GLASS ? 1 : .55);
       delVox(i); broken++; matCnt[m]++;
     } else {
-      hp[i] -= dmg; damaged++; hitCnt[m]++;
-      const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; W.watch?.(L,q); C[c] *= .8; C[c + 1] *= .8; C[c + 2] *= .8; L.blk[q >> 10] = 1; L.dirty = true;
+      // Quantize once. Tiny edge overlaps must not strip a full point per substep.
+      const loss=bed.active ? Math.min(hp[i]-1,Math.round(dmg)) : dmg;
+      if(loss<=0)continue;
+      hp[i]-=loss;showWear(i);damaged++;hitCnt[m]++;
+      const shade=bed.active ? 1-.42*loss/HP0[m] : .8;
+      const L = layerOf(m), q = inst(i), c = q * 3, C = L.m.instanceColor.array; W.watch?.(L,q); C[c] *= shade; C[c + 1] *= shade; C[c + 2] *= shade; L.blk[q >> 10] = 1; L.dirty = true;
     }
   }
   const moving = hooks.damageChunks(px,py,pz,R,Pw,kick,seed,matCnt,hitCnt);

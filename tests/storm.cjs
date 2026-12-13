@@ -18,7 +18,8 @@ module.exports=async page=>{
   await page.click('#riftStress');
   await page.waitForFunction(()=>DEMO.stressStats().nonZero>0);
   await page.click('#riftStress');
-  await page.mouse.click(575,246);
+  await page.mouse.move(575,246);await page.mouse.down();
+  await page.waitForTimeout(1100);await page.mouse.up();
   await page.waitForFunction(()=>parseInt(document.querySelector('#riftTime').textContent)>=2,null,{timeout:35000});
   const result=await page.evaluate(async()=>{
     const {collapse}=await import('./js/physics.js');
