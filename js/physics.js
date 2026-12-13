@@ -766,6 +766,8 @@ export function stepChunk(c, dt) {
   const r00 = e[0], r10 = e[1], r20 = e[2], r01 = e[4], r11 = e[5], r21 = e[6], r02 = e[8], r12 = e[9], r22 = e[10];
   // contact sampling: every voxel of the body against the ground plane and the static grid
   let wall=-1,wallSpeed=0,wallX=0,wallY=0,wallZ=0;
+  const face=c.face;
+  let onFace=0;
   let cn = 0, ax = 0, ay = 0, az = 0, nx = 0, ny = 0, nz = 0, gd = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
   const st = n < 600 ? 1 : cStride, k0 = (c.ph = (c.ph + 1) % st), me = c.id, dNXZ = dNX * dNX; let on = 0;
   for (let k = k0, o = k0 * 3; k < n; k += st, o += 3 * st) {
@@ -788,6 +790,11 @@ export function stepChunk(c, dt) {
     }
     const cy = Math.floor((wy - .3 * VS) * INV), i = (cy * NZ + cz) * NX + cx;
     if (!mat[i]) continue;
+    if(face && !LOOSE[mat[i]]){
+      const normal=face.normal;
+      const gap=VS*(normal.x*(cx+.5)+normal.y*(cy+.5)+normal.z*(cz+.5))+face.offset;
+      if(gap<=1e-5 && gap>=-VS*2.5)onFace++;
+    }
     if(n>=80 && !LOOSE[mat[i]]){
       const rx=wx-p.x,ry=wy-p.y,rz=wz-p.z;
       const ux=v.x+w.y*rz-w.z*ry,uy=v.y+w.z*rx-w.x*rz,uz=v.z+w.x*ry-w.y*rx;
@@ -860,14 +867,25 @@ export function stepChunk(c, dt) {
   if (cn) {
     const inv = 1 / cn, nl = Math.hypot(nx, ny, nz);
     tP.set(ax * inv, ay * inv, az * inv);
-    if (nl < cn * .05) tN.set(0, 1, 0); else tN.set(nx / nl, ny / nl, nz / nl);
+    // Grid centres along a sawn incline give nearly vertical normals.
+    // Recover the plane only when the contact patch lies on that face.
+    const seated=onFace>cn*.5 && gd===0;
+    if(seated)tN.copy(face.normal);
+    else {
+      c.face=null;
+      if (nl < cn * .05) tN.set(0, 1, 0); else tN.set(nx / nl, ny / nl, nz / nl);
+    }
     tR.copy(tP).sub(p); tV.copy(w).cross(tR).add(v);
     const vn = tV.dot(tN);
     tA.copy(tR).cross(tN); invInertiaMul(c, tA); tA.cross(tR);
     const meff = 1 / (1 / c.mass + Math.max(0, tA.dot(tN)));
-    const cnE = cn * st, ce = cnE <= 4 ? cnE : 2 * Math.sqrt(cnE);
-    const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / TAU : 0) / ce;
-    const stable = p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
+    // A flush cut spreads compression across its bearing patch. A corner
+    // impact still concentrates stress. Crushing stroke is bounded to the
+    // same 2.5-cell band used to recognize a cut contact.
+    const cnE = cn * st, ce = seated || cnE <= 4 ? cnE : 2 * Math.sqrt(cnE);
+    const duration=seated ? clampv(2.5*VS/Math.max(.01,-vn),TAU,.12) : TAU;
+    const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / duration : 0) / ce;
+    const stable = (!seated || tN.y>.98) && p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
     let remaining = 0, resist = 0, nk = 0, broke = 0, friction = 0;
     chunkMatCnt.fill(0);
     for (let j = 0; j < cn; j++) {
@@ -884,21 +902,32 @@ export function stepChunk(c, dt) {
       } else { remaining++; friction+=.7; }
       if (F > CAP[c.M[k]] * rnd * 1.15) { kills[nk++] = k; chunkMatCnt[c.M[k]]++; }
     }
-    if(wall>=0 && wallSpeed>4){
+    if(seated && broke){
+      collapse.crushed+=broke;
+      collapse.hits++;
+      if(-vn>2 && broke>=4)puff(tP.x,tP.y,tP.z,Math.min(12,broke),1.4,1.3);
+    }else if(!seated && wall>=0 && wallSpeed>4){
       const work=.5*Math.min(c.mass,meff*2)*wallSpeed;
       crushZone(c,(wall%NX+.5)*VS,(Math.floor(wall/W.NXZ)+.5)*VS,((Math.floor(wall/NX)%NZ)+.5)*VS,wallX,wallY,wallZ,work);
     }
     if (vn < 0) {
       // Suppress micro-bounces at rest and dissipate impact energy in crushed cells.
       const rebound = .12 * clampv((-vn-.4)/1.6,0,1) * (1 - broke/cn);
-      const j = remaining ? -(1+rebound) * vn * meff : Math.min(resist * TAU * .35, -vn * meff * .9);
+      // Crumbling faces resist through the depth of the crushed layer.
+      // Cap by closing momentum, so a crushed patch cannot add energy.
+      const crushTime=seated ? st*duration : TAU*.35;
+      const j = remaining ? -(1+rebound) * vn * meff : Math.min(resist * crushTime, -vn * meff * .9);
       tJ.copy(tN).multiplyScalar(j);
       if (remaining) {
-        tT.copy(tV).addScaledVector(tN, -vn); const vt = tT.length();
+        // Friction opposes slip *after* applying the normal impulse. The
+        // latter can already reverse the tangential speed at a long lever arm.
+        tA.copy(tR).cross(tJ); invInertiaMul(c,tA); tA.cross(tR);
+        tT.copy(tV).addScaledVector(tJ,1/c.mass).add(tA);
+        tT.addScaledVector(tN,-tT.dot(tN)); const vt = tT.length();
         if (vt > 1e-4) {
           tT.multiplyScalar(1 / vt); tA.copy(tR).cross(tT); invInertiaMul(c, tA); tA.cross(tR);
           const mt = 1 / (1 / c.mass + Math.max(0, tA.dot(tT)));
-          tJ.addScaledVector(tT, -Math.min(friction/remaining * j, vt * mt * .9));
+          tJ.addScaledVector(tT, -Math.min(friction/remaining * j * (seated ? .38 : 1), vt * mt * .9));
         }
       }
       v.addScaledVector(tJ, 1 / c.mass); tA.copy(tR).cross(tJ); invInertiaMul(c, tA); w.add(tA);
@@ -922,8 +951,11 @@ export function stepChunk(c, dt) {
     if (c.n <= 3) { dissolve(c); return; }
     if(nk && (nk>=n*.06 || n<240)) recenter(c);
     if(vn < -2.3)buckle(c,tP,tN,-vn);
-    if (chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -c.fractureSpeed && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
-    if(c.n>480 && c.gen<5 && (chunks.length<MAX_CHUNKS*2 || c.n>1500) && (-vn>c.fractureSpeed*.82 || wallSpeed>c.fractureSpeed**2*1.7 || (stable && c.r>4 && c.dv>1.25))){
+    // A glancing impact on the fresh seam already crushes local cells
+    // above. Use the normal shock, not sliding speed, for bulk fracture.
+    const seamCrush=seated && -vn<c.fractureSpeed*1.55;
+    if (!seamCrush && chunks.length < MAX_CHUNKS && c.n > 12 && c.gen < 5 && ((vn < -c.fractureSpeed && c.dv > .8) || (broke * st > 40 && c.n > 300 && vn < -1.5 && Math.random() < .06))) { fracture(c, tP, -vn); return; }
+    if(!seamCrush && c.n>480 && c.gen<5 && (chunks.length<MAX_CHUNKS*2 || c.n>1500) && (-vn>c.fractureSpeed*.82 || wallSpeed>c.fractureSpeed**2*1.7 || (stable && c.r>4 && c.dv>1.25))){
       fracture(c,tP,Math.max(-vn,Math.sqrt(wallSpeed),c.dv));return;
     }
     if (stable && v.lengthSq() < .35 && w.lengthSq() < 1.5) { if ((c.rest += dt) > .35) { stamp(c); return; } } else c.rest = Math.max(0, c.rest - dt * .5);
@@ -993,7 +1025,7 @@ function splitIslands(c) {
       }
     }
     const part=spawnChunk(mesh.position,mesh.quaternion,xyz,mat,hp,rgb,m,c.gen);
-    part.age=c.age;
+    part.age=c.age;part.face=c.face;
     part.om.copy(c.om);
     part.vel.copy(part.mesh.position).sub(mesh.position).crossVectors(c.om,part.vel).add(c.vel);
   }

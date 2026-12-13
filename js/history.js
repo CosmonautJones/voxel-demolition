@@ -43,7 +43,7 @@ function body(c){
     shape={n,bounds:c.bounds,version:c.mesh.instanceColor.version,yielded:c.yielded,L:c.L.slice(0,3*n),C:c.mesh.instanceColor.array.slice(0,3*n),M:c.M.slice(0,n),H:c.H.slice(0,n)};
     shapes.set(c,shape);
   }
-  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),cut:c.cut};
+  return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),face:c.face,cut:c.cut};
 }
 function retain(frame,d){
   for(const group of frame.layers)for(const page of group){
@@ -68,9 +68,9 @@ export function restoreFrame(frame){
     const rgb=page[j+2];
     addVox(page[j],page[j+1]&255,page[j+1]>>8,(rgb&255)/255,((rgb>>8)&255)/255,(rgb>>16)/255);
   }
-  for(const {shape:s,p,q,vel,om,gen,age,rest,dv,ph,bearing,cut} of frame.bodies){
+  for(const {shape:s,p,q,vel,om,gen,age,rest,dv,ph,bearing,face,cut} of frame.bodies){
     const c=spawnChunk(p,q,s.L.slice(),s.M.slice(),s.H.slice(),s.C.slice(),s.n,gen);
-    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,cut});
+    c.yielded=s.yielded;c.vel.copy(vel);c.om.copy(om);Object.assign(c,{age,rest,dv,ph,bearing,face,cut});
   }
   heights.set(frame.bed);bed.dirty=true;
   bed.depth=frame.depth;Object.assign(collapse,frame.stats);

@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const path=require('node:path'),fs=require('node:fs');
 const root=path.resolve(__dirname,'..');
 const three=path.resolve(path.dirname(require.resolve('three')),'..');
-const suites=['slice','aim','rift','moving','cascade','storm','rail','continuity','layout'];
+const suites=['slice','incline','aim','rift','moving','cascade','storm','rail','continuity','layout'];
 async function run(){
   const selected=process.argv.slice(2);
   for(const name of selected)if(!suites.includes(name))throw Error('Unknown suite '+name);

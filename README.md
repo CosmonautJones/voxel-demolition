@@ -6,7 +6,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=77#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=78#storm) | [Watch gameplay](shots/storm.mp4)
 
 ![The Storm district at dusk](shots/district.jpg)
 
@@ -38,9 +38,11 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=77#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=78#rift) · [Watch a real run](shots/rift.mp4)
 
-Drag across the towers to slice them. A cut removes material without launching it sideways. Reversing the same stroke leaves the same initial motion in both Rift and Storm. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section at a new angle. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
+[Compare mirrored cuts side by side](shots/incline.mp4)
+
+Drag across the towers to slice them. When the upper section lands against the cut, the remaining surface redirects its motion. Try opposing diagonal cuts from the same view and watch the base slide as the roof tips. A balanced horizontal cut can still drop straight down. A cut removes material without launching it sideways. Reversing the same stroke leaves the same initial motion in both Rift and Storm. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section at a new angle. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
 
 ![Three towers tilting after the first cut](shots/rift.jpg)
 

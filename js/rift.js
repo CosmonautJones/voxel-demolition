@@ -106,7 +106,18 @@ function slice(e){
   }
   if(!n){ $('riftLine').style.opacity=0; $('riftHint').textContent='Missed the skyline. Try another angle.';return; }
   used++;
-  solve(true); S.structDirty=true; S.shadowDirty=true;
+  const start=chunks.length;
+  solve(true);
+  // Remember the exposed face, never the swipe direction. Only newly
+  // released bodies above this cut can bear against its lower side.
+  if(plane.normal.y>.08){
+    const face={normal:plane.normal.clone(),offset:plane.constant+width};
+    for(let j=start;j<chunks.length;j++){
+      const c=chunks[j],d=plane.distanceToPoint(c.mesh.position);
+      if(c.n>=80 && d>width && d<=c.r+width)c.face=face;
+    }
+  }
+  S.structDirty=true; S.shadowDirty=true;
   flash=.46;
   light.position.copy(plane.projectPoint(point.set(32,10,31),point)); light.position.z+=4;
   tone('sine',1350,65,.35,.17); boom(.48,280,.85);
