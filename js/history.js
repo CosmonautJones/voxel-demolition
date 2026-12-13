@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import {VS} from './constants.js';
 import {W,LS,LG,addVox} from './world.js';
-import {scene,boxGeo,glassMat} from './render.js';
+import {scene,boxGeo,glassMat,solidMat} from './render.js';
 import {chunks,spawnChunk,collapse} from './physics.js';
 import {PM,dust,fxPts} from './fx.js';
 import {bed,heights} from './street.js';
@@ -40,7 +40,7 @@ function body(c){
   let shape=shapes.get(c);
   if(!shape||shape.n!==c.n||shape.yielded!==c.yielded||shape.version!==c.mesh.instanceColor.version){
     const n=c.n;
-    shape={n,version:c.mesh.instanceColor.version,yielded:c.yielded,L:c.L.slice(0,3*n),C:c.mesh.instanceColor.array.slice(0,3*n),M:c.M.slice(0,n),H:c.H.slice(0,n)};
+    shape={n,bounds:c.bounds,version:c.mesh.instanceColor.version,yielded:c.yielded,L:c.L.slice(0,3*n),C:c.mesh.instanceColor.array.slice(0,3*n),M:c.M.slice(0,n),H:c.H.slice(0,n)};
     shapes.set(c,shape);
   }
   return {shape,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vel:c.vel.clone(),om:c.om.clone(),gen:c.gen,age:c.age,rest:c.rest,dv:c.dv,ph:c.ph,bearing:c.bearing?.slice(),cut:c.cut};
@@ -59,7 +59,7 @@ function retain(frame,d){
 export function captureFrame(time,meta){
   if(time-last<.095&&last>=0)return;
   W.watch=watch;
-  const frame={time,meta,stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
+  const frame={time,meta:typeof meta.state==='function'?{...meta,state:meta.state()}:meta,stats:{...collapse},depth:bed.depth,bed:heights.slice(),layers:skins.map(pack),bodies:chunks.filter(c=>!c.dead).map(body)};
   retain(frame,1);history.push(frame);last=time;
   while(history.length>2&&(history.length>100||bytes>60*1024*1024))retain(history.shift(),-1);
 }
@@ -78,9 +78,11 @@ export function restoreFrame(frame){
 function proxy(i,capacity){
   let m=mocks[i];
   if(!m||m.instanceMatrix.count<capacity){
-    if(m){scene.remove(m);m.dispose();}
-    const mat=i===1?glassMat:stone;
-    m=mocks[i]=new THREE.InstancedMesh(boxGeo,mat,capacity+2048);
+    if(m){scene.remove(m);m.dispose();if(m.geometry!==boxGeo)m.geometry.dispose();}
+    const mat=i===1?glassMat:solidMat;
+    const geo=i===1?boxGeo:boxGeo.clone();
+    if(i!==1)geo.setAttribute('aMat',new THREE.InstancedBufferAttribute(new Uint8Array(capacity+2048),1));
+    m=mocks[i]=new THREE.InstancedMesh(geo,mat,capacity+2048);
     m.frustumCulled=false;m.castShadow=i!==1;m.receiveShadow=true;
     m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array((capacity+2048)*3),3);
     scene.add(m);
@@ -89,7 +91,7 @@ function proxy(i,capacity){
   if(i===2)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
   return m;
 }
-const stone=new THREE.MeshStandardMaterial({flatShading:true,roughness:.9});
+
 const matrix=new THREE.Matrix4(),unit=new THREE.Vector3(1,1,1),pos=new THREE.Vector3();
 export function showFrame(){
   const at=Math.min(history.length-1,Math.floor(film.cursor)),frame=history[at];
@@ -108,13 +110,14 @@ export function showFrame(){
       first=Math.min(first,k);
       for(let j=0;j<page.length;j+=3,k++){
         const i=page[j],color=page[j+2];
+        if(t===0)m.geometry.attributes.aMat.array[k]=page[j+1]&255;
         matrix.makeTranslation((i%W.NX+.5)*VS,(Math.floor(i/W.NXZ)+.5)*VS,(Math.floor(i/W.NX)%W.NZ+.5)*VS);
         m.setMatrixAt(k,matrix);
         rgb[3*k]=(color&255)/255;rgb[3*k+1]=((color>>8)&255)/255;rgb[3*k+2]=(color>>16)/255;
       }
       end=k;
     }
-    if(end>first)for(const attr of [m.instanceMatrix,m.instanceColor]){
+    if(end>first)for(const attr of [m.instanceMatrix,m.instanceColor,...(t===0?[m.geometry.attributes.aMat]:[])]){
       attr.addUpdateRange?.(first*attr.itemSize,(end-first)*attr.itemSize);
       attr.needsUpdate=true;
     }
@@ -124,11 +127,13 @@ export function showFrame(){
   let k=0;
   for(const {shape:s,p,q} of frame.bodies){
     moving.instanceColor.array.set(s.C,3*k);
+    moving.geometry.attributes.aMat.array.set(s.M,k);
     for(let i=0;i<s.n;i++,k++){
       pos.fromArray(s.L,i*3).applyQuaternion(q).add(p);
       moving.setMatrixAt(k,matrix.compose(pos,q,unit));
     }
   }
+  moving.geometry.attributes.aMat.needsUpdate=true;
   S.shadowDirty=true;return frame;
 }
 export function playback(extra){
@@ -142,7 +147,7 @@ export function playback(extra){
 export function leaveFilm(){
   if(!film.on)return;
   for(const m of hidden)m.visible=true;
-  for(const m of mocks){scene.remove(m);m.dispose();}
+  for(const m of mocks){scene.remove(m);m.dispose();if(m.geometry!==boxGeo)m.geometry.dispose();}
   hidden.length=mocks.length=0;
   heights.set(liveBed);bed.dirty=true;
   film.on=film.playing=false;S.shadowDirty=true;

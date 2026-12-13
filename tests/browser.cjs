@@ -15,6 +15,9 @@ async function run(){
       const context=await browser.newContext({hasTouch:name==='layout'});
       try{
         const p=await context.newPage(),errors=[];
+        p.on('console',m=>{
+          if(m.type()==='error'&&/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text());
+        });
         p.on('pageerror',e=>errors.push(e.message));
         await p.route('**/*',route=>{
           const u=new URL(route.request().url()),local=u.hostname==='voxel.test';

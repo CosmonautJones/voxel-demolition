@@ -15,6 +15,18 @@ await p.mouse.click(953,420);await p.waitForSelector('#review:enabled',{timeout:
 await p.setViewportSize({width:390,height:844});
 await p.tap('#review');await p.tap('#riftReset');
 const before=await p.evaluate(()=>DEMO.stats().voxels);
+for(let i=0;i<4;i++)await p.tap('#nextView');
+await p.waitForFunction(async()=>{
+  const {scene}=await import('./js/render.js');
+  return scene.children.some(c=>c.isPointLight&&c.intensity>0&&c.distance===2.7);
+});
+const lens=await p.evaluate(async()=>{
+  const {camera}=await import('./js/render.js');
+  const {storm}=await import('./js/storm.js');
+  return [storm.range*Math.max(52,39/camera.aspect),DEMO.stats().voxels];
+});
+if(Math.abs(lens[0]-1.404)>.001||lens[1]!==before)throw Error('Camera preset '+lens);
+await p.tap('#homeView');
 const d=await p.context().newCDPSession(p);
 const fire=(type,xs)=>d.send('Input.dispatchTouchEvent',{type,touchPoints:xs.map((x,id)=>({x,y:420,id}))});
 await fire('touchStart',[150,230]);await fire('touchMove',[115,285]);await fire('touchEnd',[]);

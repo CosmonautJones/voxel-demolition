@@ -268,3 +268,7 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
 #rift #pauseRun{padding-inline:12px;letter-spacing:2px}
 @media(max-height:420px){#breakPanel{padding:14px 20px}#breakPanel h2{font-size:30px}#breakPanel p{margin:6px 0}}
 @media(max-width:390px){#rift footer button{padding-inline:7px;font-size:11px}#rift footer>div{gap:5px}}
+
+#rift:not(.city) #nextView{display:none}
+#rift.city #cityTools #homeView{grid-column:span 1}
+#rift #nextView svg{vertical-align:middle;pointer-events:none}

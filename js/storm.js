@@ -11,7 +11,32 @@ import {dig} from './street.js';
 
 const palette=[[.96,.37,.09],[.19,.59,.86],[.92,.75,.45],[.14,.78,.7],[.77,.82,.88]];
 const heights=[10,6,16,7,11, 6,14,8,12,5, 9,8,15,9,8, 5,9,7,11,6, 4,6,5,4,6];
-const parcels=[];
+const parcels=[],rooms=[];
+const roomLight=new THREE.PointLight(0xffd29e,0,2.7,2);
+// One pool of light follows the nearest surviving ceiling fixture.
+// Cached addresses are rebuilt even when restoring a saved district.
+function registerRooms(i,w,h){
+  for(let f=0;f<h;f++){
+    const turn=(i+f)%4;
+    const x=B.PX+[8,6,w-9,w-7][turn],z=B.PZ+[6,w-9,w-7,8][turn],y=15+11*f;
+    rooms.push({cell:idx(x,y,z),p:new THREE.Vector3((x+.5)*VS,y*VS-.16,(z+.5)*VS),
+      color:(i*3+f)%5%2?0xffcf93:0xb1dfff});
+  }
+}
+function lightRoom(frame){
+  let nearest=null,best=16;
+  for(let j=0;j<rooms.length;j++){
+    const room=rooms[j],d=room.p.distanceToSquared(camera.position);
+    if(d<best && (frame?frame.meta.state.lit[j]:W.mat[room.cell]===GLASS)){
+      nearest=room;best=d;
+    }
+  }
+  roomLight.intensity=nearest?2.8*Math.min(1,(16-best)/8):0;
+  if(nearest){
+    roomLight.position.copy(nearest.p);
+    roomLight.color.setHex(nearest.color);
+  }
+}
 const flash=new THREE.PointLight(0x95caff,0,42);
 const bolts=new THREE.Group();
 const glow=new THREE.MeshBasicMaterial({color:new THREE.Color(3,6,13),toneMapped:false});
@@ -23,8 +48,8 @@ export function clearStorm(){
     skyCube.position.set(0,0,0);skyCube.update(renderer,scene);
   }
   wetView.enabled.value=0;
-  probeAge=0;parcels.length=0;
-  scene.remove(flash,bolts);bolts.clear();stressU.value=0;
+  probeAge=0;lastFrame=null;parcels.length=0;
+  rooms.length=0;scene.remove(flash,bolts,roomLight);bolts.clear();stressU.value=0;
   Object.assign(storm,{cx:32,cz:32,cy:10,angle:.33,range:1,tilt:.53,shake:0,light:0,down:0,turn:0});
 }
 // Fixture colors survive the same voxel snapshots as the rest of the building.
@@ -79,8 +104,75 @@ function finishTower(i,w,h,roof){
     }
   }
 }
+// Furniture stays clear of the load-bearing core and the floor above it.
+// Rotate the layouts to put different rooms behind each exposed facade.
+function furnish(i,w,h){
+  const paint=B.paint;
+  for(let f=0;f<h;f++){
+    const y=5+11*f,turn=(i+f)%4,style=(i*3+f)%5;
+    function block(a,b,c,m,t=1){
+      const x=turn===0?a:turn===1?c:turn===2?w-1-a:w-1-c;
+      const z=turn===0?c:turn===1?w-1-a:turn===2?w-1-c:a;
+      if(m===GLASS)fixture(x,y+b,z,t>0);
+      else put(x,y+b,z,m,t);
+    }
+    B.paint=[.18,.23,.3];
+    // Downlights, desk lamps and hanging rails all break off with their mounts.
+    for(let a=4;a<=9;a++)block(a,10,6,a===4||a===9||a===6||a===7?STEEL:GLASS,style%2);
+    if(style<=1){
+      for(const x of [3,w-8]){
+        for(let a=0;a<5;a++)for(let z=3;z<=5;z++){
+          if((a===0||a===4)&&z!==4)for(let k=1;k<=3;k++)block(x+a,k,z,STEEL);
+          block(x+a,4,z,WOOD,.65);
+        }
+        block(x+2,5,3,STEEL);
+        for(let a=1;a<=3;a++)block(x+a,6,3,a===2?GLASS:STEEL,0);
+        block(x+2,1,7,STEEL);
+        for(let a=1;a<=3;a++){
+          block(x+a,2,7,STEEL);block(x+a,3,7,WOOD,.42);
+          block(x+a,3,8,STEEL);block(x+a,4,8,STEEL);
+        }
+      }
+    }else if(style===2){
+      // Storage racks, boxes and timber shelves.
+      for(const x of [3,w-6])for(let z=4;z<=11;z++){
+        if(z===4||z===11)for(let k=1;k<=8;k++)block(x,k,z,STEEL);
+        for(let k=2;k<=8;k+=3){
+          block(x,k,z,WOOD,.6);
+          if(z>4&&z<11&&(z+k+i)%4)block(x,k+1,z,WOOD,.28+(z%3)*.25);
+        }
+      }
+    }else{
+      // Lounge suite, low table and a freestanding partition.
+      B.paint=palette[(i+f)%5];
+      for(let a=4;a<=11;a++){
+        for(let z=3;z<=5;z++){
+          block(a,1,z,WOOD,.36);block(a,2,z,STEEL);
+          if(z===3||a===4||a===11)block(a,3,z,STEEL);
+        }
+        if(a<=7){
+          block(a,1,8,WOOD,.4);block(a,2,8,WOOD);
+        }
+        for(let k=1;k<=6;k++)block(a,k,w-5,k===6?STEEL:WOOD,.38);
+      }
+    }
+  }
+  B.paint=paint;
+}
+function storefront(x,z,h){
+  // The open entry frames the counter and backlit display wall.
+  for(let a=-2;a<=2;a++)for(let y=6;y<h-2;y++)put(x+a,y,z+9,0);
+  for(let a=-5;a<=5;a++){
+    for(let y=5;y<=8;y++)put(x+a,y,z+1,y===8?WOOD:STEEL,.58);
+    for(let y=5;y<h-2;y++){
+      if(a===-5||a===5||y%3===0)put(x+a,y,z-6,WOOD,.46);
+      else if(y%3===1 && a%3)put(x+a,y,z-6,STEEL);
+    }
+    if(a%3===0)fixture(x+a,h-1,z+3,true);
+  }
+}
 export function buildCity(skip=false){
-  scene.add(flash,bolts);flash.intensity=0;
+  scene.add(flash,bolts,roomLight);flash.intensity=0;
   R.skyClear(48);
   for(let i=0;i<25;i++){
     const gx=i%5,gz=i/5|0,h=heights[i],w=i%3===0?20:18;
@@ -89,6 +181,7 @@ export function buildCity(skip=false){
     const roof=5+h*11;
     const parcel={x:x0+w/2,z:z0+w/2,w,roof,standing:true};
     parcels.push(parcel);
+    registerRooms(i,w,h);
     if(skip)continue;
     for(let x=0;x<w;x++)for(let z=0;z<w;z++){
       const rim=x===0||z===0||x===w-1||z===w-1;
@@ -117,6 +210,7 @@ export function buildCity(skip=false){
     if(i%3===1)for(let x=0;x<w;x++)for(let y=1;y<=4;y++){
       put(x,roof+y,0,STEEL);put(x,roof+y,w-1,STEEL);
     }
+    furnish(i,w,h);
     finishTower(i,w,h,roof);
   }
   if(!skip)buildStreets();
@@ -219,6 +313,7 @@ function buildStreets(){
       put(x+i,h,z+j,side||front?STEEL:CONC);
       if(j===9)for(let k=1;k<=3;k++)put(x+i,h-2,z+j+k,STEEL);
     }
+    storefront(x,z,h);
     if(x!==280||z!==160){
       const words=['BAR','POP','BOX','LAB','LUX','SEA'];
       sign(x,h+1,z+6,words[((z-64)/48+x/8)%words.length],z%32===0);
@@ -256,7 +351,7 @@ function buildStreets(){
 }
 export function effects(){return [bolts,flash];}
 export function stormState(){
-  return {standing:parcels.map(b=>b.standing)};
+  return {standing:parcels.map(b=>b.standing),roofs:parcels.map(roofLevel),lit:Uint8Array.from(rooms,r=>W.mat[r.cell]===GLASS)};
 }
 export function resumeStorm(data){
   parcels.forEach((b,i)=>b.standing=data.standing[i]);
@@ -385,30 +480,46 @@ function reflectRoad(){
   renderer.setRenderTarget(reflection);renderer.clear();renderer.render(scene,mirrorCam);
   renderer.setRenderTarget(target);
 }
-export function reflectCity(dt){
+function roofLevel(b){
+  for(let h=b.roof;h>5;h-=11)
+    if(W.mat[idx(b.x,h,b.z)]||W.mat[idx(b.x-5,h,b.z-4)])return h;
+  return 0;
+}
+let lastFrame=null;
+export function reflectCity(dt,frame=null){
+  // The road follows moving bodies every rendered frame. Refresh the more
+  // expensive six-face probe on a timer or when seeking through history.
+  lightRoom(frame);
   probeAge-=dt;
-  scene.add(reflected);
-  if(probeAge<=0){
-    probeAge=.55;
+  const seek=frame!==lastFrame;
+  lastFrame=frame;
+  if(!frame||seek){
     let count=0;
-    for(const b of parcels){
-      let h=b.roof;
-      for(;h>5;h-=11)if(W.mat[idx(b.x,h,b.z)]||W.mat[idx(b.x-5,h,b.z-4)])break;
-      if(h<=5)continue;
+    for(let i=0;i<parcels.length;i++){
+      const b=parcels[i],h=frame?frame.meta.state.roofs[i]:roofLevel(b);
+      if(!h)continue;
       proxy.position.set(b.x*VS,h*VS/2,b.z*VS);
       proxy.scale.set(b.w*VS,h*VS,b.w*VS);proxy.rotation.set(0,0,0);proxy.updateMatrix();
       reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.085,.105,.17));
     }
-    for(const c of chunks){
-      if(c.dead||c.n<350||count>=180)continue;
-      proxy.position.copy(c.mesh.position);proxy.quaternion.copy(c.mesh.quaternion);
-      proxy.scale.set(Math.min(3,c.r),c.r*1.5,Math.min(3,c.r));proxy.updateMatrix();
+    for(const c of frame?frame.bodies:chunks){
+      const bounds=frame?c.shape.bounds:c.bounds;
+      if(c.dead||!bounds||count>=180)continue;
+      proxy.quaternion.copy(frame?c.q:c.mesh.quaternion);
+      proxy.position.fromArray(bounds).applyQuaternion(proxy.quaternion).add(frame?c.p:c.mesh.position);
+      proxy.scale.fromArray(bounds,3);proxy.updateMatrix();
       reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.18,.14,.13));
     }
     reflected.count=count;reflected.instanceMatrix.needsUpdate=true;
     if(reflected.instanceColor)reflected.instanceColor.needsUpdate=true;
-    skyCube.position.set(36.7,9,36.7);
-    skyCube.update(renderer,scene);
   }
-  reflectRoad();scene.remove(reflected);
+  scene.add(reflected);
+  try{
+    if(probeAge<=0||seek){
+      probeAge=.55;
+      skyCube.position.set(36.7,9,36.7);
+      skyCube.update(renderer,scene);
+    }
+    reflectRoad();
+  }finally{scene.remove(reflected);}
 }

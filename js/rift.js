@@ -128,7 +128,16 @@ function clearDrag(){
   origin=null;
   $('riftLine').style.opacity=0;
 }
+const viewpoints=[
+  [33,36.8,6.8,1.57,-.17,.45],
+  [8,46.4,5.7,-.55,.17,.18],
+  [27.3,41.6,2.95,.17,.045,.105],
+  [12.8,12.8,2.14,.02,.015,.027],
+  [32,33,19,.83,.22,.64]
+];
+let nextView=0;
 function home(){
+  nextView=0;
   Object.assign(storm,rift.city?{cx:32,cz:32,cy:10,angle:.33,tilt:.53,range:1}
     :{cx:32,cz:30,cy:10,angle:.27,tilt:-.038,range:1});
   S.shadowDirty=true;
@@ -166,7 +175,7 @@ export function initRift(load,reset,menu){
     <div><button id="riftSwitch">Storm city</button> <button id="riftExit">Menu</button></div></header>
     <div id="roll"><button id="review" disabled>Replay</button><button id="clip">Record</button></div>
     <div id="timeline"><button id="playFilm">Pause</button><input type="range" id="scrub" aria-label="Replay position" min="0" step="1"><button id="resumeFilm">Resume here</button></div>
-    <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
+    <aside id="cityTools"><button id="orbitMode" aria-pressed="false" title="Toggle drag to orbit (C)">Orbit</button><button id="tiltUp" aria-label="Higher angle" title="Higher angle">&#8593;</button><button id="turnL" aria-label="Orbit left">↶</button><button id="turnR" aria-label="Orbit right">↷</button><button id="tiltDown" aria-label="Lower angle" title="Lower angle">&#8595;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="nextView" aria-label="Next camera view" title="Cycle views (V)"><svg width="19" height="17" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="11" r="4"/></svg></button><button id="homeView" aria-label="Reset camera" title="Reset camera (Home)">&#8962;</button></aside>
     <dialog id="breakPanel" aria-labelledby="breakTitle">
       <small id="breakMode"></small><h2 id="breakTitle">Paused</h2>
       <p id="breakStats"></p>
@@ -252,8 +261,17 @@ export function initRift(load,reset,menu){
     $('riftStress').setAttribute('aria-pressed',String(!!stressU.value));
     $('riftHint').textContent=stressU.value?'Support load   /   Green · stable     Amber · strained     Red · critical':rift.city?'Tap for lightning or swipe to slice':'Drag through the towers';
   };
-  function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,.16,1.65);S.shadowDirty=true;}
+  function adjust(turn,scale){storm.angle+=turn;storm.range=THREE.MathUtils.clamp(storm.range*scale,rift.city ? .025*52/Math.max(52,39/camera.aspect) : .16,1.65);S.shadowDirty=true;}
   $('homeView').onclick=home;
+  $('nextView').onclick=()=>{
+    clearDrag();
+    const [cx,cz,cy,angle,tilt,distance]=viewpoints[nextView];
+    nextView=(nextView+1)%viewpoints.length;
+    // Keep the camera at the same physical distance on portrait screens.
+    const range=distance*52/Math.max(52,39/camera.aspect);
+    Object.assign(storm,{cx,cz,cy,angle,tilt,range,shake:0});
+    S.shadowDirty=true;
+  };
   for(const button of $('cityTools').children){
     if(!button.title)button.title=button.getAttribute('aria-label')||button.textContent;
   }
@@ -342,6 +360,7 @@ export function initRift(load,reset,menu){
     if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^Key[WASDQE]$/.test(e.code)){
       e.preventDefault();held.add(e.code);
     }else if(!e.repeat&&e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey)$('orbitMode').click();
+    else if(rift.city&&!e.repeat&&e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey)$('nextView').click();
     else if(e.code==='Home'){
       e.preventDefault();$('homeView').click();
     }
@@ -359,7 +378,7 @@ export function stepRift(dt,world){
     return true;
   }
   if(held.size&&(!origin||navigation||film.on)){
-    const step=dt*Math.max(5,storm.range*22);
+    const step=dt*Math.max(1.4,storm.range*22);
     const axis=(a,b)=>step*(held.has('Key'+a)-held.has('Key'+b));
     moveFocus(axis('D','A'),axis('W','S'),axis('E','Q'));
   }
@@ -372,7 +391,7 @@ export function stepRift(dt,world){
     $('riftBest').textContent='Replay  /  '+frame.time.toFixed(1)+' s';
     $('riftTime').textContent=frame.meta.down+' / 25';
     $('riftScore').textContent=frame.meta.score+'%';
-    cityView(dt);reflectCity(0);return true;
+    cityView(dt);reflectCity(0,frame);return true;
   }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
@@ -385,8 +404,9 @@ export function stepRift(dt,world){
     $('riftLine').style.opacity=flash*2;
   }
   if(rift.city){
-    stepStorm(sim,dt); cityView(dt);reflectCity(sim);
+    stepStorm(sim,dt); cityView(dt);
     world(used?sim:0,sim);
+    reflectCity(sim);
     // Let the last HUD and probe updates land before sleeping. A new
     // gesture, resize or camera change wakes the renderer.
     const active=chunks.length||S.structDirty||S.crushT>0||storm.light>0||flash>0||effectsActive();
@@ -399,7 +419,7 @@ export function stepRift(dt,world){
       $('riftBest').textContent='Largest '+collapse.largest.toLocaleString()+'  ·  '+Math.round(collapse.released*.008).toLocaleString()+' t moved';
     }
     if(!used||idle<.2&&!active||elapsed<2||chunks.some(c=>c.n>35&&(c.vel.lengthSq()>.04||c.om.lengthSq()>.02))||S.structDirty||storm.light>0||flash>0){
-      captureFrame(elapsed,{state:stormState(),down:storm.down,score,used});
+      captureFrame(elapsed,{state:stormState,down:storm.down,score,used});
       $('review').disabled=film.length<2;
     }
     return true;

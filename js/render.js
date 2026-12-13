@@ -361,8 +361,24 @@ diffuseColor.rgb*=(1.-ed*smoothstep(e0,1.,lm)*lf)*(1.+(dh3(floor(vWq*40.))-.5)*g
 const D_ROUGH = '#include <roughnessmap_fragment>\nif(vMat>5.5&&vMat<6.5)roughnessFactor=.5;';
 solidMat.onBeforeCompile = s => {
   s.uniforms.uTime = timeU;
+  s.uniforms.uSkyProbe={value:skyCube.renderTarget.texture};
+  s.uniforms.uSite=architectureU;
   s.vertexShader = s.vertexShader.replace('#include <common>', D_VPARS).replace('#include <begin_vertex>', D_VSET);
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', D_FPARS).replace('#include <color_fragment>', '#include <color_fragment>\n' + D_FRAG).replace('#include <roughnessmap_fragment>', D_ROUGH);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', D_FPARS+'\nuniform samplerCube uSkyProbe; uniform float uSite;').replace('#include <color_fragment>', '#include <color_fragment>\n' + D_FRAG).replace('#include <roughnessmap_fragment>', D_ROUGH)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    // Moving panes share the opaque pass. The actual rotating face normal
+    // steers the probe, so highlights move as the building rolls.
+    if(abs(vMat-4.)<.5){
+      vec3 eye=normalize(vViewPosition);
+      vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+      float edge=pow(1.-clamp(dot(normal,eye),0.,1.),4.);
+      vec3 tint=diffuseColor.rgb;
+      diffuseColor.rgb*=vec3(.09,.16,.25);
+      roughnessFactor=.14;
+      totalEmissiveRadiance+=textureCube(uSkyProbe,ray).rgb*(.19+.52*edge);
+      if(uSite==1. && tint.g>.78)
+        totalEmissiveRadiance+=tint.r>.65?vec3(3.3,.84,.14):vec3(.05,1.34,2.6);
+    }`);
 };
 export const stressU = { value: 0 };
 export const lsMat = new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0, flatShading: true });
@@ -412,7 +428,7 @@ float gwN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gwH(
     float night=totalEmissiveRadiance.r;
     totalEmissiveRadiance=night*lamp*frame*office*(1.+strip*4.)*smoothstep(.6,.85,tint);
     diffuseColor.rgb*=mix(vec3(.045,.12,.22),vec3(.27,.46,.66),frame);
-    diffuseColor.a=.72;
+    diffuseColor.a=uSite==1. && tint<1.15 ? .44 : .72;
     if(tint>1.15)totalEmissiveRadiance=vec3(1.,.55,.18)*(.5+night*3.);
     if(uSite==1. && vColor.g>.78)totalEmissiveRadiance=vColor.r>.65?vec3(3.3,.84,.14):vec3(.05,1.34,2.6);
   }`);

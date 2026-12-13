@@ -12,9 +12,14 @@ module.exports=async page=>{
       if(W.mat[cell])delVox(cell);
     }
     solve(true);
-    return {before,after:[roof(37),roof(70)],largest:Math.max(0,...chunks.map(c=>c.n)),bad:DEMO.check().bad};
+    let panes=0,lights=0;
+    for(const c of chunks)for(let j=0;j<c.n;j++)if(c.M[j]===4){
+      panes++;
+      if(c.mesh.instanceColor.array[3*j+1]>.78)lights++;
+    }
+    return {panes,lights,before,after:[roof(37),roof(70)],largest:Math.max(0,...chunks.map(c=>c.n)),bad:DEMO.check().bad};
   });
-  if(!result.before.every(Boolean)||result.after[0]||!result.after[1]||result.largest<400||result.bad)
+  if(!result.panes||!result.lights||!result.before.every(Boolean)||result.after[0]||!result.after[1]||result.largest<400||result.bad)
     throw Error('Rail failure '+JSON.stringify(result));
   return result;
 };

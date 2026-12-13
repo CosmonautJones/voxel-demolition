@@ -148,6 +148,17 @@ function piece(i0, mat, sup, N) {
       const mn = mat[q]; if (mn && mn !== GLASS && !LOOSE[mn] && sup[q] === 0) { sup[q] = -1; cb[--sp] = q; }
     }
   }
+  // Keep the perimeter panes held by a falling frame. Never expand
+  // through glazing, which would glue separate structural islands together.
+  if(bed.active && n>=32){
+    const frame=n;
+    for(let j=0;j<frame;j++)for(let k=0;k<6;k++){
+      const q=cb[j]+NB[k];
+      if(mat[q]===GLASS && sup[q]===0){
+        sup[q]=-1;cb[n++]=q;
+      }
+    }
+  }
   return n;
 }
 
@@ -291,7 +302,7 @@ function letGo() {   // what the frame before found and left: a building first (
     glq.length = Math.max(0, glq.length - GLASS_MAX); hk.n = glq.length; return;
   }
   const P = pend.shift(); hk.n = pend.length + glq.length; let n = 0;
-  for (let k = 0; k < P.length; k++) { const i = P[k], m = mat[i]; if (sup[i] === -1 && m && m !== GLASS && !LOOSE[m]) P[n++] = i; }   // what that one frame took out of it, or put in its place, is not part of it
+  for (let k = 0; k < P.length; k++) { const i = P[k], m = mat[i]; if (sup[i] === -1 && m && !LOOSE[m]) P[n++] = i; }   // what that one frame took out of it, or put in its place, is not part of it
   if (n > 4) { const c = releaseBody(P.subarray(0, n), 1); if (n > 5000) hooks.bigFall(c, n); }
   else for (let k = 0; k < n; k++) { shed(P[k], 1, 0, 0, 0, .7); delVox(P[k]); }
 }
@@ -337,15 +348,22 @@ function recenter(c) {
   let mx = 0, my = 0, mz = 0, mass = 0, strength = 0;
   for (let k = 0; k < n; k++) { const m = DENS[M[k]]; mass += m; strength += m*toughness[M[k]]*(.55+.45*c.H[k]/HP0[M[k]]); mx += m * L[k * 3]; my += m * L[k * 3 + 1]; mz += m * L[k * 3 + 2]; }
   mx /= mass; my /= mass; mz /= mass;
+  let lx=Infinity,ly=Infinity,lz=Infinity,hx=-Infinity,hy=-Infinity,hz=-Infinity;
   // exact inertia tensor of the voxel set about its centre of mass
   let ixx = 0, iyy = 0, izz = 0, ixy = 0, ixz = 0, iyz = 0, r2 = 0; const self = VS * VS / 6;
   for (let k = 0; k < n; k++) {
     const x = (L[k * 3] -= mx), y = (L[k * 3 + 1] -= my), z = (L[k * 3 + 2] -= mz), m = DENS[M[k]], a = k * 16;
+    if(n>=350){
+      lx=Math.min(lx,x);ly=Math.min(ly,y);lz=Math.min(lz,z);
+      hx=Math.max(hx,x);hy=Math.max(hy,y);hz=Math.max(hz,z);
+    }
     const d2 = x * x + y * y + z * z; if (d2 > r2) r2 = d2;
     ixx += m * (y * y + z * z + self); iyy += m * (x * x + z * z + self); izz += m * (x * x + y * y + self);
     ixy -= m * x * y; ixz -= m * x * z; iyz -= m * y * z;
     A[a] = A[a + 5] = A[a + 10] = A[a + 15] = 1; A[a + 12] = x; A[a + 13] = y; A[a + 14] = z;
   }
+  // Immutable local bounds are shared with recorded frames.
+  c.bounds=n>=350?[(lx+hx)/2,(ly+hy)/2,(lz+hz)/2,hx-lx+VS,hy-ly+VS,hz-lz+VS]:null;
   c.mass = mass;
   c.fractureSpeed = FRACT_V * strength/mass;
   c.r = Math.sqrt(r2) + VS;
@@ -451,9 +469,9 @@ function bearingPoint(cells,nx,p){
   return inside?[p.x,p.z]:[bx,bz];
 }
 
-export function releaseBody(comp, shade) {   // a set of static (non-glass) voxels leaves the grid as one rigid body
+export function releaseBody(comp, shade) {   // a set of static voxels leaves the grid as one rigid body
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat, hp = W.hp;
-  const m = comp.length, SC = LS.m.instanceColor.array;
+  const m = comp.length;
   // A failed section may still be bearing on a few solid cells. Only count
   // supported cells outside the released set (its own support flags are -1).
   const contacts = [];
@@ -465,6 +483,7 @@ export function releaseBody(comp, shade) {   // a set of static (non-glass) voxe
     if (shade === 1 && below >= 0 && W.sup[below] > 0 && mat[below] && !LOOSE[mat[below]] && mat[below] !== GLASS) {
       contacts.push(z*NX+x);
     }
+    const SC=layerOf(mat[i]).m.instanceColor.array;
     M[k] = mat[i]; Hh[k] = hp[i]; C[k * 3] = SC[ci] * shade; C[k * 3 + 1] = SC[ci + 1] * shade; C[k * 3 + 2] = SC[ci + 2] * shade;
     delVox(i);
   }
@@ -477,9 +496,9 @@ export function releaseBody(comp, shade) {   // a set of static (non-glass) voxe
 
 export function pancake(comp) {   // far too much is already falling: this piece drops straight into a rubble pile
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ;
-  const SC = LS.m.instanceColor.array, n = comp.length, P = new Float32Array(n * 6);
+  const n = comp.length, P = new Float32Array(n * 6);
   for (let k = 0; k < n; k++) {
-    const v = comp[k], c = inst(v) * 3, o = k * 6;
+    const v = comp[k], c = inst(v) * 3, o = k * 6, SC=layerOf(W.mat[v]).m.instanceColor.array;
     P[o] = (v % NX + .5) * VS; P[o + 1] = (((v / NXZ) | 0) + .5) * VS; P[o + 2] = (((v / NX) | 0) % NZ + .5) * VS; P[o + 3] = SC[c] * .8; P[o + 4] = SC[c + 1] * .8; P[o + 5] = SC[c + 2] * .8;
     delVox(v);
   }
@@ -935,11 +954,13 @@ function splitIslands(c) {
   }
   const ranges=[];
   let end=0;
+  // Claim panes from solid cells first, then shed any orphaned glass.
   for (let k=0; k<n; k++) {
-    if (!lattice.delete(keys[k])) continue;
+    if (c.M[k]===GLASS || !lattice.delete(keys[k])) continue;
     const start=end;
     order[end++]=k;
     for (let j=start; j<end; j++) {
+      if(c.M[order[j]]===GLASS)continue;
       const key=keys[order[j]];
       for (const delta of neighbors) {
         const v=lattice.get(key+delta);
@@ -952,6 +973,8 @@ function splitIslands(c) {
     else for (let j=start;j<end;j++) chunkShed(c,order[j],1,1);
     if (end===n) break;
   }
+  for(const k of lattice.values())chunkShed(c,k,1,1);
+  lattice.clear();
   if (ranges.length===1 && ranges[0][1]-ranges[0][0]===n) return;
 
   ranges.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));
