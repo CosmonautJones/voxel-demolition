@@ -365,3 +365,13 @@ body.inSpace> :not(canvas):not(#cosmos),body.inSpace #rep{display:none!important
 #channel:not(:empty){position:absolute;left:50%;bottom:40px;transform:translateX(-50%);white-space:nowrap;
   background:#051422d9;color:#bbf4ff;box-shadow:inset 0 -1px #76d9ec99;border-radius:4px;
   padding:6px 10px;font:700 11px system-ui;letter-spacing:.1em;text-transform:uppercase}
+
+#rift.flying #solarMode,#rift.review #solarMode{display:none}
+#rift #roll #solarMode{border-color:#ffb85690;color:#ffd59d;background:#271d19ed}
+#rift #roll #solarMode:before{content:'\2600';margin-right:5px}
+#rift #roll #solarMode[aria-pressed=true]{color:#2b1806;background:#ffbf68;box-shadow:0 0 22px #ff8d254d}
+#rift.solar #riftLine{margin:0;transform-origin:left center;box-shadow:0 0 5px #ffbf65,0 0 12px 3px #f74}
+@media(max-height:510px){
+ #rift.city:not(.flying) #roll button{padding-block:3px}
+ #rift.city:not(.flying) #roll{top:22%;gap:2px}
+}

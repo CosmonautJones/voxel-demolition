@@ -322,7 +322,8 @@ function frame(now) {
   hear(seen, dt);
   pauseT = paused ? pauseT + dt : 0;   // the score: the menu's own once the menu has been up a few seconds, otherwise what suits the site
   music(!S.musicOn ? '' : pauseT > 3 ? 'music_menu' : mission.on ? (mission.zom ? 'music' : 'music_fight') : 'music_calm', pauseT > 3 ? .2 : mission.on ? (mission.zom ? .2 : .16) : .14);
-  const skip = (LS.m.count > 300000 || S.fps < 40) && (frameN & 1);   // a big scene, or a slow moment: shadows are redrawn every other frame
+  // Settle the last shadow update on the first paused frame, even on slow GPUs.
+  const skip = !paused && (LS.m.count > 300000 || S.fps < 40) && (frameN & 1);   // a big scene, or a slow moment: shadows are redrawn every other frame
   if (S.shadowDirty && !skip) renderer.shadowMap.needsUpdate = true;
   S.shadowDirty = (S.shadowDirty && skip) || (!paused && (chunks.length > 0 || getPc() > 0));
   dustMat.uniforms.uLin.value = R.post && S.glowOn ? 1 : 0;
@@ -363,7 +364,12 @@ async function enterSpace(){
     if(location.hash==='#cosmos')history.replaceState(null,'',location.pathname+location.search);
     resize();drawMenu();document.getElementById('openCosmos').focus({preventScroll:true});
   };
-  try{const {openCosmos}=await import('./cosmos.js');openCosmos(exit);}catch(err){exit();throw err;}
+  try{const {openCosmos}=await import('./cosmos.js');openCosmos(exit,(name,resume)=>{
+    inSpace=false;document.body.classList.remove('inSpace');
+    rift.relay(name,()=>{
+      inSpace=true;document.body.classList.add('inSpace');resume();
+    });
+  });}catch(err){exit();throw err;}
 }
 document.getElementById('openCosmos').onclick=enterSpace;
 if(location.hash==='#cosmos')enterSpace();

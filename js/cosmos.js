@@ -1,5 +1,6 @@
 // Miniature orbital sandbox. Distances and times are in game units.
 // Planet motion follows the same softened central field as ejected fragments.
+import {createSwarm} from './swarm.js';
 import * as T from 'three';
 import {renderer} from './render.js';
 import {audioInit,tone} from './audio.js';
@@ -69,7 +70,7 @@ void main(){
 const surface=noise+`
 varying vec3 local,world,norm;
 uniform vec3 base,high,air,scar,starlight;
-uniform float kind,clock,damage;
+uniform float kind,clock,damage,irradiance;
 void main(){
   vec3 u=normalize(local),N=normalize(norm),E=normalize(cameraPosition-world);
   float edge=1.-clamp(dot(N,E),0.,1.);
@@ -105,6 +106,15 @@ void main(){
       c+=vec3(1.,.52,.16)*towns*night;
     }
     c+=air*pow(edge,3.)*(.38+2.*day);
+    if(irradiance>0.){
+      // Heat moves from the substellar point around the limb. The front
+      // follows the incident light while the old crust scars rotate away.
+      float front=dot(N,L)+.26*(g-.5)-1.+2.2*irradiance;
+      float fissure=1.-smoothstep(.005,.044,abs(h-.53));
+      c+=vec3(.09,.48,1.7)*pow(day,12.)*(2.+sin(clock*23.));
+      c+=vec3(.38,1.45,2.2)*exp(-21.*abs(front));
+      c+=vec3(2.7,.34,.045)*smoothstep(0.,.25,front)*(.15+fissure);
+    }
     if(damage>0.){
       float d=length(u-scar)+.28*(g-.5);
       c*=mix(.12,1.,smoothstep(.31,.46,d));
@@ -188,7 +198,7 @@ function galaxyChart(texture,random){
   }};
 }
 
-export function openCosmos(onExit){
+export function openCosmos(onExit,relay){
   if(document.getElementById('cosmos'))return;
   const panel=document.createElement('section');
   panel.id='cosmos';
@@ -203,8 +213,9 @@ export function openCosmos(onExit){
     </div>
     <output id="cosmosEvent"></output>
     <footer>
-      <div id="cosmosHelp">Tap a world to strike · Drag to orbit · Scroll or pinch to zoom</div>
-      <nav>${['Rupture','Singularity','Nova'].map((v,i)=>'<button id="cosmosPower'+i+'"><small>'+(i+1)+'</small>'+v+'</button>').join('')}
+      <div id="cosmosFlux" hidden><span>Dyson swarm</span><i></i><span></span></div>
+      <button id="cosmosRelay" hidden>Route to Storm</button><div id="cosmosHelp">Tap a world to strike · Drag to orbit · Scroll or pinch to zoom</div>
+      <nav>${['Rupture','Singularity','Nova','Dyson'].map((v,i)=>'<button id="cosmosPower'+i+'"><small>'+(i+1)+'</small>'+v+'</button>').join('')}
         <button id="cosmosFocus" title="Cycle camera (F)">Focus</button>
       </nav>
     </footer>`;
@@ -244,7 +255,7 @@ export function openCosmos(onExit){
   const bodies=worlds.map(([name,orbit,phase,r,base,high,air,kind],index)=>{
     const mat=new T.ShaderMaterial({vertexShader,fragmentShader:surface,uniforms:{
       base:{value:new T.Color(base)},high:{value:new T.Color(high)},air:{value:new T.Color(air)},
-      kind:{value:kind},clock,starlight,scar:{value:new V()},damage:{value:0}
+      kind:{value:kind},clock,starlight,irradiance:{value:0},scar:{value:new V()},damage:{value:0}
     }});
     const mesh=add(new T.Mesh(sphere,mat));mesh.scale.setScalar(r);
     const halo=flare(air);halo.scale.setScalar(r*(index?5:7));halo.material.opacity=index ? .28 : 1;
@@ -328,13 +339,78 @@ export function openCosmos(onExit){
     panel.dataset.worlds=count;
     if(!chart)$('Count').textContent=star.name+'  /  '+count+' of 6 worlds';
   }
+  const collectors=createSwarm(scene,texture,clock),flux=$('Flux');
+  let swarm=null;
+  const relayButton=$('Relay');
+  relayButton.onclick=()=>{
+    if(chart||!swarm||swarm.energy!==1||swarm.firing)return;
+    swarm.energy=0;
+    cancelAnimationFrame(frame);pointers.clear();panel.hidden=true;
+    relay(systems[destination].name,()=>{
+      panel.hidden=false;last=performance.now();draw(last);
+      tell('Link closed  /  Recharging');
+    });
+  };
+  function activate(i){
+    if(i===3){
+      if(novaAge>=0){tell('Stellar remnant  /  Reset to rebuild');return;}
+      if(!swarm){
+        audioInit();tone('sine',72,570,1.46,.11);
+        swarm={open:0,energy:0,target:0,firing:false};
+        tell('Type II   /   Deploying 400 collectors');
+      }
+    }
+    choose(i);
+  }
+  function updateSwarm(dt){
+    if(!swarm)return;
+    const s=swarm,b=bodies[s.target];
+    s.open=Math.min(1,s.open+dt*.8);
+    if(!b.live){s.target=0;s.firing=false;}
+    if(!s.firing){
+      s.energy=Math.min(1,s.energy+dt*s.open*.52);
+      if(!s.target||s.energy<1)return;
+      s.firing=true;tell('Stellar link   /   '+b.name);tone('triangle',96,345,.68,.091);
+    }
+    const before=s.energy;
+    s.energy=Math.max(0,s.energy-dt/2.4);
+    // Each third of the stored energy eats one crust layer. Depleted worlds
+    // break earlier and the remaining charge stays in the orbital reservoir.
+    if(Math.ceil(before*3)===Math.ceil(s.energy*3))return;
+    b.v.addScaledVector(temp.copy(b.p).normalize(),.9);b.track.visible=false;
+    if(--b.hp===0){
+      split(b);s.firing=false;s.target=0;
+      tone('sine',140,24,1.2,.32);tell(b.name+'   /   Core collapse');return;
+    }
+    const hit=b.p.clone().setLength(b.p.length()-b.r);
+    const u=b.mesh.material.uniforms;
+    u.scar.value.copy(b.mesh.worldToLocal(hit.clone())).normalize();u.damage.value=1-b.hp/3;
+    burst(b,hit,false);tone('triangle',215,37,.55,.14);
+  }
+  function drawSwarm(){
+    const target=swarm?.target?bodies[swarm.target]:null;
+    for(const b of bodies)b.mesh.material.uniforms.irradiance.value=b===target&&swarm.firing?1-swarm.energy:0;
+    collectors.draw(swarm,star,target);
+    if(flux.hidden!==!swarm)flux.hidden=!swarm;
+    const status=!swarm?'offline':swarm.firing?'routing':swarm.energy===1?'ready':'charging';
+    if(panel.dataset.swarm!==status)panel.dataset.swarm=status;
+    const hide=status!=='ready'||selected!==3;
+    if(relayButton.hidden!==hide)relayButton.hidden=hide;
+    if(!swarm)return;
+    const label=target?target.name+' / '+(swarm.firing?'Link':'Queued'):'Dyson swarm';
+    if(flux.firstChild.textContent!==label)flux.firstChild.textContent=label;
+    const level=Math.floor(swarm.energy*100)+'%';
+    if(level!==flux.lastChild.textContent){
+      flux.lastChild.textContent=level;flux.style.setProperty('--flux',level);
+    }
+  }
   function choose(i){
     selected=i;
-    for(let j=0;j<3;j++)$('Power'+j).setAttribute('aria-pressed',String(i===j));
-    $('Help').textContent=['Strike a world three times to break it apart','Tap anywhere to open a gravity well','Tap a world to shatter it or ignite the star'][i]+' · Drag to orbit · Scroll or pinch to zoom';
+    for(let j=0;j<4;j++)$('Power'+j).setAttribute('aria-pressed',String(i===j));
+    $('Help').textContent=['Strike a world three times to break it apart','Tap anywhere to open a gravity well','Tap a world to shatter it or ignite the star','Tap a planet to focus starlight or tap the star to auto-target'][i]+' · Drag to orbit · Scroll or pinch to zoom';
   }
   function reset(){
-    novaAge=-1;wave.visible=false;
+    novaAge=-1;wave.visible=false;swarm=null;drawSwarm();
     star.mesh.scale.setScalar(star.r);star.halo.scale.setScalar(star.r*7);
     star.mesh.material.uniforms.base.value.setHex(star.base);
     star.mesh.material.uniforms.high.value.setHex(star.high);
@@ -357,12 +433,12 @@ export function openCosmos(onExit){
   // ownership of debris arrays rather than replicating thousands of meshes.
   let galaxy;
   function snapshot(){
-    return {debris,gravity,hole:hole.position.clone(),novaAge,time:clock.value,selected,slow,
+    return {debris,gravity,swarm,hole:hole.position.clone(),novaAge,time:clock.value,selected,slow,
       bodies:bodies.map(b=>({p:b.p.clone(),v:b.v.clone(),live:b.live,hp:b.hp,
         phase:b.mesh.rotation.y,track:b.track?.visible,scar:b.mesh.material.uniforms.scar.value.clone()}))};
   }
   function restore(state){
-    debris=state.debris;gravity=state.gravity;hole.position.copy(state.hole);
+    debris=state.debris;gravity=state.gravity;swarm=state.swarm;hole.position.copy(state.hole);
     clock.value=state.time;novaAge=state.novaAge;slow=state.slow;
     $('Slow').setAttribute('aria-pressed',String(slow));
     choose(state.selected);
@@ -481,11 +557,19 @@ export function openCosmos(onExit){
       gravity=7;tone('sine',460,36,.96,.26);tell('Gravity well  /  7 s');return;
     }
     if(!b){tell('Aim at a world');return;}
+    if(selected===3){
+      if(!swarm){tell('Reset to rebuild the system');return;}
+      if(swarm.firing){tell('Link active   /   '+bodies[swarm.target].name);return;}
+      if(!b.index)b=bodies.slice(1).filter(q=>q.live).sort((a,b)=>b.p.lengthSq()-a.p.lengthSq())[0];
+      if(!b){tell('Reset to rebuild the system');return;}
+      swarm.target=b.index;
+      tell('Collecting starlight   /   '+b.name);return;
+    }
     if(!b.index){
       if(!bodies.some(q=>q.index&&q.live)){tell('Reset to rebuild the system');return;}
       if(selected!==2){tell('Select Nova to ignite '+star.name);return;}
       if(novaAge>=0){tell('Stellar remnant  /  Reset to rebuild');return;}
-      novaAge=0;follow=0;zoom=1;
+      novaAge=0;swarm=null;follow=0;zoom=1;
       remnant();
       burst(b,b.p,true);tone('sine',195,24,1.6,.39);tell('Supernova  /  Reset to rebuild');return;
     }
@@ -515,6 +599,7 @@ export function openCosmos(onExit){
       b.p.addScaledVector(b.v,dt);b.halo.position.copy(b.p);
       if((gravity&&b.p.distanceTo(hole.position)<1.45)||b.p.length()<b.r+star.r-.2||b.p.length()>170)split(b);
     }
+    updateSwarm(dt);
     for(let i=debris.length-1;i>=0;i--){
       const {p,v}=debris[i];
       attract(p,v,zero,novaAge>=0?mu*.35:mu,dt,1);
@@ -534,6 +619,7 @@ export function openCosmos(onExit){
     const dt=elapsed*(slow ? .18 : 1);
     const steps=Math.max(1,Math.ceil(dt*90));
     for(let i=0;i<steps;i++)simulate(dt/steps);
+    drawSwarm();
     cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
     for(const {host,m,tilt} of satellites){
       m.visible=host.live;
@@ -609,13 +695,13 @@ export function openCosmos(onExit){
     const resources=new Set([texture]);
     for(const root of [scene,galaxy?.scene])root?.traverse(o=>{if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});
     for(const r of resources)r.dispose();
-    pieces.dispose();panel.remove();onExit();
+    collectors.dispose();pieces.dispose();panel.remove();onExit();
   }
   $('Slow').onclick=()=>{$('Slow').setAttribute('aria-pressed',String(slow=!slow));};
   $('Exit').onclick=exit;$('Focus').onclick=next;$('Reset').onclick=reset;
-  for(let i=0;i<3;i++)$('Power'+i).onclick=()=>choose(i);
+  for(let i=0;i<4;i++)$('Power'+i).onclick=()=>activate(i);
   on(window,'keydown',e=>{
-    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(panel.hidden||e.ctrlKey||e.metaKey||e.altKey)return;
     e.stopImmediatePropagation();if(e.repeat)return;
     if(e.code==='KeyG'){setChart(!chart);return;}
     if(chart){
@@ -626,7 +712,7 @@ export function openCosmos(onExit){
     if(e.code==='Escape')exit();
     if(e.code==='KeyR')reset();
     if(e.code==='KeyF')next();
-    if(/^Digit[123]$/.test(e.code))choose(+e.code[5]-1);
+    if(/^Digit[1234]$/.test(e.code))activate(+e.code[5]-1);
   });
   panel.dataset.view='system';
   loadSystem(0);draw(last);

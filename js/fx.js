@@ -1,7 +1,7 @@
 import {bed,surface} from './street.js';
 // ───────────────────────── particles, dust, fire/smoke, block model builder & shared FX primitives
 import * as THREE from 'three';
-import { VS, HALF, G, GLASS, WOOD, FUEL, SAND, hash3 } from './constants.js';
+import { VS, HALF, G, STEEL, GLASS, WOOD, FUEL, SAND, hash3 } from './constants.js';
 import { fuelQ, hole, lamps } from './state.js';
 import { scene, camera, boxGeo, solidMat, mistU, SUN_DIR } from './render.js';
 import { W, inst, LS, LG, layerOf, solidW, placeRubble } from './world.js';
@@ -136,6 +136,8 @@ export function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying 
   if (m > SAND || (m !== SAND && Math.random() > p)) return;   // a liquid that is blown apart is simply gone; sand is always thrown, never lost
   const c = inst(i) * 3, C = layerOf(m).m.instanceColor.array;
   const x = i % NX, z = ((i / NX) | 0) % NZ, y = (i / NXZ) | 0, gl = m === GLASS;
+  if(bed.active && m===STEEL && vx*vx+vy*vy+vz*vz>16 && Math.random()<.16)
+    sparks((x+.5)*VS,(y+.5)*VS,(z+.5)*VS,3,vx*.36,vz*.36);
   emit((x + .5) * VS, (y + .5) * VS, (z + .5) * VS, vx + (Math.random() - .5) * spd, vy + (Math.random() - .3) * spd, vz + (Math.random() - .5) * spd,
     C[c], C[c + 1], C[c + 2], gl ? .25 + Math.random() * .25 : .45 + Math.random() * .45, m === SAND ? 2 : !gl && Math.random() < .45,m);
 }
@@ -148,37 +150,154 @@ export const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3).setUsage(THREE.DynamicDrawUsage));
 dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dSize, 1).setUsage(THREE.DynamicDrawUsage));
 dustGeo.setAttribute('aAlpha', new THREE.BufferAttribute(dAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+// Periodic density field. Precompute the octaves once instead of evaluating
+// 8 hashes per fragment under heavy overlapping street-level plumes.
+function turbulence(){
+  const n=128, field=new Float32Array(n*n);
+  for(let bands=4;bands<=64;bands*=2){
+    const cells=new Float32Array(bands*bands);
+    for(let i=0;i<cells.length;i++)cells[i]=hash3(i,bands,123);
+    const sample=(x,y)=>cells[(y%bands)*bands+(x%bands)];
+    const ease=t=>t*t*(3-2*t);
+    const mix=(a,b,t)=>a+(b-a)*t;
+    const weight=2/bands;
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      const x=i*bands/n, y=j*bands/n, u=x|0, v=y|0, f=ease(x-u);
+      field[j*n+i]+=weight*mix(mix(sample(u,v),sample(u+1,v),f),
+        mix(sample(u,v+1),sample(u+1,v+1),f),ease(y-v));
+    }
+  }
+  const data=new Uint8Array(n*n*4);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const k=j*n+i;
+    data[4*k]=field[k]*255;
+    data[4*k+1]=field[((i+29)%n)*n+j]*255;
+    data[4*k+2]=field[(k+5999)%(n*n)]*255;
+    data[4*k+3]=255;
+  }
+  const tex=new THREE.DataTexture(data,n,n);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;tex.needsUpdate=true;
+  return tex;
+}
+const dAge=new Float32Array(MAXD);
+const dSeed=Float32Array.from({length:MAXD},(_,i)=>i);
+dustGeo.setAttribute('aSeed',new THREE.BufferAttribute(dSeed,1));
+dustGeo.setAttribute('aAge',new THREE.BufferAttribute(dAge,1).setUsage(THREE.DynamicDrawUsage));
 export const dustMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, uniforms: { uSun: { value: SUN_DIR }, uScale: { value: 1 }, uLin: { value: 0 } },   // uLin: 1 while drawing into the glow pass's linear target
-  // a puff thins out as it comes to fill the view (its width against its distance), so dust up close is a cloud passing and never a grey sheet over everything
-  vertexShader: 'attribute float aSize;attribute float aAlpha;uniform float uScale;uniform vec3 uSun;varying vec2 vSun;varying float vA;varying vec2 vSeed;void main(){vSun=(viewMatrix*vec4(uSun,0.)).xy;vSeed=vec2(aSize*.41,position.y*.18);vec4 mv=modelViewMatrix*vec4(position,1.);float d=max(.1,-mv.z);vA=aAlpha*(1.-smoothstep(.6,1.3,aSize/d));gl_PointSize=aSize*uScale/d;gl_Position=projectionMatrix*mv;}',
-  fragmentShader: `varying float vA;varying vec2 vSeed;varying vec2 vSun;uniform float uLin;
-    float grain(vec2 p){
-      vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-      q+=dot(q,q.yzx+33.33);
-      return fract((q.x+q.y)*q.z);
-    }
-    float fogNoise(vec2 p){
-      vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-      return mix(mix(grain(i),grain(i+vec2(1.,0.)),f.x),
-                 mix(grain(i+vec2(0.,1.)),grain(i+1.),f.x),f.y);
-    }
+  transparent:true,depthWrite:false,
+  uniforms:{uSun:{value:SUN_DIR},uScale:{value:1},uLin:{value:0},uField:{value:turbulence()}},
+  vertexShader: `attribute float aSize,aAlpha,aAge,aSeed;
+    uniform float uScale;
+    uniform vec3 uSun;
+    varying vec3 vSun;
+    varying vec2 vSeed;
+    varying float vA,vAge;
     void main(){
-      vec2 c=gl_PointCoord-.5;
-      float r=dot(c,c)*4.;
-      if(r>1.||vA<.001)discard;
-      vec2 p=c*5.5+vSeed+vA*.8;
-      float density=fogNoise(p)*.7+fogNoise(2.7*p)*.3;
-      float a=1.-smoothstep(.0,1.,r+( .5-density)*.45);
-      vec3 k=mix(vec3(.42,.38,.36),vec3(.94,.87,.77),clamp(.66-c.y*.82+density*.32-.16,0.,1.));
-      float sunward=clamp(.5+dot(vec2(c.x,-c.y),vSun)*1.4,0.,1.);
-      k*=mix(vec3(.71,.77,.86),vec3(1.13,1.04,.95),sunward);
-      gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA*(.24+density*1.22));
+      vec4 mv=modelViewMatrix*vec4(position,1.);
+      float d=max(.1,-mv.z);
+      vAge=aAge;
+      vA=aAlpha*(1.-smoothstep(.22,1.,aSize/d))*(1.-.62*smoothstep(55.,155.,d));
+      if(vA<.001){ gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return; }
+      vSeed=fract(aSeed*vec2(.618034,.414214));
+      vSun=(viewMatrix*vec4(uSun,0.)).xyz;
+      gl_PointSize=aSize*uScale/d;
+      gl_Position=projectionMatrix*mv;
+    }`,
+  fragmentShader: `varying vec3 vSun;
+    varying vec2 vSeed;
+    varying float vA,vAge;
+    uniform float uLin;
+    uniform sampler2D uField;
+    void main(){
+      vec2 q=vec2(gl_PointCoord.x-.5,.5-gl_PointCoord.y)*2.;
+      float r=dot(q,q);
+      if(r>1.)discard;
+      vec3 field=texture2D(uField,q*.44+vSeed-vec2(.06,.23)*vAge).rgb-.48;
+      float fine=texture2D(uField,q*.87+vSeed+field.gb*.21+vec2(.12,.2)*vAge).r-.48;
+      float density=field.r+fine*.44;
+      float a=1.-smoothstep(.0,1.,r-density*.56);
+      vec3 normal=normalize(vec3(q+field.gb*.79,sqrt(1.-r)));
+      float light=dot(normal,vSun)*.5+.5;
+      float rim=max(0.,-vSun.z)*smoothstep(.12,.8,r);
+      vec3 k=mix(vec3(.36,.37,.43),vec3(1.08,.89,.67),light);
+      k+=vec3(.52,.33,.15)*rim+q.y*.1+density*.28;
+      gl_FragColor=vec4(mix(k,k*k,uLin),a*a*vA*clamp(.88+density*1.65,.15,1.4));
     }`
 });
 export const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; scene.add(dust);
 dust.visible = false;
-export function resetDust() { dLife.fill(0); dAlpha.fill(0); dHead = 0; dust.visible = false; }
+
+// A single additive batch, parented to the dust so replay and scene swaps
+// hide both together. Project velocity into view space for foreshortened trails.
+const MAXS=384, sparkPos=new Float32Array(MAXS*3),sparkV=new Float32Array(MAXS*3);
+const sparkLife=new Float32Array(MAXS),sparkGeo=new THREE.BufferGeometry();
+for(const [name,data,width] of [['position',sparkPos,3],['aVel',sparkV,3],['aLife',sparkLife,1]])
+  sparkGeo.setAttribute(name,new THREE.BufferAttribute(data,width).setUsage(THREE.DynamicDrawUsage));
+const sparkPts=new THREE.Points(sparkGeo,new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:dustMat.uniforms,
+  vertexShader:`attribute vec3 aVel;
+    attribute float aLife;
+    varying vec2 vDir;
+    varying float vHeat,vShape;
+    uniform float uScale;
+    void main(){
+      vec4 p=modelViewMatrix*vec4(position,1.);
+      vec3 v=(modelViewMatrix*vec4(aVel,0.)).xyz;
+      float d=max(.1,-p.z);
+      vec2 proj=v.xy+p.xy*v.z/d;
+      float speed=length(proj);
+      vDir=proj/max(speed,.001);
+      vHeat=smoothstep(0.,.39,aLife)*(1.-smoothstep(50.,115.,d));
+      float span=clamp((.082+.028*speed)*uScale/d,3.,48.);
+      vShape=clamp(span/(1.4+.023*uScale/d),1.,12.);
+      gl_PointSize=span;
+      gl_Position=aLife>0.?projectionMatrix*p:vec4(2.,2.,2.,1.);
+    }`,
+  fragmentShader:`varying vec2 vDir;
+    varying float vHeat,vShape;
+    void main(){
+      vec2 p=vec2(gl_PointCoord.x-.5,.5-gl_PointCoord.y)*2.;
+      vec2 q=vec2(dot(p,vDir),dot(p,vec2(-vDir.y,vDir.x))*vShape);
+      float intensity=max(0.,1.-dot(q,q));
+      gl_FragColor=vec4(vec3(3.,.48+vHeat*.87,.27*vHeat),intensity*vHeat);
+    }`
+}));
+sparkPts.visible=false;sparkPts.frustumCulled=false;sparkPts.renderOrder=3;dust.add(sparkPts);
+let sparkHead=0;
+function sparks(x,y,z,n,vx,vz){
+  dust.visible=sparkPts.visible=true;
+  for(let j=0;j<n;j++){
+    const i=sparkHead,o=3*i;
+    sparkHead=(sparkHead+1)%MAXS;
+    sparkPos[o]=x;sparkPos[o+1]=y;sparkPos[o+2]=z;
+    const a=Math.random()*Math.PI*2,speed=3+Math.random()*8;
+    sparkV[o]=vx+Math.cos(a)*speed;sparkV[o+1]=1+Math.random()*6;sparkV[o+2]=vz+Math.sin(a)*speed;
+    sparkLife[i]=.19+Math.random()*.45;
+  }
+}
+function stepSparks(dt){
+  let count=0;
+  const drag=Math.exp(-1.65*dt);
+  for(let i=0;i<MAXS;i++){
+    if(sparkLife[i]<=0 || (sparkLife[i]-=dt)<=0)continue;
+    const o=3*i;
+    sparkV[o+1]-=G*dt;
+    for(let k=o;k<o+3;k++)sparkPos[k]+=(sparkV[k]*=drag)*dt;
+    if(sparkPos[o+1]<surface(sparkPos[o],sparkPos[o+2])||solidW(sparkPos[o],sparkPos[o+1],sparkPos[o+2])){
+      sparkLife[i]=0;continue;
+    }
+    count=i+1;
+  }
+  sparkGeo.setDrawRange(0,count);sparkPts.visible=count>0;
+  if(count){
+    const a=sparkGeo.attributes;
+    a.position.needsUpdate=a.aVel.needsUpdate=a.aLife.needsUpdate=true;
+  }
+}
+export function resetDust() { sparkLife.fill(0);sparkPts.visible=false;sparkHead=0;dLife.fill(0); dAlpha.fill(0); dHead = 0; dust.visible = false; }
 export function puff(x, y, z, n, spread, size) {
   dust.visible = true;
   for (let k = 0; k < n; k++) {
@@ -191,6 +310,7 @@ export function puff(x, y, z, n, spread, size) {
 // Fast low dust front from a floor breaking apart. Use the existing
 // particle ring and a stratified arc so bursts have a bounded cost.
 export function impactDust(x,y,z,strength,vx,vz){
+  if(strength>.5)sparks(x,y+.25,z,Math.round(strength*19),vx*.32,vz*.32);
   const count=Math.ceil(12+strength*16);
   for(let j=0;j<count;j++){
     const angle=(j+Math.random())*Math.PI*2/count;
@@ -208,7 +328,8 @@ export function impactDust(x,y,z,strength,vx,vz){
 }
 export function stepDust(dt) {
   if (!dust.visible) return;
-  let alive = false;
+  if(sparkPts.visible)stepSparks(dt);
+  let alive = sparkPts.visible;
   const k = Math.max(0, 1 - 1.5 * dt);
   for (let i = 0; i < MAXD; i++) {
     if (dLife[i] <= 0) { dAlpha[i] = 0; continue; }
@@ -226,10 +347,12 @@ export function stepDust(dt) {
       dVel[i*3+2]+=Math.cos(i*5.3+t*7)*wind;
     }
     dVel[i * 3] *= k; dVel[i * 3 + 1] *= k; dVel[i * 3 + 2] *= k;
-    dSize[i] = dS0[i] * (.5 + 1.8 * t); dAlpha[i] = .42 * Math.max(0, 1 - t) * Math.min(1, t * 10);
+    dAge[i]=t;
+    dSize[i]=dS0[i]*(.5+1.85*t);
+    dAlpha[i]=.42*Math.max(0,1-t)*Math.min(1,t*16);
   }
   if (!alive) { dust.visible = false; return; }
-  dustGeo.attributes.position.needsUpdate = dustGeo.attributes.aSize.needsUpdate = dustGeo.attributes.aAlpha.needsUpdate = true;
+  dustGeo.attributes.aAge.needsUpdate=dustGeo.attributes.position.needsUpdate = dustGeo.attributes.aSize.needsUpdate = dustGeo.attributes.aAlpha.needsUpdate = true;
 }
 
 // ───────────────────────── fire and smoke (one point cloud: heat runs from white-hot through orange down to soot)

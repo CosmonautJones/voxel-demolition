@@ -4,9 +4,22 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## From a star to a skyline
+
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=83#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=83#solar) | [Watch the gameplay clip](shots/relay.mp4)
+
+![Dyson swarm around Helion](shots/dyson.jpg)
+
+1. In Cosmos, press **4** or select **Dyson**. Watch the 400 collectors deploy. Select a planet to heat its crust, or tap the star to pick a target automatically.
+2. For a city run, leave the target clear. At full charge, choose **Route to Storm**. Your star system pauses and powers three parallel beams. Return with **Cosmos** to end the city run and resume the same system.
+3. Tap a rooftop to bore downward. Drag between two visible surfaces to sweep between those points. Try a diagonal sweep across two towers, then orbit the falling sections in replay. **Resume here** continues the sweep from the recorded position.
+4. In ordinary Storm, toggle a single beam with **B** or **Solar**. Right-drag to orbit. Select Solar again to restore lightning and slicing.
+
+The relay connects two simulations. It spends a full charge to open a city session, with unlimited sweeps while linked. The city is cleared when you return to space. It is a gameplay model of stellar energy collection, with compressed distances and time.
+
 ## Cosmos
 
-[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=82#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
+[Enter the Helion system](https://cosmonautjones.github.io/voxel-demolition/?build=83#cosmos) | [Watch the star erupt](shots/cosmos.mp4)
 
 Press **G** to open the galaxy. Pick a star or press **1-4** to travel between Helion, Borealis, Pyra and Viridia. Each has six worlds. Time stops in systems you leave. Return to find their surviving planets, debris and stellar remnants. Leaving Cosmos clears the session.
 
@@ -20,7 +33,7 @@ Cosmos runs a separate miniature orbital simulation. The planets and their debri
 
 ## Flight
 
-[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=82#flight) | [Watch gameplay](shots/flight.mp4)
+[Fly through Storm](https://cosmonautjones.github.io/voxel-demolition/?build=83#flight) | [Watch gameplay](shots/flight.mp4)
 
 ![Holding a section of the facade with Magnet](shots/flight.jpg)
 
@@ -34,7 +47,7 @@ On touch, drag to steer and hold Glide or Boost to move. Use the action button f
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=82#storm) | [Watch gameplay](shots/storm80.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=83#storm) | [Watch gameplay](shots/storm80.mp4)
 
 ![Meridian and the harbor](shots/meridian.jpg)
 
@@ -74,7 +87,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=82#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=83#rift) · [Watch a real run](shots/rift.mp4)
 
 [Compare mirrored cuts side by side](shots/incline.mp4)
 

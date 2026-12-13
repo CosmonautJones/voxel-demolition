@@ -809,6 +809,14 @@ function buckle(c,contact,normal,speed){
   }
   if(bent){c.yielded=true;recenter(c);}
 }
+// Resolve an exposed face along each axis. For a one-voxel sheet use
+// the entry side from the previous substep, even after crossing its centre.
+function faceSign(low,high,offset,step){
+  if(low)return high?0:1;
+  if(high)return -1;
+  const prev=offset-step;
+  return (Math.abs(prev)>HALF?prev:offset)<0?-1:1;
+}
 function cap(m){return bed.active&&m===STEEL?12400:CAP[m];}
 export function stepChunk(c, dt) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat;
@@ -840,6 +848,7 @@ export function stepChunk(c, dt) {
   const r00 = e[0], r10 = e[1], r20 = e[2], r01 = e[4], r11 = e[5], r21 = e[6], r02 = e[8], r12 = e[9], r22 = e[10];
   // contact sampling: every voxel of the body against the ground plane and the static grid
   let wall=-1,wallSpeed=0,wallX=0,wallY=0,wallZ=0;
+  let patchX=0,patchY=0,patchZ=0,patchWeight=0;
   const face=c.face;
   let onFace=0;
   let cn = 0, ax = 0, ay = 0, az = 0, nx = 0, ny = 0, nz = 0, gd = 0, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
@@ -869,14 +878,45 @@ export function stepChunk(c, dt) {
       const gap=VS*(normal.x*(cx+.5)+normal.y*(cy+.5)+normal.z*(cz+.5))+face.offset;
       if(gap<=1e-5 && gap>=-VS*2.5)onFace++;
     }
+    const dx=wx-(cx+.5)*VS,dy=wy-(cy+.5)*VS,dz=wz-(cz+.5)*VS;
+    let sx=0,sy=0,sz=0;
     if(n>=80 && !LOOSE[mat[i]]){
       const rx=wx-p.x,ry=wy-p.y,rz=wz-p.z;
       const ux=v.x+w.y*rz-w.z*ry,uy=v.y+w.z*rx-w.x*rz,uz=v.z+w.x*ry-w.y*rx;
-      const speed=ux*ux+uy*uy+uz*uz;
-      if(speed>wallSpeed){wallSpeed=speed;wall=i;wallX=ux;wallY=uy;wallZ=uz;}
+      // A flat facade cannot absorb the full energy of a slab sliding
+      // along it. Project onto the incoming face before computing work.
+      if(bed.active){
+        sx=faceSign(mat[i-1],mat[i+1],dx,ux*dt);
+        sy=faceSign(mat[i-NXZ],mat[i+NXZ],dy-.3*VS,uy*dt);
+        sz=faceSign(mat[i-NX],mat[i+NX],dz,uz*dt);
+        // At edges and corners choose the dominant incoming face. The
+        // cut-plane override below still handles inclined bearing surfaces.
+        const a=-sx*ux,b=-sy*uy,d=-sz*uz;
+        if(a>0||b>0||d>0){
+          if(a>=b&&a>=d)sy=sz=0;
+          else if(b>=d)sx=sz=0;
+          else sx=sy=0;
+        }
+      }
+      const closing=Math.max(0,-(sx*ux+sy*uy+sz*uz));
+      const speed=bed.active?closing*closing:ux*ux+uy*uy+uz*uz;
+      if(speed>wallSpeed){
+        wallSpeed=speed;wall=i;
+        wallX=bed.active?-sx*closing:ux;
+        wallY=bed.active?-sy*closing:uy;
+        wallZ=bed.active?-sz*closing:uz;
+      }
+      if(bed.active&&speed>4){
+        patchX+=cx*speed;patchY+=cy*speed;patchZ+=cz*speed;patchWeight+=speed;
+      }
     }
-    const dx = wx - (cx + .5) * VS, dy = wy - (cy + .5) * VS, dz = wz - (cz + .5) * VS, l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-6;
-    nx += dx / l; ny += dy / l; nz += dz / l; cK[cn] = k; cS[cn] = i; cn++; ax += wx; ay += wy - HALF; az += wz;
+    if(sx||sy||sz){
+      nx+=sx;ny+=sy;nz+=sz;
+    }else{
+      const l=Math.sqrt(dx*dx+dy*dy+dz*dz)+1e-6;
+      nx+=dx/l;ny+=dy/l;nz+=dz/l;
+    }
+    cK[cn]=k;cS[cn]=i;cn++;ax+=wx;ay+=wy-HALF;az+=wz;
     if (wx < bx0) bx0 = wx; if (wx > bx1) bx1 = wx; if (wz < bz0) bz0 = wz; if (wz > bz1) bz1 = wz;
   }
   for (let a = 0; a < on; a++) {   // the other falling bodies it has run into
@@ -960,12 +1000,21 @@ export function stepChunk(c, dt) {
     const duration=seated ? clampv(2.5*VS/Math.max(.01,-vn),TAU,.12) : TAU;
     const F = c.mass * G * Math.max(tN.y, 0) / cnE * WREST + (vn < -1.2 ? (-vn - 1.2) * meff / duration : 0) / ce;
     const stable = (!seated || tN.y>.98) && p.x > bx0 - VS && p.x < bx1 + VS && p.z > bz0 - VS && p.z < bz1 + VS;
+    // Centre the load on the compression patch, never the first sampled
+    // corner. Require a real contact near the centroid before removing
+    // cells so disconnected patches cannot crush an untouched wall.
+    let mid=-1,centred=false;
+    if(patchWeight>0){
+      patchX/=patchWeight;patchY/=patchWeight;patchZ/=patchWeight;
+      mid=idx(Math.round(patchX),Math.round(patchY),Math.round(patchZ));
+    }
     let remaining = 0, resist = 0, nk = 0, broke = 0, friction = 0;
     chunkMatCnt.fill(0);
     for (let j = 0; j < cn; j++) {
       const s = cS[j], k = cK[j], rnd = .6 + .8 * hash3(s, k, c.M[k]);
       if (s >= 0) {
         const ms = mat[s];
+        if(s===mid&&ms&&!LOOSE[ms])centred=true;
         if (ms) {
           if (F > cap(ms) * (.6 + .8 * hash3(s, 5, 9))) {
             resist += cap(ms); broke++; chunkMatCnt[ms]++;
@@ -982,7 +1031,8 @@ export function stepChunk(c, dt) {
       if(-vn>2 && broke>=4)puff(tP.x,tP.y,tP.z,Math.min(12,broke),1.4,1.3);
     }else if(!seated && wall>=0 && wallSpeed>4){
       const work=.5*Math.min(c.mass,meff*2)*wallSpeed;
-      crushZone(c,(wall%NX+.5)*VS,(Math.floor(wall/W.NXZ)+.5)*VS,((Math.floor(wall/NX)%NZ)+.5)*VS,wallX,wallY,wallZ,work);
+      const x=centred?patchX:wall%NX,y=centred?patchY:Math.floor(wall/NXZ),z=centred?patchZ:Math.floor(wall/NX)%NZ;
+      crushZone(c,(x+.5)*VS,(y+.5)*VS,(z+.5)*VS,wallX,wallY,wallZ,work);
     }
     if (vn < 0) {
       // Suppress micro-bounces at rest and dissipate impact energy in crushed cells.
