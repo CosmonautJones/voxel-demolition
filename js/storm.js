@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import {VS,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
+import {VS,HP0,STEEL,CONC,WOOD,GLASS,BRICK,RUB} from './constants.js';
 import {B,put} from './buildings.js';
-import {W,idx,rayLong,damageSphere} from './world.js';
-import {camera,scene,stressU,skyCube,R,renderer} from './render.js';
+import {W,idx,addVox,delVox,rayLong,damageSphere} from './world.js';
+import {camera,scene,stressU,skyCube,R,renderer,wetView,nightU} from './render.js';
 import {chunks,collapse,solve} from './physics.js';
 import {puff} from './fx.js';
 import {boom,playGroan,tone} from './audio.js';
@@ -22,9 +22,47 @@ export function clearStorm(){
   if(parcels.length){
     skyCube.position.set(0,0,0);skyCube.update(renderer,scene);
   }
+  wetView.enabled.value=0;
   probeAge=0;parcels.length=0;
   scene.remove(flash,bolts);bolts.clear();stressU.value=0;
   Object.assign(storm,{cx:32,cz:32,cy:10,angle:.33,range:1,tilt:.53,shake:0,light:0,down:0,turn:0});
+}
+// Fixture colors survive the same voxel snapshots as the rest of the building.
+function fixture(x,y,z,warm){
+  const cell=idx(x+B.PX,y,z+B.PZ);
+  if(W.mat[cell])delVox(cell);
+  addVox(cell,GLASS,HP0[GLASS],warm ? .98 : .05,.87,warm ? .16 : .95);
+}
+function finishTower(i,w,h,roof){
+  const warm=i%3===0||i%5===2, top=roof+(i%2?4:7);
+  if(h>=9)fixture(5,roof+17,6,true);
+  for(let x=5;x<w-5;x++){
+    if(i%3!==2)fixture(x,top-1,w-6,warm);
+    if(x%2===0)put(x,top+1,w-8,STEEL,.36);
+  }
+  // Vent housings, roof screens and alternating setbacks.
+  for(const x of [2,w-4])for(let z=3;z<w-3;z+=4){
+    for(let a=0;a<2;a++)for(let b=0;b<3;b++){
+      put(x+a,roof+1,z+b,CONC,.53);
+      put(x+a,roof+2,z+b,STEEL,b===1 ? .26 : 1);
+    }
+  }
+  for(let a=1;a<w-1;a++){
+    if(i%3===1)fixture(a,roof+4,w-1,warm);
+    if(i%3===2)for(const x of [0,w-1]){
+      const ht=Math.min(8,Math.floor((w-a)*.55));
+      for(let y=1;y<=ht;y++)put(x,roof+y,a,STEEL,.84);
+      fixture(x,roof+ht+1,a,warm);
+    }
+  }
+  for(let f=2;f<h;f+=4){
+    const y=5+11*f;
+    for(let a=1;a<w-1;a++){
+      put(a,y,w,STEEL,.54);
+      if(a%4!==0)fixture(a,y+1,w,warm);
+      if(i%2===0)put(w,y,a,CONC,.84);
+    }
+  }
 }
 export function buildCity(skip=false){
   scene.add(flash,bolts);flash.intensity=0;
@@ -64,6 +102,7 @@ export function buildCity(skip=false){
     if(i%3===1)for(let x=0;x<w;x++)for(let y=1;y<=4;y++){
       put(x,roof+y,0,STEEL);put(x,roof+y,w-1,STEEL);
     }
+    finishTower(i,w,h,roof);
   }
   if(!skip)buildStreets();
 }
@@ -106,6 +145,29 @@ function buildStreets(){
       }
       put(x+i,h,z+j,side||front?STEEL:CONC);
       if(j===9)for(let k=1;k<=3;k++)put(x+i,h-2,z+j+k,STEEL);
+    }
+    for(let j=-6;j<=6;j++)if(j!==0)fixture(x+j,h-1,z+9,x%3===1);
+  }
+  B.paint=[.28,.35,.4];
+  for(const x of [51,99,147,195,243])for(const z of [77,125,173,221,269]){
+    for(let y=0;y<=17;y++)put(x,y,z,STEEL);
+    for(let j=1;j<=3;j++){
+      put(x,17,z+j,STEEL);
+      fixture(x,16,z+j,true);
+    }
+  }
+  // Parked vehicles around the outer boulevards, fully destructible.
+  for(const z of [23,285])for(const x of [49,105,161,202,250]){
+    B.paint=palette[(x+z)%5];
+    for(let a=0;a<12;a++)for(let b=0;b<6;b++){
+      if((a===2||a===9)&&(b===0||b===5))for(let y=0;y<7;y++)put(x+a,y,z+b,CONC,.12);
+      put(x+a,7,z+b,STEEL);
+      put(x+a,8,z+b,STEEL);
+      if(a>=3&&a<=8){
+        put(x+a,9,z+b,a===5?STEEL:GLASS,.38);
+        put(x+a,10,z+b,STEEL);
+      }
+      if((a===0||a===11)&&(b===1||b===4))fixture(x+a,8,z+b,a===0);
     }
   }
 }
@@ -205,28 +267,65 @@ export function cityView(dt,city=true){
 const reflected=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),180);
 reflected.layers.set(1);reflected.frustumCulled=false;
 const proxy=new THREE.Object3D(),toneColor=new THREE.Color();
-let probeAge=0;
+// Reuse the cube probe's sparse geometry for a low resolution planar reflection.
+const mirrorCam=new THREE.PerspectiveCamera(),look=new THREE.Vector3();
+mirrorCam.layers.set(1);
+let reflection,probeAge=0;
+reflected.material.onBeforeCompile=s=>{
+  s.uniforms.uNight=nightU;
+  s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
+    varying vec3 proxyPos;`).replace('#include <project_vertex>',`#include <project_vertex>
+    proxyPos=(instanceMatrix*vec4(transformed,1.)).xyz;`);
+  s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec3 proxyPos;
+    uniform float uNight;`).replace('#include <opaque_fragment>',`
+    float lane=proxyPos.x+proxyPos.z, floorId=(proxyPos.y-1.)/2.2;
+    float id=fract(sin(floor(lane)*13.+floor(floorId)*3.71)*2315.);
+    float light=step(.5,id)*step(.28,fract(lane))*step(.38,fract(floorId));
+    outgoingLight=outgoingLight*.26+light*uNight*(id>.76?vec3(.24,.63,1.):vec3(1.,.58,.22));
+    #include <opaque_fragment>`);
+};
+function reflectRoad(){
+  wetView.enabled.value=S.glowOn?1:0;
+  if(!S.glowOn)return;
+  if(!reflection){
+    reflection=new THREE.WebGLRenderTarget(448,256);
+    wetView.image.value=reflection.texture;
+  }
+  mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
+  mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  mirrorCam.position.copy(camera.position);mirrorCam.position.y=2.02-camera.position.y;
+  camera.getWorldDirection(look);look.y*=-1;
+  mirrorCam.up.set(0,-1,0);mirrorCam.lookAt(look.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+  wetView.matrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+  const target=renderer.getRenderTarget();
+  renderer.setRenderTarget(reflection);renderer.clear();renderer.render(scene,mirrorCam);
+  renderer.setRenderTarget(target);
+}
 export function reflectCity(dt){
   probeAge-=dt;
-  if(probeAge>0)return;
-  probeAge=.8;
-  let count=0;
-  for(const b of parcels){
-    let h=b.roof;
-    for(;h>5;h-=11)if(W.mat[idx(b.x,h,b.z)]||W.mat[idx(b.x-5,h,b.z-4)])break;
-    if(h<=5)continue;
-    proxy.position.set(b.x*VS,h*VS/2,b.z*VS);
-    proxy.scale.set(b.w*VS,h*VS,b.w*VS);proxy.rotation.set(0,0,0);proxy.updateMatrix();
-    reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.085,.105,.17));
+  scene.add(reflected);
+  if(probeAge<=0){
+    probeAge=.55;
+    let count=0;
+    for(const b of parcels){
+      let h=b.roof;
+      for(;h>5;h-=11)if(W.mat[idx(b.x,h,b.z)]||W.mat[idx(b.x-5,h,b.z-4)])break;
+      if(h<=5)continue;
+      proxy.position.set(b.x*VS,h*VS/2,b.z*VS);
+      proxy.scale.set(b.w*VS,h*VS,b.w*VS);proxy.rotation.set(0,0,0);proxy.updateMatrix();
+      reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.085,.105,.17));
+    }
+    for(const c of chunks){
+      if(c.dead||c.n<350||count>=180)continue;
+      proxy.position.copy(c.mesh.position);proxy.quaternion.copy(c.mesh.quaternion);
+      proxy.scale.set(Math.min(3,c.r),c.r*1.5,Math.min(3,c.r));proxy.updateMatrix();
+      reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.18,.14,.13));
+    }
+    reflected.count=count;reflected.instanceMatrix.needsUpdate=true;
+    if(reflected.instanceColor)reflected.instanceColor.needsUpdate=true;
+    skyCube.position.set(36.7,9,36.7);
+    skyCube.update(renderer,scene);
   }
-  for(const c of chunks){
-    if(c.dead||c.n<350||count>=180)continue;
-    proxy.position.copy(c.mesh.position);proxy.quaternion.copy(c.mesh.quaternion);
-    proxy.scale.set(Math.min(3,c.r),c.r*1.5,Math.min(3,c.r));proxy.updateMatrix();
-    reflected.setMatrixAt(count,proxy.matrix);reflected.setColorAt(count++,toneColor.setRGB(.18,.14,.13));
-  }
-  reflected.count=count;reflected.instanceMatrix.needsUpdate=true;
-  if(reflected.instanceColor)reflected.instanceColor.needsUpdate=true;
-  skyCube.position.set(36.7,9,36.7);scene.add(reflected);
-  skyCube.update(renderer,scene);scene.remove(reflected);
+  reflectRoad();scene.remove(reflected);
 }

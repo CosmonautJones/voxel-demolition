@@ -1,4 +1,5 @@
 import {bed,streetMode,updateStreet} from './street.js';
+const stormLots = [[54,102,150,198,246],20];
 import { rift, initRift, buildRift, stepRift } from './rift.js';
 // ───────────────────────── entry point: hook wiring, reset, main loop, boot, window.DEMO
 import {
@@ -10,7 +11,7 @@ import {
 } from './state.js';
 import {
   renderer, scene, camera, vmScene, vmCam, hemi, sun, roads, paintRoads,
-  placeSun, setTod, setEnv, initPost, stressU, nightU, R,
+  placeSun, setTod, setEnv, initPost, stressU, nightU, architectureU, R,
 } from './render.js';
 import { applyVolume, audioInit, setEngGain, playGroan, getAudioInfo, loop, music, setEar } from './audio.js';
 import {
@@ -86,6 +87,7 @@ function applyGravity() {
   setGravity((free && { Earth: 9.81, Mars: 3.71, Moon: 1.62 }[S.gravity]) || site.gravity || 9.81);
 }
 function reset() {
+  architectureU.value = rift.on ? (rift.city ? 1 : 2) : 0;
   streetMode(rift.on && rift.city); clearCollapse(); applyGravity();
   S.played = false; S.recN = S.recI = S.hot = S.recT = 0;
   acc = fpsN = fpsT = cpuMs = slowN = fastN = R.slowG = 0;
@@ -122,7 +124,7 @@ function reset() {
   { const t = SCENES[S.level].tod;   // a site with an hour of its own takes it on arrival and gives yours back when you leave
     if (t != null) { if (S.todWas == null) S.todWas = S.tod; if (S.todSite !== S.level) setTod(t); } else if (S.todWas != null) { setTod(S.todWas); S.todWas = null; }
     S.todSite = S.level; }
-  { const rd = bed.active ? [[54,102,150,198,246],20] : SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
+  { const rd = bed.active ? stormLots : SCENES[S.level].lots || (wide ? [LOT, LOTW] : null);   // streets: the city's own, or the ones a larger site brings with it
     if (rd && S.roadKey !== rd[0]) { S.roadKey = rd[0]; paintRoads(rd[0], rd[1], W.NX); }
     roads.visible = !!rd; roads.scale.setScalar(W.NX / 320); roads.position.set(W.CX, .01, W.CZ); }
   applyShadows();

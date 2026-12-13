@@ -51,7 +51,13 @@ export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), ne
       vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,uSun),0.);
       vec3 c=mix(uHor,uZen,pow(h,.48));
       c+=uHalo*(pow(s,5.)*.22+pow(s,60.)*.7);
-      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);float cl=vn(q)*.55+vn(q*2.3+7.)*.3+vn(q*5.1+3.)*.15;cl=smoothstep(.5,.8,cl)*smoothstep(.02,.22,n.y);c=mix(c,uCloud+uHalo*.5*pow(s,3.),cl*.8*(1.-uMoon));}
+      if(n.y>.02){vec2 q=n.xz/(n.y+.14)*1.5;c+=vec3(1.7)*uStar*step(.9988,h2(floor(q*95.)))*smoothstep(.04,.3,n.y);if(uMoon<.5){
+        q*=vec2(.89,1.7);
+        float cl=vn(q)*.46+vn(q*2.3+7.)*.29+vn(q*5.1+3.)*.16+vn(q*12.7)*.09;
+        float rim=smoothstep(.43,.54,cl)*(1.-smoothstep(.54,.66,cl));
+        vec3 bank=mix(uCloud,uZen,.55*smoothstep(.5,.76,cl))+uHalo*(.14+rim)*pow(s,3.);
+        c=mix(c,bank,smoothstep(.41,.65,cl)*smoothstep(.02,.22,n.y)*.86);
+      }}
       c+=uDisc*smoothstep(.9993,.9997,s);
       if(uMoon>.5){
         // Intersect the view ray with Earth so its normals and the Sun share world space.
@@ -102,13 +108,22 @@ let ground, paveTex;
   // uSt: the middle of that grid (x, z), how far out the towers were cleared, and whether this ground has streets at all (sand has none)
   const stU = { value: new THREE.Vector4(CX0, CZ0, 0, 1) };
   m.material.onBeforeCompile = s => {
-    s.uniforms.uSt = stU;
+    s.uniforms.uSt = stU; s.uniforms.uDistrict=architectureU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;uniform vec4 uSt;uniform float uDistrict;float dsH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float dsN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dsH(i),dsH(i+vec2(1.,0.)),f.x),mix(dsH(i+vec2(0.,1.)),dsH(i+vec2(1.,1.)),f.x),f.y);}').replace('#include <map_fragment>', `#include <map_fragment>
 {vec2 sp=vWp.xz-uSt.xy,sd=abs(fract(sp/34.)-.5)*34.;float sm=min(sd.x,sd.y),sM=max(sd.x,sd.y),fw=fwidth(sm)+.001;
 float stOn=uSt.w*step(48.,max(abs(sp.x),abs(sp.y)))*step(uSt.z,length(sp)),road=stOn*(1.-smoothstep(2.6-fw,2.6+fw,sm)),kerb=stOn*(1.-smoothstep(3.-fw,3.+fw,sm))*(1.-road);
 float stFar=1.-smoothstep(90.,200.,distance(vWp.xz,cameraPosition.xz)),dash=road*stFar*(1.-smoothstep(.1-fw,.1+fw,sm))*step(.5,fract((sd.x<sd.y?sp.y:sp.x)/5.))*step(3.4,sM);
 diffuseColor.rgb=mix(diffuseColor.rgb*mix(1.,.6,kerb),mix(vec3(.036,.038,.043),vec3(.62,.58,.44),dash),road);
+if(uDistrict==1.){
+  float radius=max(abs(sp.x),abs(sp.y));
+  float ring=abs(radius-39.);
+  float line=1.-smoothstep(.06,.12+fw,ring);
+  float stripe=step(.5,fract((sp.x+sp.y)/4.));
+  float edge=1.-smoothstep(.05,.11+fw,abs(ring-3.7));
+  vec3 asphalt=mix(vec3(.035,.04,.054),vec3(.53,.41,.21),max(line*stripe,edge*.5));
+  diffuseColor.rgb=mix(diffuseColor.rgb,asphalt,1.-smoothstep(4.2,4.4,ring));
+}
 if(uSt.w<.5){float dn=dsN(vWp.xz*.018)*.6+dsN(vWp.xz*.06+7.)*.3+dsN(vWp.xz*.25+19.)*.1,rip=dsN(vec2(vWp.x*.012+vWp.z*.004,vWp.z*.11));   // open sand: broad light and dark drifts, and long streaks the wind has combed
 diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,.95,.8),smoothstep(.45,.75,rip)*.5);}}`);
   };
@@ -117,13 +132,66 @@ diffuseColor.rgb*=.66+.62*dn;diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.
 
 export const roads = new THREE.Mesh(new THREE.PlaneGeometry(NX0 * VS, NZ0 * VS), new THREE.MeshStandardMaterial({ roughness: 0.9 }));
 roads.rotation.x = -Math.PI / 2; roads.position.set(CX0, 0.01, CZ0); roads.receiveShadow = true; roads.visible = false; scene.add(roads);
+// Only wet asphalt reflects the district. Excavated surfaces and paving stay matte.
+export const wetView={image:{value:null},matrix:{value:new THREE.Matrix4()},enabled:{value:0}};
+roads.material.onBeforeCompile=s=>{
+  Object.assign(s.uniforms,{uWet:wetView.enabled,uMirror:wetView.image,uReflect:wetView.matrix});
+  s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
+    varying vec3 pavement;`).replace('#include <project_vertex>',`#include <project_vertex>
+    pavement=(modelMatrix*vec4(transformed,1.)).xyz;`);
+  s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec3 pavement;
+    uniform sampler2D uMirror;
+    uniform mat4 uReflect;
+    uniform float uWet;
+    float tar(vec2 pt){
+      vec2 i=floor(pt),f=fract(pt);
+      f=f*f*(3.-2.*f);
+      vec4 a=fract(sin(dot(i,vec2(73.17,51.13))+vec4(0.,73.17,51.13,124.3))*1753.3);
+      return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y);
+    }`).replace('#include <opaque_fragment>',`
+    if(uWet>.5){
+      vec4 clip=uReflect*vec4(pavement,1.);
+      vec2 uvp=clip.xy/max(.01,clip.w)*.5+.5;
+      vec2 p=pavement.xz;
+      float ripples=(tar(p*17.)-.5)*.83+(tar(p*6.5)-.5)*.4;
+      float puddle=smoothstep(.28,.79,tar(p*.83)+ripples*.32);
+      float wet=(.06+.44*puddle)*(1.-smoothstep(.018,.16,abs(pavement.y-1.01)));
+      wet*=1.-smoothstep(.047,.14,diffuseColor.g);
+      vec3 view=normalize(cameraPosition-pavement);
+      float fresnel=pow(1.-abs(view.y),3.);
+      vec3 mirror=texture2D(uMirror,uvp+vec2(.002,.021)*ripples).rgb;
+      outgoingLight+=mirror*wet*(.23+.71*fresnel);
+    }
+    #include <opaque_fragment>`);
+};
 export function paintRoads(lots, lotW, nx = NX0) {   // asphalt, lane dashes down each street, kerbed paving under every lot
-  const sz = 1024, k = sz / nx, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
+  const sz = nx===320 ? 2048 : 1024, k = sz / nx, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
   g.fillStyle = '#34363a'; g.fillRect(0, 0, sz, sz);
   for (let i = 0; i < 26000; i++) { const v = 40 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v},${v + 3},.3)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
   const mids = [lots[0] / 2]; for (let i = 0; i < lots.length; i++) mids.push(lots[i] + lotW + (i + 1 < lots.length ? (lots[i + 1] - lots[i] - lotW) / 2 : (nx - lots[i] - lotW) / 2));
-  g.fillStyle = '#d8d2b8';
-  for (const m of mids) for (let t = 4; t < nx; t += 14) { g.fillRect(t * k, m * k - 1.5, 7 * k, 3); g.fillRect(m * k - 1.5, t * k, 3, 7 * k); }
+  g.scale(k,k);
+  for(let axis=0;axis<2;axis++){
+    for(const m of mids){
+      for(let t=1;t<nx;t+=7){
+        if(mids.some(v=>Math.abs(v-t-1.6)<10))continue;
+        g.fillStyle='#cfa45c';
+        for(const side of [-1,1])g.fillRect(t,m+side*.48-.16,3.6,.32);
+        g.fillStyle='#939699';
+        for(const side of [-1,1])g.fillRect(t,m+side*8,6.9,.21);
+      }
+      for(const n of mids)for(const sign of [-1,1]){
+        g.fillStyle='#c3c2b9';
+        for(let j=-6;j<=6;j+=2)g.fillRect(n+sign*10-1.45,m+j-.52,2.9,1.04);
+        g.fillRect(n+sign*12.5,m+(sign>0?-7:0),.48,7);
+        g.fillStyle='#20242c';
+        g.beginPath();g.arc(n+sign*15,m+5,.82,0,Math.PI*2);g.fill();
+        g.strokeStyle='#656567';g.lineWidth=.11;g.stroke();
+      }
+    }
+    g.transform(0,1,1,0,0,0);
+  }
+  g.setTransform(1,0,0,1,0,0);
   for (const lx of lots) for (const lz of lots) {
     g.fillStyle = '#5d5f5c'; g.fillRect((lx - 4) * k, (lz - 4) * k, (lotW + 8) * k, (lotW + 8) * k);
     g.fillStyle = '#8f918a'; g.fillRect((lx - 3) * k, (lz - 3) * k, (lotW + 6) * k, (lotW + 6) * k);
@@ -149,8 +217,31 @@ export const SKY = [], nightU = { value: 0 };
   skyMat.onBeforeCompile = s => {
     s.uniforms.uNight = nightU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvNw=normal;vWp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;varying vec3 vNw;uniform float uNight;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat su=abs(vNw.x)>.5?vWp.z:vWp.x;float wm=step(.4,fract(vWp.y/3.2))*step(.32,fract(su/1.7))*step(abs(vNw.y),.5);diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.48,.6),wm);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.,.7,.34)*wm*uNight*step(.42,fract(sin(dot(floor(vec2(su/1.7,vWp.y/3.2))+floor(vWp.xz/40.),vec2(12.9898,78.233)))*43758.5453));');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWp,vNw;
+      uniform float uNight;
+      float roomHash(vec2 p){
+        vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }`).replace('#include <color_fragment>', `#include <color_fragment>
+      float face=dot(abs(vNw.xz),vWp.xz);
+      float id=roomHash(vec2(floor(face*10.+.5),7.));
+      vec2 bay=vec2(dot(abs(vNw.zx),vWp.xz)/(1.1+.9*id),vWp.y/2.55);
+      vec2 edge=abs(fract(bay)-.5),aa=max(fwidth(bay)*.5,vec2(.005));
+      vec2 pane=1.-smoothstep(vec2(.43,.32)-aa,vec2(.43,.32)+aa,edge);
+      float wm=pane.x*pane.y*(1.-abs(vNw.y));
+      diffuseColor.rgb*=mix(vec3(.49,.54,.69),vec3(.055,.11,.2),wm);
+      float office=roomHash(floor(bay*vec2(.36,1.))+id*43.);
+      float lit=step(.7,office)*(.2+.8*roomHash(floor(bay)+id));
+      lit=mix(lit,.08,smoothstep(.22,1.,aa.x));
+      `).replace('#include <opaque_fragment>',`
+      outgoingLight+=mix(vec3(.29,.56,.94),vec3(1.,.52,.21),step(.35,id))*wm*uNight*lit*.68;
+      float haze=1.-exp(-max(0.,distance(cameraPosition,vWp)-30.)*.005);
+      vec3 air=mix(vec3(.48,.62,.78),vec3(.43,.23,.21),smoothstep(.1,.89,uNight));
+      air=mix(air,vec3(.026,.043,.095),smoothstep(.91,1.7,uNight));
+      outgoingLight=mix(outgoingLight,air,haze);
+      #include <opaque_fragment>`);
   };
   const sky = new THREE.InstancedMesh(g, skyMat, list.length / 5);
   for (let i = 0, k = 0; i < list.length; i += 5, k++) {
@@ -290,7 +381,9 @@ if(uStressOn>.5){
 };
 export const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true, envMapIntensity: 1.5 });
 // lit windows are not all alike: by storey, and along each front, some are dark and the rest differ in strength and in warmth. A block's own tint decides the rest: glass darker than plain (a car's, or sooted) is never lit, brighter (a lamp's) always is
+export const architectureU={value:0};
 glassMat.onBeforeCompile = s => {
+  s.uniforms.uSite=architectureU;
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;').replace('#include <project_vertex>', `#include <project_vertex>
   vec4 gw=vec4(transformed,1.);
   #ifdef USE_INSTANCING
@@ -299,14 +392,29 @@ glassMat.onBeforeCompile = s => {
   vGW=(modelMatrix*gw).xyz;`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vGW;
+uniform float uSite;
 float gwH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float gwN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gwH(i),gwH(i+vec2(1.,0.)),f.x),mix(gwH(i+vec2(0.,1.)),gwH(i+vec2(1.,1.)),f.x),f.y);}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   {
-    float fl=floor(vGW.y/3.),k=gwH(vec2(fl,7.3));   // a storey is 3 m
-    vec2 q=vGW.xz*.3+k*61.;
-    float n=gwN(q),on=smoothstep(.38,.5,n),lvl=.55+.75*gwN(q*.37+11.),warm=gwN(q*.21+31.);
-    float tint=vColor.g/.52;   // plain glass is .52 green
-    totalEmissiveRadiance*=mix(mix(.04,lvl,on)*mix(vec3(.75,1.05,1.7),vec3(1.),smoothstep(.25,.45,warm)),vec3(1.),smoothstep(1.08,1.18,tint))*smoothstep(.6,.85,tint);
+    float level=uSite==1.?(vGW.y-1.)/2.2:vGW.y/(uSite==2.?2.4:3.);
+    float fl=floor(level), t=fract(level);
+    vec2 cell=floor(vGW.xz*.64+fl*.13);
+    float occupancy=gwH(cell+fl*17.1);
+    float warm=gwH(floor(cell*.5)+fl*.37);
+    float tint=vColor.g/.52;
+    vec3 lamp=mix(vec3(.24,.61,1.),vec3(1.,.55,.21),step(.48,warm));
+    float u=(vGW.x+vGW.z)*1.25;
+    float frame=smoothstep(.015,.045+min(.08,fwidth(u)*.25),abs(fract(u)-.5));
+    float strip=1.-smoothstep(.012,.046+fwidth(t)*.25,abs(t-.78));
+    float blind=step(.73,gwH(cell-fl))*smoothstep(.46,.51,t);
+    float office=step(.47,occupancy)*(.23+occupancy*.37)*(.28+.72*smoothstep(.19,.55,t));
+    office*=1.-blind*.73;
+    float night=totalEmissiveRadiance.r;
+    totalEmissiveRadiance=night*lamp*frame*office*(1.+strip*4.)*smoothstep(.6,.85,tint);
+    diffuseColor.rgb*=mix(vec3(.045,.12,.22),vec3(.27,.46,.66),frame);
+    diffuseColor.a=.72;
+    if(tint>1.15)totalEmissiveRadiance=vec3(1.,.55,.18)*(.5+night*3.);
+    if(uSite==1. && vColor.g>.78)totalEmissiveRadiance=vColor.r>.65?vec3(3.3,.84,.14):vec3(.05,1.34,2.6);
   }`);
 };
 export const waterMat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.66, depthWrite: false, flatShading: true });
@@ -354,7 +462,7 @@ export async function initPost() {
     R.postGrade = new H.ShaderPass({
       uniforms: { tDiffuse: { value: null }, uT: { value: 0 } },
       vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader: 'uniform sampler2D tDiffuse;uniform float uT;varying vec2 vUv;void main(){vec2 d=vUv-.5;float r=dot(d,d)*.011;vec3 c=vec3(texture2D(tDiffuse,vUv+d*r).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-d*r).b);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.1);c+=(fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453)-.5)*.02;gl_FragColor=vec4(c,1.);}'
+      fragmentShader: 'uniform sampler2D tDiffuse;uniform float uT;varying vec2 vUv;void main(){vec2 d=vUv-.5;float r=dot(d,d)*.0016;vec3 c=vec3(texture2D(tDiffuse,vUv+d*r).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-d*r).b);c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.1);c+=(fract(sin(dot(gl_FragCoord.xy+uT,vec2(12.9898,78.233)))*43758.5453)-.5)*.008;c*=1.-.34*dot(d,d);gl_FragColor=vec4(c,1.);}'
     });
     P.addPass(R.postGrade);
     R.post = P; hooks.resize();

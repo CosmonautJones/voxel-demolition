@@ -45,7 +45,7 @@ export const CARS = [[.78, .1, .08], [.1, .25, .6], [.85, .85, .87], [.12, .12, 
 // Time of day presets: sun/moon, sky light, haze, exposure, linear sky colours, stars, lit windows
 export const TOD = [
   { name: 'Afternoon', dir: [-26, 27, -21], sun: [0xffe2bd, 3.3], hemi: [0xc8dcff, 0x9a8a74, 1.75], fog: 0xcdd5d9, exp: 1.16, hor: [.62, .66, .68], zen: [.035, .15, .58], halo: [1, .62, .3], cloud: [.9, .88, .84], disc: [9, 7, 4.5], star: 0, win: 0 },
-  { name: 'Dusk', dir: [-40, 9, -24], sun: [0xff9a55, 3], hemi: [0x9a96d6, 0x5e4a3c, 1.3], fog: 0xdc9d76, exp: 1.14, hor: [.95, .4, .13], zen: [.05, .06, .26], halo: [1.2, .5, .15], cloud: [.7, .36, .28], disc: [10, 5, 2], star: .25, win: .9 },
+  { name: 'Dusk', dir: [-40, 9, -24], sun: [0xffa568, 4.2], hemi: [0xabc5ff, 0x897263, 1.72], fog: 0xdc9d76, exp: 1.14, hor: [.95, .4, .13], zen: [.05, .06, .26], halo: [1.2, .5, .15], cloud: [.7, .36, .28], disc: [10, 5, 2], star: .25, win: .9 },
   { name: 'Night', dir: [-20, 30, -18], sun: [0x9db4ff, .75], hemi: [0x3a4c86, 0x18161e, .8], fog: 0x0c1222, exp: 1.32, hor: [.03, .045, .09], zen: [.004, .008, .03], halo: [.22, .27, .4], cloud: [.05, .06, .09], disc: [2.4, 2.5, 2.7], star: 1, win: 1.7 },
 ];
 

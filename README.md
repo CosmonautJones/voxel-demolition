@@ -6,11 +6,15 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Storm
 
-[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=74#storm) | [Watch gameplay](shots/storm.mp4)
+[Play Storm](https://cosmonautjones.github.io/voxel-demolition/?build=75#storm) | [Watch gameplay](shots/storm.mp4)
 
-![A chain collapse in Storm](shots/storm.jpg)
+![The Storm district at dusk](shots/district.jpg)
 
-Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 316,097 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. The distant skyline is scenery.
+Tap a tower to call down lightning or drag a cut through several buildings. Watch the first tower tip into its neighbors. The playable district contains 25 towers, 20 low-rise shops and three elevated roads, totaling 324,666 voxels. Each road has independent spans that can break away. Lightning damages the surface you hit and a short channel behind it. A roof hit can leave the rest standing. Target an exposed corner to load the remaining columns. Parked cars, lamps, illuminated ledges and rooftop vents can all break away. The distant skyline is scenery.
+
+![Looking down a wet avenue below an elevated crossing](shots/avenue.jpg)
+
+With glow enabled, Storm reflects the sky and simplified shapes of towers and falling sections on wet asphalt. The reflection camera follows your view. Building silhouettes refresh every 0.55 seconds of simulation time to limit rendering cost. Replay uses the most recent silhouettes.
 
 - Press P or Escape to pause Storm or Rift, or use the pause button. You can resume, restart or return to the menu. Switching tabs pauses a run automatically.
 - In Storm and Rift, toggle Orbit with C or the on-screen button, then select Aim to return. You can also right-drag to orbit, use WASD to move and Q/E to lower or raise your view. Shift-drag to pan and scroll to zoom. On touchscreens, pan and pinch with two fingers. Home or the house button resets the view without restarting.
@@ -22,7 +26,7 @@ The solver approximates structural loads and limits active fragments for perform
 
 ## Rift
 
-[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=74#rift) · [Watch a real run](shots/rift.mp4)
+[Play Rift](https://cosmonautjones.github.io/voxel-demolition/?build=75#rift) · [Watch a real run](shots/rift.mp4)
 
 Drag across the towers to slice them. A cut removes material without launching it sideways. Reversing the same stroke leaves the same initial motion in both Rift and Storm. You have three cuts and 12 simulation seconds from the first hit. Time slows while you aim, so try cutting a tumbling section at a new angle. Clear 80% of the solid blocks above four metres to win. Glass is excluded and airborne sections still count against your score until they drop. Personal bests stay in this browser.
 

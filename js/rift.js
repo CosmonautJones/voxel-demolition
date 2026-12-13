@@ -355,6 +355,7 @@ export function stepRift(dt,world){
   if(rift.paused){
     if(!S.shadowDirty)return false;
     cityView(0,rift.city);
+    if(rift.city)reflectCity(0);
     return true;
   }
   if(held.size&&(!origin||navigation||film.on)){
@@ -371,7 +372,7 @@ export function stepRift(dt,world){
     $('riftBest').textContent='Replay  /  '+frame.time.toFixed(1)+' s';
     $('riftTime').textContent=frame.meta.down+' / 25';
     $('riftScore').textContent=frame.meta.score+'%';
-    cityView(dt);return true;
+    cityView(dt);reflectCity(0);return true;
   }
   // The guide is a DOM overlay. Idle and completed scenes only need a frame
   // on entry or resize, even when the player is lining up the first swipe.
