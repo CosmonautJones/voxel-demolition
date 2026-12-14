@@ -356,37 +356,17 @@ if (S.glowOn) initPost();
 setTod(S.tod); S.torch = S.tod === 2;
 if (S.menuTab === 'camp') { let k = 0; while (k < CAMP.length - 1 && S.stars[k] > 0) k++; setMission(k); } else if (S.menuTab === 'sk') setSkirmish(); else if (S.menuTab === 'act') setActivity(S.act); else setLevel(0);
 initRift(() => setLevel(SCENES.findIndex(s=>s.name==='Cascade')),reset,drawMenu);
-async function enterSpace(universe=false){
-  const lab=universe==='perigee';
-  if(inSpace||rift.on)return;
-  inSpace=true;document.body.classList.add('inSpace');
-  const exit=()=>{
-    inSpace=false;document.body.classList.remove('inSpace');
-    if(['#cosmos','#universe','#perigee'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
-    resize();drawMenu();document.getElementById(lab?'openPerigee':universe?'openUniverse':'openCosmos').focus({preventScroll:true});
-  };
-  try{
-    if(lab){
-      const {openPerigee}=await import('./perigee.js');
-      openPerigee(exit);return;
-    }
-    if(universe){
-      const {openUniverse}=await import('./universe.js');
-      openUniverse(exit);return;
-    }
-    const {openCosmos}=await import('./cosmos.js');openCosmos(exit,(name,resume)=>{
+import {setupSpace} from './space.js';
+setupSpace({
+  begin(){inSpace=true;document.body.classList.add('inSpace');},
+  end(){inSpace=false;document.body.classList.remove('inSpace');resize();drawMenu();},
+  relay(name,resume){
     inSpace=false;document.body.classList.remove('inSpace');
     rift.relay(name,()=>{
       inSpace=true;document.body.classList.add('inSpace');resume();
     });
-  });}catch(err){exit();throw err;}
-}
-document.getElementById('openPerigee').onclick=()=>enterSpace('perigee');
-if(location.hash==='#perigee')enterSpace('perigee');
-document.getElementById('openCosmos').onclick=()=>enterSpace();
-document.getElementById('openUniverse').onclick=()=>enterSpace(true);
-if(location.hash==='#universe')enterSpace(true);
-if(location.hash==='#cosmos')enterSpace();
+  }
+});
 if (location.hash.startsWith('#lot=')) sandRead(location.hash.slice(5)).then(a => {   // a shared Sandbox lot in the address: it is asked for before it takes the place of the one kept here
   history.replaceState(null, '', location.pathname + location.search);
   if (!a) { say('THAT LINK DOES NOT HOLD A LOT', 3); return; }

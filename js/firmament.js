@@ -55,14 +55,18 @@ export function firmament(scene){
       }
     }
   }
-  const count=4096,dust=cloud(count,7),vel=new Float32Array(count*3);
+  const count=4096,dust=cloud(count,12),vel=new Float32Array(count*3);
   const {pos,rgba}=dust;
   let last=0,head=0;
   function reset(sim){
-    const core=sim.bodies.find(b=>b.kind==='hole')||sim.bodies[0];
+    const local=!sim.bodies.some(b=>b.name==='Umbra');
+    disk.mesh.visible=!local;
+    dust.mesh.visible=true;
     const visitor=sim.bodies.find(b=>b.name==='Penumbra');
+    const core=sim.bodies.find(b=>b.kind==='hole')||sim.bodies[0];
     last=sim.time;
     for(let i=0;i<count;i++){
+      if(local){pos.set([0,0,0],3*i);vel.set([0,0,0],3*i);rgba.set([0,0,0,0],4*i);continue;}
       if(visitor&&i%2){
         const a=rng()*tau,r=80+rng()*1350,v=Math.sqrt(visitor.m/r);
         pos.set([visitor.x+Math.cos(a)*r,visitor.y-.69*Math.sin(a)*r,visitor.z+.725*Math.sin(a)*r],3*i);
@@ -85,11 +89,23 @@ export function firmament(scene){
   let ring=0;
   function burst(event,time){
     const {x,y,z,r}=event;
-    const m=waves[ring++%waves.length];m.position.set(x,y,z);m.visible=true;
-    m.userData={start:time,r};
-    for(let i=0;i<160;i++){
+    const local=!disk.mesh.visible;
+    const m=waves[ring++%waves.length];m.position.set(x,y,z);m.visible=!local;
+    m.userData={start:time,r,event};
+    const escape=Math.sqrt(2*event.m/r);
+    const n=event.kind==='burst'?Math.min(count,Math.ceil(1250*r)):160;
+    for(let i=0;i<n;i++){
       const k=head++%count;
       pos.set([x,y,z],3*k);
+      if(local){
+        const a=rng()*tau,ny=2*rng()-1,q=Math.sqrt(1-ny*ny),nx=Math.cos(a)*q,nz=Math.sin(a)*q;
+        const v=escape*(.39+2.8*rng()**2),d=r*(.1+.9*rng());
+        pos.set([x+nx*d,y+ny*d,z+nz*d],3*k);
+        vel.set([event.vx+nx*v,event.vy+ny*v,event.vz+nz*v],3*k);
+        const size=r*(.011+.12*rng()**3);
+        rgba.set(event.surface==='gas'?[.25,.68,1,size]:[1,.17+.66*rng(),.1,size],4*k);
+        continue;
+      }
       const v=12+rng()*Math.min(250,r*12);
       vel.set([gauss()*v,gauss()*v,gauss()*v],3*k);
       rgba.set([1,.55+rng()*.4,.22,Math.max(.28,r*.63)*rng()+.3],4*k);
@@ -104,12 +120,13 @@ export function firmament(scene){
     for(const c of [sky,disk,veil,dust])c.ratio.value=height;
     for(const m of waves)if(m.visible){
       const t=(sim.time-m.userData.start)/1.65;
+      const e=m.userData.event;
+      m.position.set(e.x+e.vx*t*1.65,e.y+e.vy*t*1.65,e.z+e.vz*t*1.65);
       m.visible=t<1;m.scale.setScalar(m.userData.r*(1+Math.sqrt(Math.max(0,t))*13));
       m.material.opacity=.8*(1-t)**3;m.quaternion.copy(camera.quaternion);
     }
     if(dt>=1/40){
-      const visitor=sim.bodies.find(b=>b.name==='Penumbra');
-    last=sim.time;
+      last=sim.time;
       for(const b of sim.bodies){
         if(b.kind!=='star'&&b.kind!=='hole')continue;
         const soft=b.r*b.r;

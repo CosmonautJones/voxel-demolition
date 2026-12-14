@@ -3,6 +3,7 @@ import {renderer} from './render.js';
 import {tone,audioInit,boom} from './audio.js';
 import {createUniverse,encounter} from './gravity.js';
 import {stellarArt} from './stellar.js';
+import {regions,spans,basin,plumes} from './basins.js';
 import {firmament} from './firmament.js';
 
 const V=T.Vector3,clamp=T.MathUtils.clamp;
@@ -14,8 +15,10 @@ const hints=['Tap a body to follow it. Drag to orbit. Scroll or pinch to zoom.',
   'Place a gravity well. Drag to send it through a system.',
   'Drag from a body to change its velocity.','Tap a star or world to split it into fragments.'];
 const key='voxel.universe.1';
-export function openUniverse(exit){
-  let seed=42,sim=createUniverse(seed);
+export function openUniverse(exit,session,initial){
+  let region=initial,seed=42,sim=basin(region,seed);
+  const sessions=session.areas??=new Map();
+  const port=()=>['universe','worlds','rings','binary','magma'][region];
   const ui=document.createElement('section');
   ui.id='universe';
   ui.innerHTML=`
@@ -26,14 +29,24 @@ export function openUniverse(exit){
   <div id="uStats"></div>
   <nav><button id="uWide" title="Galaxy view (G)">Galaxy</button><button id="uStar" title="Next star (F)">Star</button><button id="uWorld" title="Next planet (P)">World</button></nav><button id="uEncounter">Galaxy collision</button></div>
   <div id="uTime"><span id="uClock"></span><nav><button id="uBack" title="Rewind up to five seconds (Z)">Rewind</button><button id="uPause" title="Pause or resume (Space)">Pause</button><button id="uRate">1x</button><button id="uTrail">Trails</button></nav></div>
-  <output id="uNotice" aria-live="polite"></output>
+  <div id="uBench">
+    <select aria-label="Free play area" id="uArea">${regions.map((v,i)=>'<option value="'+i+'">'+v+'</option>').join('')}</select>
+    <button id="uEdit" aria-expanded="false">Encounter settings</button>
+    <div id="uSetup" hidden>
+      <label>Body<select id="uBody"><option>Asteroid</option><option selected>Moon</option><option>Planet</option></select></label>
+      <label>Approach<select id="uAngle"><option>Direct</option><option selected>Oblique</option><option>Grazing</option><option>Flyby</option></select></label>
+      <label>Speed<select id="uSpeed"><option>Slow</option><option selected>Fast</option><option>Extreme</option></select></label>
+    </div>
+    <button id="uDrop">Send moon</button>
+  </div>
+  <output id="uNotice"  aria-live="polite"></output>
   <footer><span id="uHint"></span><nav>${tools.map((name,i)=>'<button id="uTool'+i+'"><small>'+(i+1)+'</small>'+name+'</button>').join('')}</nav></footer>`;
   document.body.append(ui);
   const $=id=>ui.querySelector('#u'+id),field=$('Sky'),abort=new AbortController();
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:abort.signal,capture:true});
   const view=new T.Scene(),cam=new T.PerspectiveCamera(46,1,.08,32000);
   view.background=new T.Color(0x030514);
-  const sky=firmament(view),art=stellarArt(view);
+  const sky=firmament(view),art=stellarArt(view),spray=plumes(view);
   sky.reset(sim);
   const tracked=new V(),focus=new V(),tmp=new V(),ray=new T.Raycaster();
   let follow=null,zoom=1,yaw=.21,pitch=.74,distance=5500,current=0,paused=false,rate=2;
@@ -117,12 +130,15 @@ export function openUniverse(exit){
     notice('Rewound  /  Press Play to branch');
   }
   function rebuild(){
+    spray.clear();$('Area').value=region;
+    window.history.replaceState(null,'','#'+port());
+    $('Wide').textContent=region?'Overview':'Galaxy';
     trails.clear();latest=-1;debt=0;cancel();sky.reset(sim);tracked.copy(live(follow)||primary());focus.copy(tracked);geo.setDrawRange(0,0);
     if(paused)pause();mode(0);
   }
   function save(){
     try{
-      localStorage.setItem(key,JSON.stringify({seed,state:sim.snapshot(),follow,zoom,pitch,yaw}));
+      localStorage.setItem(key,JSON.stringify(capture()));
       notice('Universe saved on this device');
     }catch{notice('Storage unavailable');}
   }
@@ -133,10 +149,61 @@ export function openUniverse(exit){
       const copy=createUniverse(data.seed);
       if(!copy.restore(data.state)||![data.zoom,data.pitch,data.yaw,data.seed].every(Number.isFinite)||
         data.zoom<=0||data.zoom>60||data.pitch<.12||data.pitch>1.55)throw Error('Invalid snapshot');
-      sim=copy;({seed,follow,zoom,pitch,yaw}=data);
-      history.length=0;rebuild();notice('Saved universe restored');
+      if(!Number.isInteger(data.region??0)||!regions[data.region??0])throw Error('Invalid region');
+      if(region!==(data.region??0))sessions.set(region,{...capture(),history:history.slice()});
+      sim=copy;region=data.region??0;({seed,follow,zoom,pitch,yaw}=data);
+      distance=follow&&live(follow)?live(follow).r*6*zoom:spans[region]*zoom;
+      rate=Number.isInteger(data.rate)&&rates[data.rate]?data.rate:2;
+      $('Rate').textContent=rates[rate]+'x';
+      history.length=0;rebuild();if(data.paused)pause();notice('Saved universe restored');
     }catch{notice('Could not restore this save');}
   }
+  function capture(){
+    return {region,seed,state:sim.snapshot(),follow,zoom,pitch,yaw,rate,paused,distance};
+  }
+  function travel(i){
+    if(i!==region)sessions.set(region,{...capture(),history:history.slice()});
+    region=i;
+    const old=sessions.get(i);
+    if(!old){fresh();return;}
+    sim=basin(i,old.seed);sim.restore(old.state);
+    ({seed,follow,zoom,pitch,yaw,rate,distance}=old);
+    history.splice(0,history.length,...old.history);
+    rebuild();if(old.paused)pause();
+    $('Rate').textContent=rates[rate]+'x';notice(regions[i]+' restored');
+  }
+  function send(){
+    const b=live(follow);
+    if(!b||!['planet','moon'].includes(b.kind)){
+      const target=sim.bodies.find(o=>o.kind==='planet');
+      if(target){select(target.id);notice('World selected  /  Send again when ready');}
+      else notice('Create a planet first');
+      return;
+    }
+    const i=$('Body').selectedIndex,angle=$('Angle').selectedIndex;
+    const r=b.r*[.085,.32,.77][i],m=b.m*(r/b.r)**3;
+    const normal=cam.position.clone().sub(focus).normalize();
+    const east=new V(1,0,0).applyQuaternion(cam.quaternion);
+    const radial=normal.multiplyScalar(.8).addScaledVector(east,-.6);
+    const tangent=east.addScaledVector(radial,.6).normalize();
+    const start=2.8*(b.r+r);
+    const v=Math.sqrt(2*(m+b.m)/(b.r+r))*[.48,1.4,3.8][$('Speed').selectedIndex];
+    const lateral=Math.sqrt(v*v+2*(m+b.m)*(1/(b.r+r)-1/start))*[0,.58,.96,1.36][angle]/2.8;
+    const at=radial.clone().multiplyScalar(start).add(b);
+    const velocity=radial.multiplyScalar(-Math.sqrt(Math.max(0,v*v-lateral*lateral))).addScaledVector(tangent,lateral);
+    const incoming=sim.spawn(['rock','moon','planet'][i],at.x,at.y,at.z,b.vx+velocity.x,b.vy+velocity.y,b.vz+velocity.z);
+    if(!incoming){notice('Body limit reached');return;}
+    Object.assign(incoming,{r,m,host:b.id,surface:'stone'});
+    if(paused)pause();
+    mode(0);notice(incoming.name+'  /  '+$('Angle').value);
+  }
+  $('Area').onchange=e=>travel(+e.target.value);
+  $('Edit').onclick=()=>{
+    $('Setup').hidden=!$('Setup').hidden;
+    $('Edit').setAttribute('aria-expanded',String(!$('Setup').hidden));
+  };
+  $('Body').onchange=()=>$('Drop').textContent='Send '+$('Body').value.toLowerCase();
+  $('Drop').onclick=send;
   function collide(){
     if(sim.bodies.some(b=>b.name==='Penumbra')||!encounter(sim,seed)){
       notice('Use New for another encounter');return;
@@ -147,17 +214,26 @@ export function openUniverse(exit){
     notice('Incoming galaxy  /  Penumbra');
   }
   function fresh(){
-    rate=2;$('Rate').textContent='1x';seed=(seed+7919)>>>0;sim=createUniverse(seed);select(null);
-    history.length=0;rebuild();notice('New galaxy  /  '+seed);
+    rate=region===1||region===4?1:2;$('Rate').textContent=rates[rate]+'x';
+    seed=(seed+7919)>>>0;sim=basin(region,seed);select(region&&region!==3?primary().id:null);
+    pitch=region?.36:.74;yaw=.21;distance=follow?primary().r*6:spans[region];
+    history.length=0;rebuild();notice(regions[region]+'  /  '+seed);
   }
   function orient(dt){
     let b=live(follow);
     if(!b&&follow!==null){follow=null;zoom=1;}
     const target=b||primary();
     const other=!b&&sim.bodies.find(o=>o.name==='Penumbra');
-    const mid=other?tmp.copy(target).lerp(other,.45):target;
+    let mid=other?tmp.copy(target).lerp(other,.45):target;
+    // A dispersed world has no stationary primary. Follow the mass centre
+    // instead of jumping to whichever shard won the most recent merger.
+    if(!b&&region){
+      let mass=0;tmp.setScalar(0);
+      for(const o of sim.bodies){mass+=o.m;tmp.addScaledVector(o,o.m);}
+      mid=tmp.divideScalar(mass);
+    }
     const factor=Math.max(1,.98/cam.aspect);
-    const range=(b?b.r*(b.kind==='star'?14:b.kind==='hole'?9:6):5550)*zoom*factor;
+    const range=(b?b.r*(b.kind==='star'?14:b.kind==='hole'?9:6):spans[region])*zoom*factor;
     distance+= (range-distance)*(1-Math.exp(-dt*6));
     // Track a moving center without a permanent lag once the approach ends.
     if(b)focus.add(tmp.copy(target).sub(tracked));
@@ -285,12 +361,12 @@ export function openUniverse(exit){
   on(field,'pointercancel',cancel);on(window,'blur',e=>{if(e.target===window)cancel();});
   function status(){
     const b=live(follow);
-    $('Encounter').hidden=!!b||sim.bodies.some(o=>o.name==='Penumbra');
+    $('Encounter').hidden=!!region||!!b||sim.bodies.some(o=>o.name==='Penumbra');
     $('Count').textContent=sim.bodies.length+' bodies  /  seed '+seed;
     $('Back').disabled=!history.length;
     $('Clock').textContent='T + '+sim.time.toFixed(1);
     $('Type').textContent=b?b.kind==='hole'?'Black hole':b.kind:'Overview';
-    $('Name').textContent=b?b.name:'Galactic core';
+    $('Name').textContent=b?b.name:region?regions[region]:'Galactic core';
     $('Stats').textContent=b?'Mass '+Number(b.m.toPrecision(4)).toLocaleString()+'   /   Speed '+Math.hypot(b.vx,b.vy,b.vz).toFixed(1):
       sim.bodies.filter(o=>o.kind==='star').length+' stars  /  '+sim.bodies.filter(o=>o.kind==='planet').length+' worlds';
     ui.dataset.bodies=sim.bodies.length;ui.dataset.time=sim.time;ui.dataset.focus=b?.kind||'galaxy';
@@ -299,6 +375,7 @@ export function openUniverse(exit){
   function draw(now){
     const dt=clamp((now-last)/1000,0,.12);last=now;
     cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
+    if(document.getElementById('spaceDeck').open){frame=requestAnimationFrame(draw);return;}
     if(!paused)debt=Math.min(.25,debt+dt*rates[rate]);
     const start=performance.now();
     while(debt>=1/120){
@@ -308,7 +385,14 @@ export function openUniverse(exit){
       sim.step(1/120);debt-=1/120;sample();
       if(performance.now()-start>10)break;
     }
-    for(const event of sim.events)sky.burst(event,sim.time);
+    for(const event of sim.events){
+      if(event.kind==='impact'){
+        const body=live(event.id);
+        if(body)spray.spray(body,event);
+      }else sky.burst(event,sim.time);
+    }
+    ui.dataset.tracers=spray.draw(sim,renderer.domElement.height);
+    ui.dataset.scars=live(follow)?.scars?.length||0;
     sim.events.length=0;
     orient(dt);sky.update(sim,cam,renderer.domElement.height);art.update(sim.bodies,sim.time,cam);
     if(now>=nextUI){status();nextUI=now+95;}
@@ -317,6 +401,8 @@ export function openUniverse(exit){
     frame=requestAnimationFrame(draw);
   }
   function close(){
+    sessions.set(region,{...capture(),history:history.slice()});
+    session.controls=[$('Body').selectedIndex,$('Speed').selectedIndex,$('Angle').selectedIndex];
     abort.abort();cancelAnimationFrame(frame);clearTimeout(timer);
     art.dispose();
     const resources=new Set();
@@ -329,11 +415,18 @@ export function openUniverse(exit){
   for(const [name,fn] of Object.entries(actions))$(name).onclick=fn;
   tools.forEach((_,i)=>$('Tool'+i).onclick=()=>mode(i));
   on(window,'keydown',e=>{
-    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(document.getElementById('spaceDeck').open||e.target.classList?.contains('spaceTitle')&&e.key==='Enter')return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;
     e.stopImmediatePropagation();if(e.repeat)return;
     const fn={Escape:close,KeyZ:rewind,Space:pause,KeyG:actions.Wide,KeyF:actions.Star,KeyP:actions.World,KeyT:toggleTrails,KeyR:speed}[e.code];
     if(fn){e.preventDefault();fn();}
     if(/^Digit[1-6]$/.test(e.code))mode(+e.code[5]-1);
   });
+  if(session.controls){
+    [$('Body').selectedIndex,$('Speed').selectedIndex,$('Angle').selectedIndex]=session.controls;
+    $('Body').onchange();
+  }
+  if(sessions.has(region))travel(region);else if(region)fresh();
   mode(0);draw(last);
+  return {close,port};
 }

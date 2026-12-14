@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 module.exports=async p=>{
-  await p.click('#openPerigee');await p.waitForSelector('#pgSky');
+  await p.click('#openSpace');await p.click('#openPerigee');await p.waitForSelector('#pgSky');
   const state=()=>p.evaluate(()=>({...document.querySelector('#perigee').dataset}));
   async function seek(n,time){
     await p.locator('#pgSeek').evaluate((el,n)=>{el.value=n;el.dispatchEvent(new Event('input'));},n);
@@ -31,8 +31,8 @@ module.exports=async p=>{
     }).map(el=>el.id));
     assert.deepEqual(hidden,[],width+'x'+height+' controls '+hidden);
   }
-  await p.click('#pgExit');await p.click('#openPerigee');await p.waitForSelector('#pgSky');
+  await p.click('#pgExit');await p.click('#openSpace');await p.click('#openPerigee');await p.waitForSelector('#pgSky');
   assert.deepEqual(await seek(8000,.4).then(s=>s.released),counts[0]);
-  await p.keyboard.press('Escape');await p.waitForSelector('#openPerigee');
+  await p.keyboard.press('Escape');await p.waitForSelector('#openSpace');
   return counts;
 };

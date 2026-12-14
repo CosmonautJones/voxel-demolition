@@ -317,7 +317,7 @@ body.inRift> :not(canvas):not(#rift),body.inRift #rep{display:none!important}
  to{opacity:1;transform:scale(.54);border-width:5px;box-shadow:0 0 28px #6beaff,inset 0 0 14px #6beaff}
 }
 
-body.inSpace> :not(canvas):not(#cosmos):not(#universe):not(#perigee),body.inSpace #rep{display:none!important}
+body.inSpace> :not(#spaceDeck):not(canvas):not(#cosmos):not(#universe):not(#perigee),body.inSpace #rep{display:none!important}
 #quickPlay{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,.8vw,12px)}
 #openCosmos{--photo:url(shots/cosmos.jpg);--accent:#d5baff}
 #rift.flying #districtJump{display:none}
@@ -514,4 +514,56 @@ body.inSpace> :not(canvas):not(#cosmos):not(#universe):not(#perigee),body.inSpac
  #perigee .pgPanel{gap:0}
  #pgTrack{height:16px}
  #perigee aside small,#pgParts{display:none}
+}
+
+#uBench{position:absolute;right:var(--edge);top:clamp(205px,32vh,274px);width:186px;display:grid;gap:5px;padding:7px;background:#070f22e6;border:1px solid var(--line);border-radius:13px;backdrop-filter:blur(14px)}
+#uBench select{border:0;background:#17283d;color:var(--ice);font:600 13px system-ui;padding:8px;border-radius:6px;cursor:pointer;min-width:0}
+#universe #uBench button{font-size:12px;padding:6px;min-height:30px}
+#universe #uDrop{background:#ffcf91;color:#24170b}
+#uBench label{display:flex;justify-content:space-between;align-items:center;padding-left:5px;margin-bottom:4px;color:#b7cadd;font-size:11px}
+#uBench label select{width:55%;font-size:12px}
+#uEdit:after{content:' +';color:var(--ice)}
+#uEdit[aria-expanded=true]:after{content:' -'}
+@media(max-width:850px),(max-height:560px){
+ #uBench{top:145px;width:146px;padding:4px;gap:2px}
+ #uBench select,#universe #uBench button,#uBench label select{font-size:11px;min-height:25px;padding:4px}
+ #uBench label{font-size:10px;padding:0}
+}
+@media(max-width:530px){#uBench{top:168px;width:138px}}
+@media(max-height:530px){
+ #uBench{top:134px;width:142px}
+ #uSetup{position:absolute;right:calc(100% + 6px);top:0;width:148px;background:#070f22ee;padding:5px;border-radius:8px}
+}
+
+#quickPlay{grid-template-columns:1fr 1fr 1.15fr}
+#quickPlay button span{font-size:min(20cqw,34px)}
+#quickPlay button small{font-size:min(9cqw,14px)}
+#openSpace,#openWorlds{--photo:url(shots/ocean.jpg);--accent:#93e8ff}
+#openRings{--photo:url(shots/rings.jpg)}
+#openBinary{--photo:url(shots/binary.jpg)}
+#openMagma{--photo:url(shots/magma.jpg)}
+#openCosmos{--photo:url(shots/basin.jpg)}
+.spaceTitle{pointer-events:auto;cursor:pointer}
+.spaceTitle:after{content:'⌄';font:600 .58em system-ui;color:#94efe6;padding-left:.35em;vertical-align:top}
+.spaceTitle:hover{color:#94efe6}
+#spaceDeck{width:min(1080px,95vw);max-width:96vw;max-height:94dvh;box-sizing:border-box;padding:clamp(14px,3vw,40px);background:#080f1df7;color:white;border:1px solid #9ebfe441;border-radius:22px;box-shadow:0 30px 140px #0009;font:500 14px system-ui;margin:auto;overflow:auto}
+#spaceDeck::backdrop{background:#02050cc9;backdrop-filter:blur(12px)}
+#spaceDeck .deckTop{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+#spaceDeck small{color:#8ae4df;font:700 11px system-ui;letter-spacing:.17em;text-transform:uppercase}
+#spaceDeck h2{margin:4px 0 0;font:400 clamp(24px,4vw,52px)/1.04 Impact,sans-serif;letter-spacing:.03em;text-transform:uppercase;color:white}
+#spaceDeck .ports{display:grid;gap:10px;grid-template-columns:repeat(4,1fr)}
+#spaceDeck button{cursor:pointer;background:#172637;color:white;border:1px solid #fff2;border-radius:12px;padding:12px 18px;font:600 14px system-ui}
+#spaceDeck .ports button{background:linear-gradient(transparent 28%,#03071255 54%,#030712f5),var(--photo) center/cover;display:flex;flex-direction:column;align-items:start;justify-content:end;height:clamp(152px,26vh,300px);text-align:left;padding:clamp(10px,1.3vw,19px);position:relative}
+#spaceDeck #openUniverse{grid-column:span 2}
+#spaceDeck strong{font:400 clamp(18px,2.2vw,32px) Impact,sans-serif;text-transform:uppercase;letter-spacing:.03em;text-shadow:0 2px 6px #000}
+#spaceDeck span,#spaceDeck p{font:500 13px system-ui;color:#b8cbe5}
+#spaceDeck p{margin:18px 0 0}
+#spaceDeck button:is(:hover,:focus-visible,[aria-current=true]){border-color:#88f5ed;box-shadow:0 0 18px #83ffed25}
+#spaceDeck button[aria-current=true]:before{content:'ACTIVE';position:absolute;top:10px;left:10px;letter-spacing:.12em;font-size:10px;background:#91f1eb;color:#071a25;border-radius:5px;padding:4px 7px}
+@media(max-width:720px){
+ #spaceDeck .ports{grid-template-columns:1fr 1fr;gap:6px}
+ #spaceDeck .ports button{height:clamp(108px,16vh,155px)}
+ #spaceDeck span,#spaceDeck p{font-size:11px}
+ #spaceDeck .deckTop{margin-bottom:12px}
+ #universe h1.spaceTitle,#perigee h1.spaceTitle{font-size:min(5.4vw,26px)}
 }

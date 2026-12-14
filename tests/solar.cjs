@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 module.exports=async p=>{
   await p.setViewportSize({width:1280,height:720});
-  await p.click('#openCosmos');
+  await p.click('#openSpace');await p.click('#openCosmos');
   await p.click('#cosmosPower3');
   await p.waitForSelector('#cosmosRelay');
   const worlds=await p.getAttribute('#cosmos','data-worlds');

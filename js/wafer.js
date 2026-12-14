@@ -16,7 +16,7 @@ export function waferDamage(scene){
     moving.length=cracks.length=0;
     const random=rng(seed+87);
     for(const part of parts){
-      if(part.material!=='cell'||part.stress<.16)continue;
+      if(part.material!=='cell'||(!part.direct&&part.stress<.16))continue;
       const contact=hits.find(h=>h.part===part);
       const w=.207,h=.201;
       const local=contact?part.mesh.worldToLocal(contact.p.clone()):new T.Vector3((random()-.5)*.32,(random()-.5)*.32,0);
@@ -48,9 +48,9 @@ export function waferDamage(scene){
         shards.add(mesh);
         const start=part.mesh.localToWorld(new T.Vector3(center.x,center.y,0));
         const v=new T.Vector3(center.x-x,center.y-y,(random()-.55)*.26).applyQuaternion(part.rotation);
-        v.normalize().multiplyScalar(5+random()*18).addScaledVector(contact.dir,random()*11);
+        v.normalize().multiplyScalar(5+random()*18).addScaledVector(contact.dir,random()*11).multiplyScalar(contact.ratio);
         const axis=new T.Vector3(random()-.5,random()-.5,random()-.5).normalize();
-        moving.push({mesh,start,v,axis,rate:15+random()*62,t:contact.t,rot:part.rotation});
+        moving.push({mesh,start,v,axis,rate:(15+random()*62)*contact.ratio,t:contact.t,rot:part.rotation});
       }
       if(!contact){
         const geo=new T.BufferGeometry();

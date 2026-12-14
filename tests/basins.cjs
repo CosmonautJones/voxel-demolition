@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict');
+module.exports=async p=>{
+  await p.setViewportSize({width:1280,height:720});
+  const switchTo=async dest=>{
+    await p.click('.spaceTitle');await p.click('#open'+dest);
+    await p.waitForSelector('.spaceTitle');
+  };
+  await p.click('#openSpace');await p.click('#openWorlds');
+  await p.click('#uDrop');
+  await p.waitForFunction(()=>+document.querySelector('#universe').dataset.scars>0);
+  await p.click('#uPause');
+  const scars=()=>p.getAttribute('#universe','data-scars');
+  const damage=await scars();
+  assert.ok(+await p.getAttribute('#universe','data-tracers')>0);
+  await switchTo('Perigee');await p.click('#pgSite3');
+  await p.locator('#pgCount').evaluate(el=>{el.value=52;el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'));});
+  await switchTo('Cosmos');await p.click('#cosmosSlow');
+  await switchTo('Worlds');assert.equal(await scars(),damage);
+  assert.equal(await p.textContent('#uPause'),'Play');
+  await switchTo('Perigee');assert.equal(await p.inputValue('#pgCount'),'52');
+  await switchTo('Cosmos');assert.equal(await p.getAttribute('#cosmosSlow','aria-pressed'),'true');
+  await switchTo('Rings');assert.equal(await p.inputValue('#uArea'),'2');
+  await p.selectOption('#uArea','3');await p.waitForFunction(()=>document.querySelector('#universe').dataset.bodies==='13');
+  await p.selectOption('#uArea','4');await p.selectOption('#uArea','1');
+  await p.waitForFunction(()=>+document.querySelector('#universe').dataset.scars>0);
+  await p.click('#uEdit');await p.selectOption('#uBody','Planet');await p.selectOption('#uSpeed','Extreme');
+  await p.selectOption('#uAngle','Direct');await p.click('#uDrop');
+  await p.waitForFunction(()=>document.querySelector('#universe').dataset.focus!=='planet');
+  await p.click('#uExit');
+  return 'cross-scene retention, active ejecta, four regions and disruption';
+};

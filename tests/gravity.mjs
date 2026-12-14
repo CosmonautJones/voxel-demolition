@@ -74,3 +74,25 @@ for(let i=0;i<4800;i++)pair.step(1/120);
 conserved(m0,invariants(pair.bodies));
 assert.ok(pair.bodies.every(b=>Number.isFinite(b.vx+b.y+b.z)));
 console.log('PASS encounter',pair.bodies.length,pair.events.length);
+
+for(const speed of [18,85]){
+  const lab=createUniverse();
+  lab.bodies.length=0;
+  const world=lab.spawn('planet'),moon=lab.spawn('moon',4,0,0,-speed,1,0);
+  moon.m=10;
+  const before=invariants(lab.bodies),prior=lab.snapshot();
+  for(let j=0;j<5;j++)lab.step(1/120);
+  conserved(before,invariants(lab.bodies));
+  assert.equal(prior.bodies[0].scars,undefined);
+  if(speed===18){
+    assert.ok(world.scars[0].x>.99);
+    assert.ok(lab.bodies.length>2);
+    const state=lab.snapshot();
+    assert.ok(lab.restore(JSON.parse(JSON.stringify(state))));
+    assert.deepEqual(lab.snapshot(),state);
+  }else{
+    assert.ok(lab.bodies.every(b=>b.kind==='rock'));
+    assert.ok(lab.bodies.length>10);
+  }
+}
+console.log('PASS partial and catastrophic impact mass, momentum and snapshots');

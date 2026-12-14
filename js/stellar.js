@@ -25,10 +25,28 @@ varying vec3 hue;
 varying vec3 local;
 varying vec3 eye;
 uniform float epoch;
+#ifdef WORLD
+varying vec4 strikeA;
+varying vec4 strikeB;
+varying vec3 chronology;
+#endif
 `;
 const vertex=inputs+`
 attribute vec4 illumination;
 attribute vec3 pigment;
+#ifdef WORLD
+attribute vec4 basinA;
+attribute vec4 basinB;
+attribute vec3 ages;
+// Local relief follows the growing excavation front. Gas has no rigid rim.
+float relief(vec4 hit,float age){
+  if(hit.w<=0.||age<0.||floor(source.w)==1.)return 0.;
+  float d=length(position-hit.xyz)/hit.w;
+  float bowl=1.-smoothstep(.18,1.,d);
+  float edge=max(0.,1.-abs(d-1.)*4.);
+  return (.049*edge*edge-.089*bowl)*hit.w*smoothstep(0.,.29,age);
+}
+#endif
 void main(){
   source=illumination;
   hue=pigment;
@@ -36,6 +54,15 @@ void main(){
   float radius=instanceMatrix[0][0];
   local=position;
   vec3 point=center+radius*position;
+  #ifdef WORLD
+    strikeA=basinA;strikeB=basinB;chronology=ages;
+    if(ages.z<0.){
+      float seed=fract(source.w)*42.;
+      vec3 spin=vec3(sin(epoch+seed),cos(epoch+seed),.4);
+      point+=radius*position*(.21*sin(dot(position,spin)*4.+seed)+.11*sin(position.z*8.+seed)-.09);
+    }
+    point+=radius*position*(relief(basinA,ages.x)+relief(basinB,ages.y));
+  #endif
   vec4 view=viewMatrix*vec4(point,1.);
   eye=cameraPosition-point;
   #ifdef BILLBOARD
@@ -45,7 +72,7 @@ void main(){
     eye=axis;
   #endif
   #ifdef BAND
-    vec3 N=normalize(vec3(.41,1.,.19));
+    vec3 N=normalize(vec3(.41,1.,.39));
     vec3 X=normalize(cross(N,vec3(0,0,1)));
     local=position.x*X+position.y*cross(N,X);
     view=viewMatrix*vec4(center+radius*local,1.);
@@ -56,6 +83,47 @@ const finish=`
   #include <colorspace_fragment>
 }`;
 const sphere=inputs+noise+`
+// Distance on the unit sphere produces a pressure front that wraps both
+// limbs. Fine relief is sampled in the rotating body's geological frame.
+vec3 impact(vec3 base,vec4 hit,float age,vec3 n,vec3 p,float kind,float mu){
+  if(hit.w<=0.||age<0.)return base;
+  float arc=acos(clamp(dot(n,hit.xyz),-1.,1.));
+  float scale=2.*asin(.5*hit.w);
+  float d=arc/scale;
+  float front=age*(1.74+.5*scale);
+  if(d>2.6&&abs(arc-front)>.32)return base;
+  bool ice=kind>4.5,gas=kind<1.5;
+  vec3 cold=vec3(.072,.49,1.);
+  vec3 red=vec3(1.,.136,.012);
+  vec3 tint=ice?cold:gas?mix(hue,vec3(1.),.3):red;
+  float grain=fbm(p*(8./hit.w));
+  float ripples=field(p*(39./hit.w)+grain*3.);
+  float rough=(grain-.5)*.53+(ripples-.5)*.105;
+  float r=d+rough;
+  float heat=exp(-age/(.74+scale*5.));
+  float life=gas?exp(-age*.36):1.;
+  float advance=smoothstep(.0,.26,age);
+  float wall=1.-smoothstep(.017,.149,abs(r-1.));
+  float bowl=(1.-smoothstep(.68,1.13,r))*advance*life;
+  vec3 ash=mix(vec3(.037,.019,.027),vec3(.241,.136,.072),grain);
+  if(ice)ash=vec3(.045,.18,.31)*grain;
+  if(gas)ash=hue*.32;
+  base=mix(base,ash*(.12+max(0.,mu)),bowl);
+  base+=mix(ash,vec3(.54),.31)*wall*(.17+max(0.,mu))*advance*life;
+  // Branches are a thresholded, warped ridge field. The melt recedes
+  // into fissures, leaving a permanent irregular charred depression.
+  float crack=abs(field(p*(5.6/hit.w)+grain*1.7)-.5);
+  float veins=(1.-smoothstep(.006,.055,crack))*(1.-smoothstep(.89,2.15,r));
+  float melt=1.-smoothstep(.28,.66,r*.62+.77*(grain-.5)+.62*(1.-heat));
+  float opened=1.-smoothstep(advance*2.2,advance*2.2+.14,d);
+  float fire=(melt*2.3+veins*2.8+wall*.54)*opened*heat;
+  base+=tint*fire+(ice?vec3(.13,.52,1.):vec3(1.,.61,.22))*pow(max(0.,fire-.84),2.)*.43;
+  float shock=arc+rough*.09-front;
+  float wave=exp(-abs(shock)*58.)+.31*exp(-abs(shock+.084)*43.);
+  base+=mix(tint,vec3(1.),.45)*wave*exp(-age*.8)*min(1.,scale*5.);
+  base+=vec3(1.,.76,.41)*4.*exp(-d*d*1.7-age*10.);
+  return base;
+}
 void main(){
   vec3 n=normalize(local),v=normalize(eye);
   float kind=floor(source.w),seed=fract(source.w)*43.;
@@ -75,32 +143,67 @@ void main(){
     float h=fbm(p*4.2+seed);
     float f=fbm(p*18.+h*3.);
     float day=smoothstep(-.13,.16,mu);
+    float detail=field(p*71.+f*3.);
     vec3 albedo;
-    float spec=0.;
+    vec3 emission=vec3(0.);
+    float spec=0.,sun=1.;
     if(kind<1.5){
       // Wind-bent cloud belts and vortices.
       float y=p.y+.037*(h-.5)+.021*(f-.5);
+      float vortex=length((p-vec3(.3,-.23,.926))*vec3(2.6,5.2,2.6));
+      y+=.046*sin(vortex*25.+f*3.)*exp(-vortex*2.7);
       float stripe=field(vec3(y*37.,y*8.,seed));
       float wisps=field(vec3(y*126.,p.x*3.,seed));
       albedo=mix(hue*.25,hue+.42,smoothstep(.06,.96,stripe*.67+h*.18+wisps*.34));
+      albedo*=.85+.3*detail;
+      if(chronology.z>.5){
+        vec3 N=normalize(vec3(.41,1.,.39));
+        float t=-dot(N,n)/(dot(L,N)+.00001);
+        float ring=length(n+L*t);
+        if(t>0.&&ring>1.32&&ring<2.19)
+          sun=1.-.56*smoothstep(.02,.04,abs(ring-1.86));
+      }
     }else if(kind<2.5){
-      float land=smoothstep(.505,.526,.75*h+.25*f);
-      vec3 water=mix(vec3(.006,.037,.17),hue*.83,smoothstep(.32,.56,h));
-      vec3 terrain=mix(vec3(.028,.18,.066),vec3(.54,.32,.142),smoothstep(.33,.75,f));
+      float height=.71*h+.25*f+.04*detail;
+      float land=smoothstep(.512,.519,height);
+      vec3 water=mix(vec3(.003,.016,.086),hue*.86,smoothstep(.34,.516,height));
+      water+=vec3(.0,.32,.24)*smoothstep(.484,.517,height);
+      vec3 terrain=mix(vec3(.024,.116,.047),vec3(.54,.32,.142),smoothstep(.33,.75,f));
+      terrain*=.64+.68*detail;
+      terrain=mix(terrain,vec3(.86,.9,.94),smoothstep(.705,.765,height+detail*.06));
       albedo=mix(water,terrain,land);
       albedo=mix(albedo,vec3(.9,.96,1.),smoothstep(.78,.91,abs(p.y)+.14*f));
-      float cloud=fbm(p*6.+vec3(epoch*.037,0.,0.)+f*.5);
-      float cover=smoothstep(.51,.68,cloud)*.88;
-      albedo=mix(albedo,vec3(.98),cover);
+      vec3 wind=p*7.2+vec3(epoch*.037,0.,0.)+f*.88;
+      float cloud=fbm(wind)+.09*(detail-.5);
+      float cover=smoothstep(.51,.69,cloud)*.92;
+      albedo*=1.-.37*smoothstep(.51,.68,fbm(wind+.14));
+      albedo=mix(albedo,vec3(.97,.97,1.),cover);
       spec=pow(max(0.,dot(reflect(-L,n),v)),96.)*(1.-land)*(1.-cover);
+      float cities=smoothstep(.73,.91,field(p*197.))*smoothstep(.52,.69,f);
+      emission=vec3(1.,.48,.13)*cities*land*(1.-day)*(1.-cover)*(1.-smoothstep(.52,.64,height));
+    }else if(kind>3.5){
+      float ridge=abs(f-.51+.09*(detail-.5)+.11*(h-.5));
+      if(kind<4.5){
+        albedo=vec3(.13,.089,.078)*(.18+detail);
+        float fire=1.-smoothstep(.007,.045,ridge);
+        fire*=smoothstep(.30,.56,h);
+        emission=vec3(1.,.091,.007)*(fire+smoothstep(.59,.76,h)*.72)*(.55+detail);
+        emission+=vec3(1.,.44,.047)*fire*fire*detail;
+      }else{
+        albedo=mix(vec3(.052,.23,.43),vec3(.91,.97,1.),smoothstep(.015,.26,ridge+h*.16));
+        albedo*=.75+.38*detail;
+        spec=pow(max(0.,dot(reflect(-L,n),v)),32.)*.52;
+      }
     }else{
       albedo=hue*max(.12,h*.85+f*.92-.25);
-      albedo*=.7+.5*field(p*51.);
+      albedo*=.57+.81*detail;
     }
-    vec3 air=kind<2.5?mix(hue,vec3(.24,.63,1.),.42):hue*.16;
-    col=albedo*(.051+1.18*max(0.,mu))+.8*spec*day;
+    vec3 air=kind<2.5?mix(hue,vec3(.24,.63,1.),.42):hue*(kind>3.5?.58:.16);
+    col=albedo*(.051+1.18*max(0.,mu)*sun)+.8*spec*day+emission;
     col+=air*(.13+.94*day)*pow(rim,2.3);
     col+=air*.15*exp(-mu*mu*43.);
+    col=impact(col,strikeA,chronology.x,n,p,kind,mu);
+    col=impact(col,strikeB,chronology.y,n,p,kind,mu);
   }
   gl_FragColor=vec4(col,1.);
 `+finish;
@@ -170,8 +273,8 @@ export function stellarArt(scene){
     const l={geometry,material,order,mesh:null};
     layers.push(l);return l;
   }
-  const small=layer(new T.SphereGeometry(1,12,8),sphere);
-  const large=layer(new T.SphereGeometry(1,72,46),sphere);
+  const small=layer(new T.SphereGeometry(1,12,8),sphere,{WORLD:1});
+  const large=layer(new T.SphereGeometry(1,144,92),sphere,{WORLD:1});
   const rings=layer(new T.PlaneGeometry(4.4,4.4),bands,{BAND:1},true,2);
   rings.material.side=T.DoubleSide;rings.material.forceSinglePass=true;
   const halos=layer(new T.PlaneGeometry(14,14),glow,{BILLBOARD:1},true,1);
@@ -182,6 +285,8 @@ export function stellarArt(scene){
   const colors=[0xffae56,0x72caff,0xff693a,0xffecbf,0xb3a1ff,0xff99b1].map(h=>new T.Color(h));
   const giants=[0xf5ae68,0x7bb8fa,0xd48474,0x71dadc,0xbaa3ff].map(h=>new T.Color(h));
   const sea=new T.Color(0x2588b6),stone=new T.Color(0xa59787);
+  const crust=[null,null,sea,stone,new T.Color(0xff5921),new T.Color(0x84e9fb)];
+  const surface=new Map([['gas',1],['ocean',2],['stone',3],['lava',4],['ice',5]]);
   function reserve(l,n){
     if(l.mesh&&l.mesh.instanceMatrix.count>=n){l.mesh.count=0;return;}
     if(l.mesh){scene.remove(l.mesh);l.mesh.dispose();l.geometry.dispose();}
@@ -190,17 +295,37 @@ export function stellarArt(scene){
     l.light=attr(4);l.color=attr(3);
     l.geometry.setAttribute('illumination',l.light);
     l.geometry.setAttribute('pigment',l.color);
+    if(l===small||l===large){
+      l.a=attr(4);l.b=attr(4);l.ages=attr(3);
+      l.geometry.setAttribute('basinA',l.a);
+      l.geometry.setAttribute('basinB',l.b);
+      l.geometry.setAttribute('ages',l.ages);
+    }
     const m=l.mesh=new T.InstancedMesh(l.geometry,l.material,cap);
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     m.frustumCulled=false;m.renderOrder=l.order;m.count=0;
     scene.add(m);
   }
-  function emit(l,b,r,color,id){
+  function basin(attr,i,hit,spin){
+    if(!hit){attr.setXYZW(i,0,0,0,0);return 0;}
+    // Inverse of the geology transform, relative to the contact epoch.
+    const age=epoch.value-hit.at,a=age*spin,c=Math.cos(a),s=Math.sin(a);
+    attr.setXYZW(i,hit.x*c+hit.z*s,hit.y,hit.z*c-hit.x*s,2*Math.sin(hit.size*.5));
+    return age;
+  }
+  function emit(l,b,r,color,id,ringed=false){
     const i=l.mesh.count++;
     matrix.makeScale(r,r,r).setPosition(b.x,b.y,b.z);
     l.mesh.setMatrixAt(i,matrix);
-    l.light.setXYZW(i,L.x,L.y,L.z,id+(b.id*.61803398875%1)*.99);
+    const seed=(b.id*.61803398875%1)*.99;
+    l.light.setXYZW(i,L.x,L.y,L.z,id+seed);
     l.color.setXYZ(i,color.r,color.g,color.b);
+    if(l.ages){
+      const spin=.06+.003*seed*43,scars=b.scars;
+      const first=basin(l.a,i,scars?.[scars.length-2],spin);
+      const last=basin(l.b,i,scars?.[scars.length-1],spin);
+      l.ages.setXYZ(i,first,last,ringed?1:b.kind==='rock'?-1:0);
+    }
   }
   function update(bodies,time,camera){
     epoch.value=time;
@@ -227,14 +352,16 @@ export function stellarArt(scene){
         if(power>best){best=power;L.set(x,y,z).normalize();}
       }
       const giant=b.kind==='planet'&&(b.id%3===0||b.id%7===0);
-      const type=giant?1:b.kind==='planet'?2:3;
-      const c=giant?giants[b.id%giants.length]:type===2?sea:stone;
-      emit(layer,b,r,c,type);
-      if(giant&&b.id%2===0)emit(rings,b,r,c,type);
+      const type=surface.get(b.surface)??(giant?1:b.kind==='planet'?2:3);
+      const c=crust[type]||giants[b.id%giants.length];
+      const ringed=type===1&&(b.surface==='gas'||b.id%2===0);
+      emit(layer,b,r,c,type,ringed);
+      if(ringed)emit(rings,b,r,c,type);
     }
     for(const l of layers){
       l.mesh.visible=l.mesh.count>0;
       if(l.mesh.visible)l.light.needsUpdate=l.color.needsUpdate=l.mesh.instanceMatrix.needsUpdate=true;
+      if(l.mesh.visible&&l.ages)l.a.needsUpdate=l.b.needsUpdate=l.ages.needsUpdate=true;
     }
   }
   function dispose(){

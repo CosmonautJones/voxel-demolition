@@ -78,7 +78,7 @@ export function createUniverse(seed=42){
     for(const b of bodies)b[k]-=offset;
   }
   function emit(kind,b,r=b.r){
-    events.push({kind,id:b.id,x:b.x,y:b.y,z:b.z,r});
+    events.push({kind,id:b.id,x:b.x,y:b.y,z:b.z,r,vx:b.vx,vy:b.vy,vz:b.vz,m:b.m,surface:b.surface});
   }
   function remove(b,replacement=null){
     bodies.splice(bodies.indexOf(b),1);
@@ -87,9 +87,9 @@ export function createUniverse(seed=42){
   // Antipodal fragment pairs preserve both total mass and momentum.
   // A collapsing star leaves a massive remnant. Energy for a forced
   // disruption is supplied by the player, not by the orbital integrator.
-  function burst(b,impactSpeed=0){
+  function burst(b,impactSpeed=0,disrupt=false){
     const stellar=b.kind==='star';
-    const pairs=Math.min(stellar?7:b.kind==='rock'?2:4,Math.floor((LIMIT-bodies.length+(stellar?0:1))/2));
+    const pairs=Math.min(stellar?7:b.kind==='rock'?2:disrupt?22:4,Math.floor((LIMIT-bodies.length+(stellar?0:1))/2));
     if(!pairs)return false;
     const radius=b.r,total=b.m,eject=stellar?.25*total:total;
     emit('burst',b);
@@ -104,7 +104,9 @@ export function createUniverse(seed=42){
       for(const sign of [-1,1]){
         const d=sign*radius*1.45,v=speed*sign;
         const f=spawn('rock',b.x+d*nx,b.y+d*ny,b.z+d*nz,b.vx+v*nx,b.vy+v*ny,b.vz+v*nz);
-        f.m=eject/(pairs*2);f.r=radius*.38*Math.cbrt(f.m/total);
+        const share=disrupt?2*(pairs-j)/(pairs*(pairs+1)):1/pairs;
+        f.m=eject*share*.5;f.r=radius*(disrupt?.73:.38)*Math.cbrt(f.m/total);
+        if(disrupt)f.surface=j%4?'stone':'lava';
       }
     }
     return true;
@@ -113,10 +115,15 @@ export function createUniverse(seed=42){
     const b=bodies.find(b=>b.id===id);
     return !!b&&b.kind!=='hole'&&burst(b);
   }
-  function collide(a,b,speed2){
+  function collide(a,b,speed2,at){
     if((b.kind==='hole'&&a.kind!=='hole')||(a.kind===b.kind&&a.m<b.m)||
       (a.kind!=='hole'&&b.kind!=='hole'&&a.m<b.m))[a,b]=[b,a];
     const m=a.m+b.m;
+    const planetary=a.kind==='planet'||a.kind==='moon';
+    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,d=Math.hypot(dx,dy,dz)||1;
+    const nx=dx/d,ny=dy/d,nz=dz/d;
+    const ux=b.vx-a.vx,uy=b.vy-a.vy,uz=b.vz-a.vz;
+    const approach=-(nx*ux+ny*uy+nz*uz);
     // Reduced-mass impact energy per unit mass, compared with binding.
     const q=.5*a.m*b.m*speed2/(m*m);
     for(const k of axes)a[k]+=(b[k]-a[k])*b.m/m;
@@ -124,7 +131,39 @@ export function createUniverse(seed=42){
       a.r*=Math.cbrt(m/a.m);
     }else a.r=Math.cbrt(a.r**3+b.r**3);
     a.m=m;remove(b,a);
-    if((a.kind==='planet'||a.kind==='moon')&&q>m/a.r&&burst(a,Math.sqrt(2*q)))return;
+    if(planetary){
+      const violence=q*a.r/m;
+      if(violence>1&&burst(a,Math.sqrt(2*q),b.kind!=='rock'))return;
+      // A scar follows the surviving sphere. Replace the array on write so
+      // historical snapshots don't acquire damage from their own future.
+      const size=Math.min(1.3,.035+1.4*Math.cbrt(violence));
+      const scar={x:nx,y:ny,z:nz,at,size};
+      if(size>.067)a.scars=[...(a.scars||[]).slice(-1),scar];
+      events.push({kind:'impact',id:a.id,scar,ux:ux+nx*approach,uy:uy+ny*approach,uz:uz+nz*approach});
+      // Transfer a fraction of the remnant to gravitationally active chunks.
+      // Balance the launch impulse and first mass moment on the survivor.
+      const count=Math.min(LIMIT-bodies.length,Math.floor(15*Math.sqrt(violence)));
+      if(!count||b.kind==='rock')return;
+      const fraction=Math.min(.15,violence*.25),mass=m*fraction/count;
+      const r=a.r*Math.cbrt(mass/m),escape=Math.sqrt(2*m/a.r);
+      let x=0,y=0,z=0,vx=0,vy=0,vz=0;
+      const length=Math.hypot(nx,nz);
+      const ax=length?nz/length:1,az=length?-nx/length:0;
+      for(let i=0;i<count;i++){
+        const angle=tau*(i/count+.02*random()),c=Math.cos(angle),s=Math.sin(angle);
+        const tx=c*ax+s*ny*az,ty=s*(nz*ax-nx*az),tz=c*az-s*ny*ax;
+        const radial=.55+.5*random(),dr=a.r+r*1.4,spread=r*1.4*count/Math.PI;
+        const px=dr*nx+tx*spread,py=dr*ny+ty*spread,pz=dr*nz+tz*spread;
+        const u=escape*(nx*radial+.59*tx),v=escape*(ny*radial+.59*ty),w=escape*(nz*radial+.59*tz);
+        const rock=spawn('rock',a.x+px,a.y+py,a.z+pz,a.vx+u,a.vy+v,a.vz+w);
+        rock.r=r;rock.m=mass;rock.host=a.id;
+        x+=px;y+=py;z+=pz;vx+=u;vy+=v;vz+=w;
+      }
+      a.m-=mass*count;a.r*=Math.cbrt(1-fraction);
+      const f=mass/a.m;
+      a.x-=x*f;a.y-=y*f;a.z-=z*f;a.vx-=vx*f;a.vy-=vy*f;a.vz-=vz*f;
+      return;
+    }
     emit(a.kind==='hole'?'capture':'merge',a,Math.max(b.r,a.r));
   }
   // Kick-drift-kick leapfrog. Equal and opposite impulses also move
@@ -146,7 +185,7 @@ export function createUniverse(seed=42){
   }
   // Find first contact on the actual drift segment. Resolve in time
   // order and re-query after topology changes, including fast flybys.
-  function drift(dt){
+  function drift(dt,end){
     for(let iter=0;iter<32;iter++){
       let first=dt,left,right,speed2;
       for(let i=0;i<bodies.length;i++){
@@ -165,7 +204,7 @@ export function createUniverse(seed=42){
       }
       advance(first);
       if(!left)return;
-      collide(left,right,speed2);
+      collide(left,right,speed2,end-dt+first);
       dt-=first;
     }
     advance(dt);
@@ -173,7 +212,7 @@ export function createUniverse(seed=42){
   function step(dt){
     if(!(dt>0&&dt<=1))return;
     const n=Math.ceil(dt*120),h=dt/n;
-    for(let i=0;i<n;i++){kick(.5*h);drift(h);kick(.5*h);}
+    for(let i=0;i<n;i++){kick(.5*h);drift(h,time+(i+1)*h);kick(.5*h);}
     time+=dt;
   }
   function snapshot(){return {version:1,rng,serial,time,bodies:bodies.map(b=>({...b}))};}
@@ -185,6 +224,8 @@ export function createUniverse(seed=42){
       if(!b||!Number.isSafeInteger(b.id)||b.id<1||b.id>s.serial||ids.has(b.id)||
         !Object.hasOwn(profiles,b.kind)||typeof b.name!=='string'||!(b.r>0&&b.m>0)||
         ![...axes,'r','m'].every(k=>Number.isFinite(b[k])))return false;
+      if(b.scars&&(!Array.isArray(b.scars)||b.scars.length>2||
+        b.scars.some(c=>!c||![c.x,c.y,c.z,c.at,c.size].every(Number.isFinite)||c.size<=0||c.size>1.3)))return false;
       ids.add(b.id);
     }
     bodies.splice(0,bodies.length,...s.bodies.map(b=>({...b})));

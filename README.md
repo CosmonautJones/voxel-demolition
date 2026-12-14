@@ -4,21 +4,36 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Space Sandbox
+
+[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=86#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=86#worlds)
+
+![Seven destinations in Space Sandbox](shots/deck.jpg)
+
+Click the scene title to switch areas. Each area sleeps while you are elsewhere. **Menu** ends the trip. In Universe, **Save** keeps one physics snapshot in this browser. Transient particle clouds and trails clear on a switch or rewind.
+
+- **Ocean world** starts with two moons. Send a third, rewind, change the approach to Flyby, and compare the trajectories.
+- **Ice rings** and **Magma belt** each start with 94 gravitating bodies. Perturb individual orbits, introduce another planet or add a black hole.
+- **Twin suns** starts with two stars and eleven circumbinary worlds. Try deflecting one star.
+- **Galaxy** includes a second galaxy encounter. **Cosmos** offers four destructible star systems. **Perigee** lets you explore a single satellite in detail.
+
+The Universe solver uses scaled game units. In a partial collision it transfers mass and momentum to gravitationally active fragments. Up to 24,000 additional visual particles respond to local gravity without feeding back into the solver. The surface renderer tracks two recent scars per body. Damage thresholds, heating and material appearance are approximations. These destinations share navigation and session state, and each has its own simulation.
+
 ## Perigee
 
-[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=85#perigee) · [Watch all three encounters](shots/perigee.mp4)
+[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=86#perigee) · [Watch all three encounters](shots/perigee.mp4)
 
 ![Argus breaking up above the cloud deck](shots/breakup.jpg)
 
-Choose **Debris field**, press **Space**, then drag the timeline back to the first flash. Use **C** to cycle through four views, drag to orbit and scroll or pinch to zoom. **1 / 2 / 3** switch encounters. **H** hides the instruments, **R** resets time and **Esc** returns to the menu. Film speed scales a nonlinear clock. The readout shows simulated milliseconds.
+Choose **Debris field**, press **Space**, then drag the timeline back to the first flash. Use **C** to cycle through four views, drag to orbit and scroll or pinch to zoom. **1 / 2 / 3** switch encounters. **4** opens Sandbox. Reset, tap a part and adjust the cloud size, spread or relative speed. **H** hides the instruments, **R** resets time and **Esc** returns to the menu. Film speed scales a nonlinear clock. The readout shows simulated milliseconds.
 
-Argus is a fictional telescope with 198 separable modules. Its 144 solar tiles fracture into irregular wedges on direct contact. The encounter uses a relative speed of 17,500 mph (7,823.2 m/s). Initial contacts come from ray intersections against the intact geometry. The following three seconds use short-range relative orbital motion in a free-falling frame. Material failure, fragment kicks and flashes are artistic approximations. The simulation omits secondary collisions, penetration and thermal analysis.
+Argus is a fictional telescope with 198 separable modules. Its 144 solar tiles fracture into irregular wedges on direct contact. The presets use a relative speed of 17,500 mph (7,823.2 m/s). Initial contacts come from ray intersections against the intact geometry. The following three seconds use short-range relative orbital motion in a free-falling frame. Material failure, fragment kicks and flashes are artistic approximations. The simulation omits secondary collisions, penetration and thermal analysis.
 
 Run `node tests/freefall.mjs` for numerical checks and `node tests/browser.cjs perigee` for browser playback and layout checks.
 
 ## Universe
 
-[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=85#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=86#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
 
 ![Two interacting galaxies](shots/encounter.jpg)
 
@@ -35,7 +50,7 @@ Run the orbital conservation and collision tests with `node tests/gravity.mjs` a
 
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=85#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=85#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=86#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=86#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 

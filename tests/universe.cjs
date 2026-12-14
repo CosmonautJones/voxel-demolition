@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 module.exports=async p=>{
   await p.setViewportSize({width:1280,height:720});
-  await p.click('#openUniverse');
+  await p.click('#openSpace');await p.click('#openUniverse');
   await p.waitForSelector('#uSky');
   const state=()=>p.evaluate(()=>({...document.querySelector('#universe').dataset}));
   const size=n=>p.waitForFunction(n=>+document.querySelector('#universe').dataset.bodies===n,n);
@@ -35,8 +35,8 @@ module.exports=async p=>{
     }).map(el=>el.id));
     assert.deepEqual(covered,[],String(width)+' '+covered);
   }
-  await p.click('#uExit');await p.waitForSelector('#openUniverse');
-  await p.click('#openUniverse');await p.waitForSelector('#uSky');
-  await p.keyboard.press('Escape');await p.waitForSelector('#openUniverse');
+  await p.click('#uExit');await p.waitForSelector('#openSpace');
+  await p.click('#openSpace');await p.click('#openUniverse');await p.waitForSelector('#uSky');
+  await p.keyboard.press('Escape');await p.waitForSelector('#openSpace');
   return 'pause, spawn, save, rewind, stellar remnant, encounter, responsive controls and re-entry';
 };

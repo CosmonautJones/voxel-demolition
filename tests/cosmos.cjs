@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 module.exports=async p=>{
   await p.setViewportSize({width:1152,height:648});
-  await p.click('#openCosmos');
+  await p.click('#openSpace');await p.click('#openCosmos');
   const worlds=async()=>Number(await p.getAttribute('#cosmos','data-worlds'));
   await p.waitForSelector('#cosmosField');
   assert.equal(await worlds(),6);
@@ -49,8 +49,8 @@ module.exports=async p=>{
   await p.click('#cosmosFocus');await p.waitForTimeout(400);
   await p.click('#cosmosPower0');await p.mouse.click(160,284);
   assert.match(await p.textContent('#cosmosEvent'),/integrity/i);
-  await p.click('#cosmosExit');await p.waitForSelector('#openCosmos');
-  await p.click('#openCosmos');await p.waitForSelector('#cosmosField');
+  await p.click('#cosmosExit');await p.waitForSelector('#openSpace');
+  await p.click('#openSpace');await p.click('#openCosmos');await p.waitForSelector('#cosmosField');
   await p.keyboard.press('Escape');await p.waitForSelector('#openStorm');
   return {pieces};
 };

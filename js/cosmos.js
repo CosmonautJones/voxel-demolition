@@ -5,7 +5,7 @@ import * as T from 'three';
 import {renderer} from './render.js';
 import {audioInit,tone} from './audio.js';
 
-const V=T.Vector3,TAU=Math.PI*2,clamp=T.MathUtils.clamp,limit=5400;
+const V=T.Vector3,TAU=Math.PI*2,clamp=T.MathUtils.clamp,limit=12000;
 const worlds=[
   // name, orbital radius, phase, size, ocean / rock, highland, atmosphere, type
   ['Helion',0,0,5.6,0xff4515,0xffdd75,0xff9f48,0],
@@ -67,10 +67,32 @@ void main(){
   norm=normalize(mat3(modelMatrix)*normal);
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
 }`;
+// Each impact stores its rotating surface normal and onset time.
+const craterVertex=`
+uniform vec4 strikes[2];
+uniform float clock,kind;
+varying vec3 local,world,norm;
+void main(){
+  local=position;
+  float offset=0.;
+  for(int i=0;i<2;i++){
+    vec4 hit=strikes[i];
+    if(hit.w<0.)continue;
+    float d=length(position-hit.xyz);
+    float age=max(0.,clock-hit.w);
+    float solid=kind==3.?0.:1.;
+    offset+=solid*smoothstep(0.,.27,age)*(.04*exp(-58.*abs(d-.36))-.11*(1.-smoothstep(.04,.36,d)));
+    offset+=.033*exp(-18.*abs(d-age*1.8)-age);
+  }
+  world=(modelMatrix*vec4(position*(1.+offset),1.)).xyz;
+  norm=normalize(mat3(modelMatrix)*normal);
+  gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+}`;
 const surface=noise+`
 varying vec3 local,world,norm;
-uniform vec3 base,high,air,scar,starlight;
-uniform float kind,clock,damage,irradiance;
+uniform vec3 base,high,air,starlight;
+uniform vec4 strikes[2];
+uniform float kind,clock,irradiance;
 void main(){
   vec3 u=normalize(local),N=normalize(norm),E=normalize(cameraPosition-world);
   float edge=1.-clamp(dot(N,E),0.,1.);
@@ -115,11 +137,37 @@ void main(){
       c+=vec3(.38,1.45,2.2)*exp(-21.*abs(front));
       c+=vec3(2.7,.34,.045)*smoothstep(0.,.25,front)*(.15+fissure);
     }
-    if(damage>0.){
-      float d=length(u-scar)+.28*(g-.5);
-      c*=mix(.12,1.,smoothstep(.31,.46,d));
-      c+=vec3(2.9,.41,.05)*(1.-smoothstep(.015,.065,abs(d-.36)));
-      c+=vec3(1.5,.15,.01)*damage*(1.-smoothstep(.004,.02,abs(g-.5)))*smoothstep(.4,.76,hue);
+    for(int i=0;i<2;i++){
+      vec4 hit=strikes[i];
+      if(hit.w<0.)continue;
+      float age=max(0.,clock-hit.w);
+      vec3 axis=normalize(cross(hit.xyz,abs(hit.y)>.93?vec3(1.,0.,0.):vec3(0.,1.,0.)));
+      vec2 xy=vec2(dot(u,axis),dot(u,cross(hit.xyz,axis)));
+      float a=atan(xy.y,xy.x);
+      float arc=acos(clamp(dot(u,hit.xyz),-1.,1.));
+      float d=arc+.18*(g-.5)+.035*sin(a*9.+hue*6.);
+      float front=age*1.81;
+      float wave=exp(-31.*abs(d-front))+.46*exp(-60.*abs(d-.83*front));
+      bool gas=kind==3.,ocean=kind==2.&&h<.51,ice=air.b>.85&&kind==1.&&base.b>base.r*2.;
+      vec3 hot=gas?air*1.7+vec3(.24):ocean||ice?vec3(.23,1.2,2.7):vec3(3.2,.44,.043);
+      float fall=1.-smoothstep(.27,.85,d);
+      float heat=exp(-age*(ocean?1.6:gas?.92:.32));
+      if(gas){
+        float spin=a+d*14.-age*2.1/(1.+d*7.);
+        float storm=sin(spin*3.+5.*g)*.32+.41+.29*sin(spin*6.+hue*6.);
+        c=mix(c,mix(base*.1,high*1.4,storm)*(.23+day),fall*(.43+.56*heat));
+        c+=hot*heat*fall*storm;
+      }else{
+        float bowl=1.-smoothstep(.28,.37,d);
+        float rim=exp(-47.*abs(d-.35));
+        float vein=abs(sin(a*8.+g*2.7+sin(a*23.)*1.5));
+        float cracks=(1.-smoothstep(.02,.13,vein))*smoothstep(.21,.43,d)*fall;
+        float lava=1.-smoothstep(.007,.053,abs(g-.48));
+        c*=1.-bowl*smoothstep(0.,.17,age)*(ocean?.48:.88);
+        c+=high*rim*.21*day+hot*(heat+.06)*(rim+cracks*2.+bowl*(.17+lava));
+        c+=hot*exp(-age*7.-arc*4.)*3.;
+      }
+      c+=hot*wave*exp(-age*.93)*(1.45+g);
     }
   }
   gl_FragColor=vec4(c,1.);
@@ -198,7 +246,7 @@ function galaxyChart(texture,random){
   }};
 }
 
-export function openCosmos(onExit,relay){
+export function openCosmos(onExit,relay,session){
   if(document.getElementById('cosmos'))return;
   const panel=document.createElement('section');
   panel.id='cosmos';
@@ -225,9 +273,10 @@ export function openCosmos(onExit,relay){
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(46,1,.05,650);
   const add=o=>{scene.add(o);return o};
   const sphere=new T.SphereGeometry(1,72,48);
+  const planetMesh=new T.SphereGeometry(1,192,128);
   const clock={value:0},haze={value:new T.Color(1,1,1)},starlight={value:new T.Color(1,1,1)};
   let destination=0,mu=systems[0].mass,chart=false,arrival=0;
-  const visits=new Map(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const visits=session.visits??=new Map(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const backdrop=add(new T.Mesh(sphere,new T.ShaderMaterial({vertexShader,fragmentShader:sky,uniforms:{haze},side:T.BackSide,depthWrite:false})));
   backdrop.scale.setScalar(430);backdrop.renderOrder=-5;
   const stars=new T.BufferGeometry(),points=[],hues=[],temp=new V(),color=new T.Color();
@@ -253,11 +302,11 @@ export function openCosmos(onExit,relay){
     return add(new T.Sprite(new T.SpriteMaterial({map:texture,color:tint,blending:T.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false})));
   }
   const bodies=worlds.map(([name,orbit,phase,r,base,high,air,kind],index)=>{
-    const mat=new T.ShaderMaterial({vertexShader,fragmentShader:surface,uniforms:{
+    const mat=new T.ShaderMaterial({vertexShader:craterVertex,fragmentShader:surface,uniforms:{
       base:{value:new T.Color(base)},high:{value:new T.Color(high)},air:{value:new T.Color(air)},
-      kind:{value:kind},clock,starlight,irradiance:{value:0},scar:{value:new V()},damage:{value:0}
+      kind:{value:kind},clock,starlight,irradiance:{value:0},strikes:{value:[new T.Vector4(0,0,0,-1),new T.Vector4(0,0,0,-1)]}
     }});
-    const mesh=add(new T.Mesh(sphere,mat));mesh.scale.setScalar(r);
+    const mesh=add(new T.Mesh(planetMesh,mat));mesh.scale.setScalar(r);
     const halo=flare(air);halo.scale.setScalar(r*(index?5:7));halo.material.opacity=index ? .28 : 1;
     const tilt=Math.sin(index*1.7)*.14;
     const coords=a=>new V(Math.cos(a),Math.sin(a)*Math.sin(tilt),Math.sin(a)*Math.cos(tilt));
@@ -317,13 +366,50 @@ export function openCosmos(onExit,relay){
     }
   }
   add(new T.HemisphereLight(0xaccbff,0x342750,.85));
-  const pieces=add(new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.75}),limit));
+  const pieces=add(new T.InstancedMesh(new T.IcosahedronGeometry(.61,0),new T.MeshStandardMaterial({roughness:.86,flatShading:true}),limit));
   pieces.frustumCulled=false;pieces.instanceMatrix.setUsage(T.DynamicDrawUsage);
   let debris=[];
   const dummy=new T.Object3D(),focus=new V(),ray=new T.Raycaster();
-  const ripples=Array.from({length:8},()=>{
-    const m=add(new T.Mesh(new T.TorusGeometry(1,.015,6,96),new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})));
-    return {m,light:flare(0xffc772),age:2};
+  // A shared spray of hot dust. Projection scales every grain by its
+  // distance to the lens. The shock travels in the local tangent frame.
+  const dust=new T.BufferGeometry(),grain=[];
+  for(let i=0;i<3200;i++)grain.push(random()*TAU,random(),random());
+  dust.setAttribute('position',new T.Float32BufferAttribute(grain,3));
+  const ripples=Array.from({length:10},()=>{
+    const m=add(new T.Points(dust,new T.ShaderMaterial({
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+      uniforms:{age:{value:0},radius:{value:0},pulse:{value:0},height:{value:0},tint:{value:new T.Color()}},
+      vertexShader:`
+        uniform float age,radius,pulse,height;
+        varying vec2 glow;
+        void main(){
+          float a=position.x,k=position.y,q=position.z;
+          vec2 axis=vec2(cos(a),sin(a));
+          float jet=.58+.32*sin(17.*a)+.18*sin(33.*a);
+          float t=age*(.34+q*1.3);
+          float r=.04+t*(.58+jet*q);
+          vec3 v=vec3(axis*r,t*(1.-k*k)*1.4-t*t*.32);
+          if(pulse>0.){
+            float z=k*2.-1.;
+            v=vec3(axis*sqrt(1.-z*z),z)*(.38+t*(1.+jet));
+          }
+          if(k<.22)v=vec3(axis*(.07+sqrt(age)*(1.26+q*.22)),(q-.5)*age*.15);
+          vec4 eye=modelViewMatrix*vec4(v*radius,1.);
+          gl_Position=projectionMatrix*eye;
+          float mist=step(.72,q);
+          gl_PointSize=clamp((.013+.13*mist)*radius*height/max(.01,-eye.z),1.,138.);
+          glow=vec2((1.-smoothstep(.05,1.65,age))*(1.-.94*mist),q);
+        }`,
+      fragmentShader:`
+        varying vec2 glow;
+        uniform vec3 tint;
+        void main(){
+          vec2 p=gl_PointCoord*2.-1.;
+          gl_FragColor=vec4(mix(tint,vec3(1.),glow.y*.48),glow.x*exp(-4.*dot(p,p)));
+        }`
+    })));
+    m.frustumCulled=false;
+    return {m,light:flare(0xffc772),age:2,origin:new V(),v:new V()};
   });
   const hole=add(new T.Mesh(sphere,new T.MeshBasicMaterial({color:0x020008})));
   const fieldGlow=flare(0xb797ff);fieldGlow.scale.setScalar(12);
@@ -383,8 +469,6 @@ export function openCosmos(onExit,relay){
       tone('sine',140,24,1.2,.32);tell(b.name+'   /   Core collapse');return;
     }
     const hit=b.p.clone().setLength(b.p.length()-b.r);
-    const u=b.mesh.material.uniforms;
-    u.scar.value.copy(b.mesh.worldToLocal(hit.clone())).normalize();u.damage.value=1-b.hp/3;
     burst(b,hit,false);tone('triangle',215,37,.55,.14);
   }
   function drawSwarm(){
@@ -423,7 +507,7 @@ export function openCosmos(onExit,relay){
       b.live=b.mesh.visible=b.halo.visible=true;
       if(b.track)b.track.visible=true;
       b.mesh.rotation.y=b.phase;
-      b.hp=3;b.mesh.material.uniforms.damage.value=0;
+      b.hp=3;b.load=0;b.incoming=null;for(const hit of b.mesh.material.uniforms.strikes.value)hit.w=-1;
       b.p.copy(b.coords(b.phase)).multiplyScalar(b.orbit);
       b.v.copy(b.coords(b.phase+Math.PI/2)).multiplyScalar(b.orbit?Math.sqrt(mu/b.orbit):0);
     }
@@ -433,11 +517,17 @@ export function openCosmos(onExit,relay){
   // ownership of debris arrays rather than replicating thousands of meshes.
   let galaxy;
   function snapshot(){
-    return {debris,gravity,swarm,hole:hole.position.clone(),novaAge,time:clock.value,selected,slow,
+    return {effects:ripples.map(f=>({age:f.age,origin:f.origin.clone(),v:f.v.clone(),size:f.size,large:f.large,rotation:f.m.quaternion.clone(),tint:f.light.material.color.clone()})),slot,debris,gravity,swarm,hole:hole.position.clone(),novaAge,time:clock.value,selected,slow,
       bodies:bodies.map(b=>({p:b.p.clone(),v:b.v.clone(),live:b.live,hp:b.hp,
-        phase:b.mesh.rotation.y,track:b.track?.visible,scar:b.mesh.material.uniforms.scar.value.clone()}))};
+        phase:b.mesh.rotation.y,track:b.track?.visible,load:b.load,strikes:b.mesh.material.uniforms.strikes.value.map(v=>v.clone())}))};
   }
   function restore(state){
+    slot=state.slot;
+    state.effects.forEach(({age,origin,v,size,large,rotation,tint},i)=>{
+      const f=ripples[i];
+      Object.assign(f,{age,origin,v,size,large});
+      f.m.quaternion.copy(rotation);f.light.material.color.copy(tint);
+    });
     debris=state.debris;gravity=state.gravity;swarm=state.swarm;hole.position.copy(state.hole);
     clock.value=state.time;novaAge=state.novaAge;slow=state.slow;
     $('Slow').setAttribute('aria-pressed',String(slow));
@@ -448,7 +538,7 @@ export function openCosmos(onExit,relay){
       b.live=b.mesh.visible=b.halo.visible=saved.live;
       if(b.track)b.track.visible=saved.track;
       b.mesh.rotation.y=saved.phase;b.halo.position.copy(b.p);
-      u.damage.value=1-b.hp/3;u.scar.value.copy(saved.scar);
+      b.load=saved.load;u.strikes.value=saved.strikes;
     }
     if(novaAge>=0){remnant();evolveStar(0);}
     stats();
@@ -516,25 +606,38 @@ export function openCosmos(onExit,relay){
   $('Galaxy').onclick=()=>setChart(!chart);
   function burst(b,hit,large){
     const f=ripples[slot++%ripples.length];
-    f.age=0;f.size=large?b.r*3.8:b.r;f.m.position.copy(hit);f.light.position.copy(hit);
-    f.light.material.color.setHex(large?0xffab56:0x83daff);
-    f.m.material.color.copy(f.light.material.color);f.m.quaternion.copy(cam.quaternion);
-    const count=large?720:95;
+    const n=large?new V(0,1,0):hit.clone().sub(b.p).normalize();
+    if(!large){
+      const local=b.mesh.worldToLocal(hit.clone()).normalize();
+      b.mesh.material.uniforms.strikes.value[2-b.hp].set(local.x,local.y,local.z,clock.value);
+    }
+    const ice=b.kind===1&&(b.base&255)>2*(b.base>>16);
+    const hot=b.kind===3?b.air:b.kind===2||ice?0x78eaff:b.index?0xff8030:b.air;
+    f.age=0;f.size=b.r*(large?2.2:.86);f.large=large;
+    f.origin.copy(hit);f.v.copy(b.v);f.light.material.color.setHex(hot);
+    f.m.quaternion.setFromUnitVectors(new V(0,0,1),n);
+    const count=Math.round((large?1050:165)*(.55+b.r*.15));
     for(let i=0;i<count;i++){
       const axis=new V().randomDirection();
-      if(!large&&temp.subVectors(hit,b.p).dot(axis)<0)axis.negate();
-      const p=hit.clone().addScaledVector(axis,large?b.r*Math.cbrt(random()):.1);
-      const v=b.v.clone().addScaledVector(axis,(large?3:1.8)+random()**2*12);
-      const tint=new T.Color(i%6?b.high:0xffbb55).lerp(color.setHex(b.base),random()*.86);
-      const chunk={p,v,tint,size:b.r*(.018+random()**3*(large ? .185 : .085)),spin:random()*6};
-      if(debris.length<limit)debris.push(chunk);else debris[i]=chunk;
+      if(!large){
+        if(axis.dot(n)<0)axis.negate();
+        axis.addScaledVector(n,.12).normalize();
+      }
+      const p=hit.clone().addScaledVector(axis,large?b.r*Math.cbrt(random()):b.r*.035);
+      const size=b.r*(.012+random()**4*(large?.295:.097));
+      const speed=b.r*((large?.72:.46)+random()**2*3.45)/(1+size/b.r*3);
+      const v=b.v.clone().addScaledVector(axis,speed);
+      const tint=new T.Color(i%5?b.high:hot).lerp(color.setHex(b.base),random()*.89);
+      const chunk={p,v,tint,size,spin:random()*6,source:b.index,born:clock.value,heat:f.light.material.color.clone()};
+      if(debris.length<limit)debris.push(chunk);else debris[(slot*1373+i)%limit]=chunk;
     }
   }
   function split(b){
     if(!b.live||!b.index)return;
     b.live=b.mesh.visible=b.halo.visible=b.track.visible=false;
     burst(b,b.p,true);stats();
-    if(follow===b.index){follow=0;zoom=1;}
+    // Coast with the debris instead of teleporting back to system view.
+    if(follow===b.index)tell(b.name+'   /   Debris drift');
   }
   function hitAt(x,y){
     audioInit();
@@ -577,8 +680,6 @@ export function openCosmos(onExit,relay){
       split(b);tone('sine',176,31,.68,.29);tell(b.name+' shattered');return;
     }
     const point=hits[0]?.point||b.p.clone().addScaledVector(ray.ray.direction,-b.r);
-    const u=b.mesh.material.uniforms;
-    u.scar.value.copy(b.mesh.worldToLocal(point.clone())).normalize();u.damage.value=1-b.hp/3;
     burst(b,point,false);tone('triangle',240,38,.43,.19);tell(b.name+'  /  '+Math.round(b.hp/3*100)+'% integrity');
   }
   function attract(p,v,center,strength,dt,soft){
@@ -599,21 +700,56 @@ export function openCosmos(onExit,relay){
       b.p.addScaledVector(b.v,dt);b.halo.position.copy(b.p);
       if((gravity&&b.p.distanceTo(hole.position)<1.45)||b.p.length()<b.r+star.r-.2||b.p.length()>170)split(b);
     }
+    const target=bodies[follow];
+    if(!target.live){
+      attract(target.p,target.v,zero,mu,dt,.12);
+      target.p.addScaledVector(target.v,dt);
+    }
     updateSwarm(dt);
     for(let i=debris.length-1;i>=0;i--){
-      const {p,v}=debris[i];
+      const {p,v,size,source}=debris[i];
       attract(p,v,zero,novaAge>=0?mu*.35:mu,dt,1);
       if(gravity)attract(p,v,hole.position,1950,dt,2);
       p.addScaledVector(v,dt);
-      if(p.lengthSq()<(novaAge>=0?1:29)||p.lengthSq()>35000||(gravity&&p.distanceToSquared(hole.position)<1.4)){
+      let captured=false;
+      if(novaAge<0)for(const b of bodies){
+        if(!b.index||!b.live)continue;
+        const d2=p.distanceToSquared(b.p);
+        if(d2>16*b.r*b.r)continue;
+        if(d2>b.r*b.r){
+          // Local gravity bends the ejecta curtain back toward its source.
+          attract(p,v,b.p,b.r**3*(b.kind===3?1.8:.93),dt,.05);
+          continue;
+        }
+        captured=true;
+        if(source!==b.index){
+          // Accumulate energy from different pieces before a new fracture.
+          const ratio=(size/b.r)**3;
+          b.load+=ratio*v.distanceToSquared(b.v)/28;
+          if(b.load>.16&&!b.incoming)b.incoming=p.clone().sub(b.p).normalize();
+          if(ratio>.0001){b.v.lerp(v,Math.min(.04,ratio));b.track.visible=false;}
+        }
+        break;
+      }
+      if(captured||p.lengthSq()<(novaAge>=0?1:star.r*star.r)||p.lengthSq()>35000||(gravity&&p.distanceToSquared(hole.position)<1.4)){
         debris[i]=debris[debris.length-1];debris.pop();
       }
+    }
+    // Resolve secondary strikes outside the particle loop to avoid
+    // overwriting live entries when the fragment pool reaches its cap.
+    for(const b of bodies)if(b.live&&b.index&&b.load>.16){
+      b.load=0;
+      if(--b.hp===0)split(b);
+      else burst(b,b.p.clone().addScaledVector(b.incoming,b.r),false);
+      b.incoming=null;
+      tell(b.name+'   /   Secondary impact');
     }
   }
   function draw(now){
     // During a cold start the first animation timestamp can predate setup.
     // Never integrate a negative interval or a whole shader compilation.
     const elapsed=clamp((now-last)*.001,0,.06);last=Math.max(now,last);
+    if(document.getElementById("spaceDeck").open){frame=requestAnimationFrame(draw);return;}
     if(chart){galaxy.draw(now);frame=requestAnimationFrame(draw);return;}
     arrival=Math.max(0,arrival-elapsed*1.16);
     const dt=elapsed*(slow ? .18 : 1);
@@ -630,7 +766,8 @@ export function openCosmos(onExit,relay){
       m.rotation.y=angle;m.scale.setScalar(host.r*.135);
     }
     const target=bodies[follow];
-    focus.lerp(target.p,1-Math.exp(-elapsed*6));
+    if(follow)focus.copy(target.p);
+    else focus.lerp(target.p,1-Math.exp(-elapsed*6));
     const distance=zoom*(follow?target.r*4.7:88)*Math.max(1,1.12/cam.aspect);
     const glide=arrival**3,heading=yaw+glide*.3;
     cam.position.set(Math.sin(heading)*Math.cos(pitch),Math.sin(pitch),Math.cos(heading)*Math.cos(pitch)).multiplyScalar(distance*(1+glide*2.2)).add(focus);
@@ -641,11 +778,15 @@ export function openCosmos(onExit,relay){
       hole.scale.setScalar(1.37);fieldGlow.position.copy(hole.position);disk.position.copy(hole.position);
       disk.quaternion.copy(cam.quaternion);disk.rotateZ(clock.value*1.2);disk.rotateX(.49);
     }
-    for(const f of ripples)if(f.age<1){
+    for(const f of ripples)if(f.age<1.65){
       f.age+=dt;
-      f.m.visible=f.light.visible=f.age<1;
-      f.light.scale.setScalar(f.size*(.67+f.age));f.light.material.opacity=Math.max(0,1-f.age*2);
-      f.m.scale.setScalar(f.size*Math.sqrt(f.age));f.m.material.opacity=Math.max(0,1-f.age)**2;
+      f.m.visible=f.light.visible=f.age<1.65;
+      f.m.position.copy(f.origin).addScaledVector(f.v,f.age);
+      f.light.position.copy(f.m.position);
+      f.light.scale.setScalar(f.size*(2.5+f.age));f.light.material.opacity=Math.exp(-f.age*5.);
+      const u=f.m.material.uniforms;
+      u.tint.value.copy(f.light.material.color);u.age.value=f.age;
+      u.radius.value=f.size;u.height.value=renderer.domElement.height;u.pulse.value=+f.large;
     }
     if(pieces.count!==debris.length)panel.dataset.fragments=debris.length;
     pieces.count=debris.length;
@@ -653,7 +794,7 @@ export function openCosmos(onExit,relay){
       const a=debris[i],rotation=a.spin*clock.value;
       dummy.position.copy(a.p);dummy.rotation.set(rotation,a.spin,rotation*.57);
       dummy.scale.set(a.size,a.size*.72,a.size*1.2);dummy.updateMatrix();
-      pieces.setMatrixAt(i,dummy.matrix);pieces.setColorAt(i,a.tint);
+      pieces.setMatrixAt(i,dummy.matrix);pieces.setColorAt(i,color.copy(a.tint).lerp(a.heat,Math.exp(-1.6*(clock.value-a.born))));
     }
     pieces.instanceMatrix.needsUpdate=true;if(pieces.instanceColor)pieces.instanceColor.needsUpdate=true;
     renderer.clear();renderer.render(scene,cam);
@@ -691,6 +832,8 @@ export function openCosmos(onExit,relay){
   on(field,'lostpointercapture',e=>pointers.delete(e.pointerId));
   on(field,'wheel',e=>{e.preventDefault();if(!chart)magnify(Math.exp(e.deltaY*.001));});
   function exit(){
+    visits.set(destination,snapshot());
+    session.cosmos={destination,follow,zoom,yaw,pitch};
     abort.abort();cancelAnimationFrame(frame);clearTimeout(timer);
     const resources=new Set([texture]);
     for(const root of [scene,galaxy?.scene])root?.traverse(o=>{if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});
@@ -701,6 +844,7 @@ export function openCosmos(onExit,relay){
   $('Exit').onclick=exit;$('Focus').onclick=next;$('Reset').onclick=reset;
   for(let i=0;i<4;i++)$('Power'+i).onclick=()=>activate(i);
   on(window,'keydown',e=>{
+    if(document.getElementById('spaceDeck').open||e.target.classList?.contains('spaceTitle')&&e.key==='Enter')return;
     if(panel.hidden||e.ctrlKey||e.metaKey||e.altKey)return;
     e.stopImmediatePropagation();if(e.repeat)return;
     if(e.code==='KeyG'){setChart(!chart);return;}
@@ -715,5 +859,8 @@ export function openCosmos(onExit,relay){
     if(/^Digit[1234]$/.test(e.code))activate(+e.code[5]-1);
   });
   panel.dataset.view='system';
-  loadSystem(0);draw(last);
+  loadSystem(session.cosmos?.destination??0);
+  if(session.cosmos)({follow,zoom,yaw,pitch}=session.cosmos);
+  draw(last);
+  return {close:exit,port:()=>'cosmos'};
 }
