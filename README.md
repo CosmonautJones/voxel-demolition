@@ -6,7 +6,7 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Space Sandbox
 
-[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=86#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=86#worlds)
+[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=87#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=87#worlds)
 
 ![Seven destinations in Space Sandbox](shots/deck.jpg)
 
@@ -21,7 +21,7 @@ The Universe solver uses scaled game units. In a partial collision it transfers 
 
 ## Perigee
 
-[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=86#perigee) · [Watch all three encounters](shots/perigee.mp4)
+[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=87#perigee) · [Watch all three encounters](shots/perigee.mp4)
 
 ![Argus breaking up above the cloud deck](shots/breakup.jpg)
 
@@ -33,7 +33,7 @@ Run `node tests/freefall.mjs` for numerical checks and `node tests/browser.cjs p
 
 ## Universe
 
-[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=86#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=87#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
 
 ![Two interacting galaxies](shots/encounter.jpg)
 
@@ -50,7 +50,7 @@ Run the orbital conservation and collision tests with `node tests/gravity.mjs` a
 
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=86#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=86#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=87#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=87#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 

@@ -120,12 +120,20 @@ export function openUniverse(exit,session,initial){
   }
   $('Trail').setAttribute('aria-pressed','true');
   const history=[];
+  function checkpoint(){
+    const state=sim.snapshot();
+    state.camera={follow,zoom};
+    history.push(state);
+    if(history.length>100)history.shift();
+  }
   function rewind(){
     if(!history.length)return;
     const to=Math.max(0,sim.time-5);
     let state=history.pop();
     while(history.length&&state.time>to)state=history.pop();
-    sim.restore(state);rebuild();
+    sim.restore(state);
+    if(state.camera)({follow,zoom}=state.camera);
+    rebuild();
     if(!paused)pause();
     notice('Rewound  /  Press Play to branch');
   }
@@ -191,8 +199,9 @@ export function openUniverse(exit,session,initial){
     const lateral=Math.sqrt(v*v+2*(m+b.m)*(1/(b.r+r)-1/start))*[0,.58,.96,1.36][angle]/2.8;
     const at=radial.clone().multiplyScalar(start).add(b);
     const velocity=radial.multiplyScalar(-Math.sqrt(Math.max(0,v*v-lateral*lateral))).addScaledVector(tangent,lateral);
+    checkpoint();
     const incoming=sim.spawn(['rock','moon','planet'][i],at.x,at.y,at.z,b.vx+velocity.x,b.vy+velocity.y,b.vz+velocity.z);
-    if(!incoming){notice('Body limit reached');return;}
+    if(!incoming){history.pop();notice('Body limit reached');return;}
     Object.assign(incoming,{r,m,host:b.id,surface:'stone'});
     if(paused)pause();
     mode(0);notice(incoming.name+'  /  '+$('Angle').value);
@@ -205,8 +214,9 @@ export function openUniverse(exit,session,initial){
   $('Body').onchange=()=>$('Drop').textContent='Send '+$('Body').value.toLowerCase();
   $('Drop').onclick=send;
   function collide(){
+    checkpoint();
     if(sim.bodies.some(b=>b.name==='Penumbra')||!encounter(sim,seed)){
-      notice('Use New for another encounter');return;
+      history.pop();notice('Use New for another encounter');return;
     }
     sky.reset(sim);mode(0);select(null);zoom=1.25;
     rate=3;$('Rate').textContent='4x';
@@ -311,11 +321,13 @@ export function openUniverse(exit,session,initial){
       }
       return;
     }
+    checkpoint();
     if(pushed){
       b.vx+=v.x;b.vy+=v.y;b.vz+=v.z;
       notice(b.name+'  /  speed '+Math.hypot(b.vx,b.vy,b.vz).toFixed(1));
     }else{
       const body=sim.spawn(modes[current],at.x,at.y,at.z,v.x+anchor.vx,v.y+anchor.vy,v.z+anchor.vz);
+      if(!body)history.pop();
       notice(body?body.name+' launched':'Body limit reached');
     }
     tone('sine',120,440,.32,.11);
@@ -380,7 +392,7 @@ export function openUniverse(exit,session,initial){
     const start=performance.now();
     while(debt>=1/120){
       if(!history.length||sim.time-history[history.length-1].time>=.2){
-        history.push(sim.snapshot());if(history.length>100)history.shift();
+        checkpoint();
       }
       sim.step(1/120);debt-=1/120;sample();
       if(performance.now()-start>10)break;
