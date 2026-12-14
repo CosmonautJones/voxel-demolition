@@ -4,16 +4,19 @@ import {tone,audioInit,boom} from './audio.js';
 import {createUniverse,encounter} from './gravity.js';
 import {stellarArt} from './stellar.js';
 import {regions,spans,basin,plumes} from './basins.js';
+import {meteorBrush} from './meteor.js';
+import {mantle} from './mantle.js';
 import {firmament} from './firmament.js';
 
 const V=T.Vector3,clamp=T.MathUtils.clamp;
-const tools=['Explore','Planet','Star','Black hole','Impulse','Rupture'];
+const tools=['Explore','Planet','Star','Black hole','Impulse','Rupture','Meteors'];
 const modes=['look','planet','star','hole','push','burst'];
 const hints=['Tap a body to follow it. Drag to orbit. Scroll or pinch to zoom.',
   'Tap for a circular launch or drag to set the velocity.',
   'Tap to create a sun or drag to launch it.',
   'Place a gravity well. Drag to send it through a system.',
-  'Drag from a body to change its velocity.','Tap a star or world to split it into fragments.'];
+  'Drag from a body to change its velocity.','Tap a star or world to split it into fragments.',
+  'Tap a world or draw a meteor path. Drag the sky to orbit.'];
 const key='voxel.universe.1';
 export function openUniverse(exit,session,initial){
   let region=initial,seed=42,sim=basin(region,seed);
@@ -38,7 +41,9 @@ export function openUniverse(exit,session,initial){
       <label>Speed<select id="uSpeed"><option>Slow</option><option selected>Fast</option><option>Extreme</option></select></label>
     </div>
     <button id="uDrop">Send moon</button>
+    <div class="uRetry"><button id="uUndo" disabled>Retry</button><button id="uReplay" disabled>Replay</button></div>
   </div>
+  <button id="uHide" title="Toggle interface (H)">Hide UI</button>
   <output id="uNotice"  aria-live="polite"></output>
   <footer><span id="uHint"></span><nav>${tools.map((name,i)=>'<button id="uTool'+i+'"><small>'+(i+1)+'</small>'+name+'</button>').join('')}</nav></footer>`;
   document.body.append(ui);
@@ -47,6 +52,9 @@ export function openUniverse(exit,session,initial){
   const view=new T.Scene(),cam=new T.PerspectiveCamera(46,1,.08,32000);
   view.background=new T.Color(0x030514);
   const sky=firmament(view),art=stellarArt(view),spray=plumes(view);
+  const brush=meteorBrush(view,cam),crust=mantle(view);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lastAction=null,rumble=0,lastSound=-1;
   sky.reset(sim);
   const tracked=new V(),focus=new V(),tmp=new V(),ray=new T.Raycaster();
   let follow=null,zoom=1,yaw=.21,pitch=.74,distance=5500,current=0,paused=false,rate=2;
@@ -138,6 +146,8 @@ export function openUniverse(exit,session,initial){
     notice('Rewound  /  Press Play to branch');
   }
   function rebuild(){
+    lastAction=null;rumble=0;lastSound=-1;
+    $('Undo').disabled=$('Replay').disabled=true;
     spray.clear();$('Area').value=region;
     window.history.replaceState(null,'','#'+port());
     $('Wide').textContent=region?'Overview':'Galaxy';
@@ -180,7 +190,30 @@ export function openUniverse(exit,session,initial){
     rebuild();if(old.paused)pause();
     $('Rate').textContent=rates[rate]+'x';notice(regions[i]+' restored');
   }
+  function remember(before,after=capture(),tool=current){
+    lastAction={before,after,tool};
+    $('Undo').disabled=$('Replay').disabled=false;
+  }
+  function repeat(replay){
+    if(!lastAction)return;
+    const action=lastAction,scene=replay?action.after:action.before;
+    sim.restore(scene.state);
+    ({follow,zoom,pitch,yaw,rate,distance}=scene);
+    $('Rate').textContent=rates[rate]+'x';
+    history.length=0;rebuild();mode(action.tool);
+    remember(action.before,action.after,action.tool);
+    if(!replay)pause();
+    notice(replay?'Replay':'Ready to try again');
+  }
+  $('Undo').onclick=()=>repeat(false);
+  $('Replay').onclick=()=>repeat(true);
+  function cinema(){
+    const hidden=ui.classList.toggle('cinema');
+    $('Hide').textContent=hidden?'Show UI':'Hide UI';
+  }
+  $('Hide').onclick=cinema;
   function send(){
+    audioInit();
     const b=live(follow);
     if(!b||!['planet','moon'].includes(b.kind)){
       const target=sim.bodies.find(o=>o.kind==='planet');
@@ -199,12 +232,12 @@ export function openUniverse(exit,session,initial){
     const lateral=Math.sqrt(v*v+2*(m+b.m)*(1/(b.r+r)-1/start))*[0,.58,.96,1.36][angle]/2.8;
     const at=radial.clone().multiplyScalar(start).add(b);
     const velocity=radial.multiplyScalar(-Math.sqrt(Math.max(0,v*v-lateral*lateral))).addScaledVector(tangent,lateral);
-    checkpoint();
+    const before=capture();checkpoint();
     const incoming=sim.spawn(['rock','moon','planet'][i],at.x,at.y,at.z,b.vx+velocity.x,b.vy+velocity.y,b.vz+velocity.z);
     if(!incoming){history.pop();notice('Body limit reached');return;}
     Object.assign(incoming,{r,m,host:b.id,surface:'stone'});
     if(paused)pause();
-    mode(0);notice(incoming.name+'  /  '+$('Angle').value);
+    remember(before);notice(incoming.name+'  /  '+$('Angle').value);
   }
   $('Area').onchange=e=>travel(+e.target.value);
   $('Edit').onclick=()=>{
@@ -226,12 +259,16 @@ export function openUniverse(exit,session,initial){
   function fresh(){
     rate=region===1||region===4?1:2;$('Rate').textContent=rates[rate]+'x';
     seed=(seed+7919)>>>0;sim=basin(region,seed);select(region&&region!==3?primary().id:null);
-    pitch=region?.36:.74;yaw=.21;distance=follow?primary().r*6:spans[region];
-    history.length=0;rebuild();notice(regions[region]+'  /  '+seed);
+    pitch=region?.36:.74;yaw=.21;zoom=region===1||region===4?.635:region===2?.84:1;
+    distance=follow?primary().r*6*zoom:spans[region];
+    history.length=0;rebuild();if(follow)mode(6);
   }
   function orient(dt){
     let b=live(follow);
-    if(!b&&follow!==null){follow=null;zoom=1;}
+    if(!b&&follow!==null){
+      follow=null;zoom=region===1?.53:region===4?.32:region===2?.24:1;
+      if(current===6)mode(0);
+    }
     const target=b||primary();
     const other=!b&&sim.bodies.find(o=>o.name==='Penumbra');
     let mid=other?tmp.copy(target).lerp(other,.45):target;
@@ -243,14 +280,21 @@ export function openUniverse(exit,session,initial){
       mid=tmp.divideScalar(mass);
     }
     const factor=Math.max(1,.98/cam.aspect);
-    const range=(b?b.r*(b.kind==='star'?14:b.kind==='hole'?9:6):spans[region])*zoom*factor;
+    const fractured=!b&&region&&sim.bodies.find(o=>o.shard);
+    const expansion=fractured?1+Math.min(7,Math.max(0,sim.time-fractured.shard.at)*1.05):1;
+    const range=(b?b.r*(b.kind==='star'?14:b.kind==='hole'?9:6):spans[region]*expansion)*zoom*factor;
     distance+= (range-distance)*(1-Math.exp(-dt*6));
     // Track a moving center without a permanent lag once the approach ends.
     if(b)focus.add(tmp.copy(target).sub(tracked));
     tracked.copy(target);
     focus.lerp(mid,1-Math.exp(-dt*10));
     cam.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance).add(focus);
-    cam.lookAt(focus);cam.updateMatrixWorld();
+    cam.lookAt(focus);
+    if(rumble>0&&!reduced){
+      cam.rotateZ(rumble*.006*Math.sin(sim.time*135));
+      cam.rotateX(rumble*.004*Math.cos(sim.time*88));
+    }
+    cam.updateMatrixWorld();
   }
   function pick(x,y){
     let best=null,score=Infinity;
@@ -332,7 +376,7 @@ export function openUniverse(exit,session,initial){
     }
     tone('sine',120,440,.32,.11);
   }
-  function cancel(){drag=null;prediction.visible=guide.visible=false;pointers.clear();}
+  function cancel(){brush.clear();drag=null;prediction.visible=guide.visible=false;pointers.clear();}
   const span=()=>{const [a,b]=pointers.values();return Math.max(5,Math.hypot(a.x-b.x,a.y-b.y));};
   function magnify(q){
     const b=live(follow);
@@ -343,8 +387,15 @@ export function openUniverse(exit,session,initial){
     if(e.button>0)return;
     audioInit();field.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size>1){drag=null;prediction.visible=guide.visible=false;return;}
+    if(pointers.size>1){brush.clear();drag=null;prediction.visible=guide.visible=false;return;}
     drag={x:e.clientX,y:e.clientY,id:pick(e.clientX,e.clientY)?.id,moved:false};
+    if(current===6){
+      const body=live(follow);
+      if(body&&['planet','moon'].includes(body.kind)){
+        brush.mark(e.clientX,e.clientY,body);
+        drag.paint=brush.size>0;
+      }
+    }
   });
   on(field,'pointermove',e=>{
     const a=pointers.get(e.pointerId);if(!a)return;
@@ -354,17 +405,36 @@ export function openUniverse(exit,session,initial){
     if(before){magnify(before/span());return;}
     if(!drag)return;
     if(Math.hypot(a.x-drag.x,a.y-drag.y)>5)drag.moved=true;
-    if(current>0&&current<5)launch(a.x,a.y,true);
+    if(drag.paint)brush.mark(a.x,a.y,live(follow));
+    else if(current>0&&current<5)launch(a.x,a.y,true);
     else if(drag.moved){yaw-=dx*.006;pitch=clamp(pitch+dy*.006,.12,1.55);}
   });
   on(field,'pointerup',e=>{
     pointers.delete(e.pointerId);if(!drag)return;
-    if(current>0&&current<5)launch(e.clientX,e.clientY,false);
+    if(drag.paint&&live(follow)){
+      const before=capture();checkpoint();
+      const count=brush.release(sim,live(follow));
+      if(count){
+        if(paused)pause();
+        remember(before);
+        tone('sine',370,83,.36,.08);
+      }else{history.pop();notice('Body limit reached');}
+    }else if(current>0&&current<5)launch(e.clientX,e.clientY,false);
     else if(!drag.moved){
       const b=live(drag.id);
-      if(!current)select(b?.id??null);
+      if(!current||current===6){
+        if(b){
+          select(b.id);
+          if(current===6&&!['moon','planet'].includes(b.kind))mode(0);
+        }else if(!current)select(null);
+      }
       else if(b){
-        if(sim.explode(b.id)){if(follow===b.id&&!live(b.id))select(sim.bodies.at(-1).id);boom(.69,620,1);notice(b.name+' fractured');}
+        const before=capture();
+        if(sim.explode(b.id)){
+          if(!region&&follow===b.id&&!live(b.id))select(sim.bodies.at(-1).id);
+          if(paused)pause();
+          remember(before);boom(.69,620,1);notice(b.name+' fractured');
+        }
         else notice('This body resists rupture');
       }else notice('Tap a visible body');
     }
@@ -383,11 +453,18 @@ export function openUniverse(exit,session,initial){
       sim.bodies.filter(o=>o.kind==='star').length+' stars  /  '+sim.bodies.filter(o=>o.kind==='planet').length+' worlds';
     ui.dataset.bodies=sim.bodies.length;ui.dataset.time=sim.time;ui.dataset.focus=b?.kind||'galaxy';
   }
+  function feedback(size){
+    if(size<.095||sim.time-lastSound<.065)return;
+    lastSound=sim.time;rumble=Math.max(rumble,Math.min(1,size*1.7));
+    tone('sine',110,27,.74,.21*rumble);
+    boom(.42*rumble,550,.4+rumble*.92);
+  }
   let nextUI=0;
   function draw(now){
     const dt=clamp((now-last)/1000,0,.12);last=now;
     cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
     if(document.getElementById('spaceDeck').open){frame=requestAnimationFrame(draw);return;}
+    if(!paused)rumble*=Math.exp(-dt*6);
     if(!paused)debt=Math.min(.25,debt+dt*rates[rate]);
     const start=performance.now();
     while(debt>=1/120){
@@ -401,14 +478,18 @@ export function openUniverse(exit,session,initial){
       if(event.kind==='impact'){
         const body=live(event.id);
         if(body)spray.spray(body,event);
+        if(event.id===follow)feedback(event.scar.size);
+      }else if(event.kind==='burst'&&event.id===follow){
+        feedback(1.5);sky.burst(event,sim.time);
       }else sky.burst(event,sim.time);
     }
     ui.dataset.tracers=spray.draw(sim,renderer.domElement.height);
     ui.dataset.scars=live(follow)?.scars?.length||0;
     sim.events.length=0;
+    brush.draw(sim,live(follow));crust.update(sim.bodies,sim.time);
     orient(dt);sky.update(sim,cam,renderer.domElement.height);art.update(sim.bodies,sim.time,cam);
     if(now>=nextUI){status();nextUI=now+95;}
-    $('Mark').hidden=!follow;
+    $('Mark').hidden=!follow||current===6;
     renderer.clear();renderer.render(view,cam);
     frame=requestAnimationFrame(draw);
   }
@@ -416,9 +497,9 @@ export function openUniverse(exit,session,initial){
     sessions.set(region,{...capture(),history:history.slice()});
     session.controls=[$('Body').selectedIndex,$('Speed').selectedIndex,$('Angle').selectedIndex];
     abort.abort();cancelAnimationFrame(frame);clearTimeout(timer);
-    art.dispose();
+    art.dispose();crust.dispose();brush.dispose();
     const resources=new Set();
-    view.traverse(o=>{if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});
+    view.traverse(o=>{if(o.isInstancedMesh)resources.add(o);if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});
     for(const r of resources)r.dispose();
     ui.remove();exit();
   }
@@ -430,15 +511,15 @@ export function openUniverse(exit,session,initial){
     if(document.getElementById('spaceDeck').open||e.target.classList?.contains('spaceTitle')&&e.key==='Enter')return;
     if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;
     e.stopImmediatePropagation();if(e.repeat)return;
-    const fn={Escape:close,KeyZ:rewind,Space:pause,KeyG:actions.Wide,KeyF:actions.Star,KeyP:actions.World,KeyT:toggleTrails,KeyR:speed}[e.code];
+    const fn={Escape:close,KeyH:cinema,KeyZ:rewind,Space:pause,KeyG:actions.Wide,KeyF:actions.Star,KeyP:actions.World,KeyT:toggleTrails,KeyR:speed}[e.code];
     if(fn){e.preventDefault();fn();}
-    if(/^Digit[1-6]$/.test(e.code))mode(+e.code[5]-1);
+    if(/^Digit[1-7]$/.test(e.code))mode(+e.code[5]-1);
   });
   if(session.controls){
     [$('Body').selectedIndex,$('Speed').selectedIndex,$('Angle').selectedIndex]=session.controls;
     $('Body').onchange();
   }
   if(sessions.has(region))travel(region);else if(region)fresh();
-  mode(0);draw(last);
+  mode(region&&follow&&region!==3?6:0);draw(last);
   return {close,port};
 }

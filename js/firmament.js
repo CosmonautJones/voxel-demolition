@@ -3,6 +3,7 @@ import * as T from 'three';
 // The distant disk is light only. The foreground stream is integrated in
 // the field of the massive bodies and never feeds forces back into the solver.
 export function firmament(scene){
+  const nebula=localSky(scene);
   let seed=41721;
   const rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const gauss=()=>rng()+rng()+rng()+rng()-2;
@@ -60,7 +61,8 @@ export function firmament(scene){
   let last=0,head=0;
   function reset(sim){
     const local=!sim.bodies.some(b=>b.name==='Umbra');
-    disk.mesh.visible=!local;
+    disk.mesh.visible=veil.mesh.visible=!local;
+    nebula.fog.visible=nebula.glints.visible=local;
     dust.mesh.visible=true;
     const visitor=sim.bodies.find(b=>b.name==='Penumbra');
     const core=sim.bodies.find(b=>b.kind==='hole')||sim.bodies[0];
@@ -115,6 +117,8 @@ export function firmament(scene){
   function update(sim,camera,height){
     const dt=sim.time-last;
     sky.mesh.position.copy(camera.position);
+    nebula.pixels.value=height/870;
+    nebula.glints.position.copy(camera.position).multiplyScalar(.38);
     const center=sim.bodies.reduce((a,b)=>a.m>b.m?a:b);
     disk.mesh.position.copy(center);veil.mesh.position.copy(center);
     for(const c of [sky,disk,veil,dust])c.ratio.value=height;
@@ -141,4 +145,102 @@ export function firmament(scene){
     }
   }
   return {reset,burst,update};
+}
+
+// Two depth scales for the local system. A direction field avoids seams
+// at the poles. A thin foreground population shifts against the far sky.
+function localSky(scene){
+  const fog=new T.Mesh(new T.SphereGeometry(1,48,32),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,toneMapped:false,
+    vertexShader:`varying vec3 sight;
+    void main(){
+      sight=position;
+      vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*sight,1.);
+      gl_Position=p.xyww;
+    }`,
+    fragmentShader:`varying vec3 sight;
+    float hash(vec2 p){
+      vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float noise(vec2 p){
+      vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+                 mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+    }
+    float cloud(vec2 p){
+      float v=0.,a=.47;
+      for(int i=0;i<7;i++){
+        v+=a*noise(p);
+        p=mat2(1.58,-1.31,1.31,1.58)*p+vec2(3.74,1.36);
+        a*=.53;
+      }
+      return v;
+    }
+    void main(){
+      vec3 n=normalize(sight);
+      vec3 frame=vec3(dot(n,vec3(.978,0.,-.208)),dot(n,vec3(-.073,.936,-.345)),
+                      dot(n,vec3(-.195,-.352,-.915)));
+      vec2 uv=vec2(frame.x,frame.y-.44*frame.x-.04);
+      vec2 p=uv*vec2(3.6,6.8)+vec2(6.1,2.3)+vec2(.68,1.05)*(frame.z-1.);
+      float wind=cloud(p*.8)-.5;
+      float warp=cloud(p*1.7+wind*1.4)-.5;
+      vec2 billow=p+vec2(warp,wind)*1.85;
+      float detail=cloud(3.1*billow);
+      float lane=uv.y+wind*.34+warp*.16;
+      float band=exp(-5.7*abs(lane));
+      float rim=exp(-19.*abs(abs(lane+.04*(detail-.5))-.071));
+      float folds=cloud(7.8*billow+detail);
+      float filaments=smoothstep(.34,.8,detail*.69+folds*.31);
+      float dusty=smoothstep(.003,.083,abs(lane+.1*(detail-.5))+.048*(folds-.5));
+      float hot=smoothstep(-.28,.26,-frame.x+.44*warp);
+      vec3 color=mix(vec3(.05,.34,.58),vec3(.59,.242,.095),hot);
+      vec3 ion=mix(vec3(.32,.84,.98),vec3(1.,.72,.42),hot);
+      vec3 c=vec3(.007,.012,.034);
+      c+=vec3(.042,.067,.145)*band*(.52+detail);
+      c+=color*(.17*band+.39*rim)*(.18+filaments*1.7);
+      c+=ion*rim*filaments*filaments*.48;
+      c*=.29+.71*dusty;
+      c+=vec3(.03,.035,.068)*smoothstep(.35,.72,folds)*band;
+      c+=.0039*(hash(gl_FragCoord.xy)-.5);
+      gl_FragColor=vec4(c,1.);
+    }`
+  }));
+  fog.frustumCulled=false;fog.renderOrder=-10;
+  scene.add(fog);
+  const g=new T.BufferGeometry(),coords=[],stars=[];
+  let seed=9423;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<23500;i++){
+    const y=2*random()-1,a=Math.PI*2*random(),z=Math.sqrt(1-y*y);
+    const radius=3800+random()*11000;
+    coords.push(radius*z*Math.sin(a),radius*y,radius*z*Math.cos(a));
+    stars.push(random()**18,random());
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+  g.setAttribute('signal',new T.Float32BufferAttribute(stars,2));
+  const pixels={value:1};
+  const glints=new T.Points(g,new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{pixels},
+    vertexShader:`attribute vec2 signal;uniform float pixels;varying vec2 flux;
+    void main(){
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      gl_PointSize=max(1.25,pixels*(1.5+signal.x*signal.x*23.));
+      flux=signal;
+    }`,
+    fragmentShader:`varying vec2 flux;
+    void main(){
+      vec2 q=abs(gl_PointCoord-.5);
+      float v=flux.x,d=length(q),k=1.+9.*v*v;
+      float core=exp(-12.*k*k*d*d);
+      float glow=exp(-10.*d)*v*v;
+      float rays=exp(-190.*min(q.x,q.y)-7.*d)*pow(v,6.);
+      vec3 tint=mix(vec3(.43,.72,1.),vec3(1.,.79,.54),smoothstep(.43,.86,flux.y));
+      gl_FragColor=vec4(tint,(.23+v)*core+.37*glow+.46*rays);
+    }`
+  }));
+  glints.frustumCulled=false;scene.add(glints);
+  return {fog,glints,pixels};
 }

@@ -6,9 +6,13 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 ## Space Sandbox
 
-[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=87#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=87#worlds)
+[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=88#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=88#worlds)
 
-![Seven destinations in Space Sandbox](shots/deck.jpg)
+![A planet breaking into hot rock plates](shots/ocean.jpg)
+
+**Try this first.** Open Ocean World. Drag across the planet and release to send a staggered meteor shower. Tap once for a single larger rock. **Retry** restores the state before the encounter and pauses. **Replay** reruns the simulation. **H** hides the interface.
+
+For a complete breakup choose **Encounter settings**, **Planet**, **Extreme**, then **Send planet**. A spherical Voronoi partition divides the crust into up to 44 complementary plates. The gravitational solver tracks their masses and velocities. Contact uses approximate spheres. Heating, surface relief, camera shake and sound are cinematic effects.
 
 Click the scene title to switch areas. Each area sleeps while you are elsewhere. **Menu** ends the trip. In Universe, **Save** keeps one physics snapshot in this browser. Transient particle clouds and trails clear on a switch or rewind.
 
@@ -17,11 +21,11 @@ Click the scene title to switch areas. Each area sleeps while you are elsewhere.
 - **Twin suns** starts with two stars and eleven circumbinary worlds. Try deflecting one star.
 - **Galaxy** includes a second galaxy encounter. **Cosmos** offers four destructible star systems. **Perigee** lets you explore a single satellite in detail.
 
-The Universe solver uses scaled game units. In a partial collision it transfers mass and momentum to gravitationally active fragments. Up to 24,000 additional visual particles respond to local gravity without feeding back into the solver. The surface renderer tracks two recent scars per body. Damage thresholds, heating and material appearance are approximations. These destinations share navigation and session state, and each has its own simulation.
+The Universe solver uses scaled game units. In a partial collision it transfers mass and momentum to gravitationally active fragments. Up to 24,000 additional visual particles respond to local gravity without feeding back into the solver. The surface renderer tracks up to 16 recent scars per body. Damage thresholds, heating and material appearance are approximations. These destinations share navigation and session state, and each has its own simulation.
 
 ## Perigee
 
-[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=87#perigee) · [Watch all three encounters](shots/perigee.mp4)
+[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=88#perigee) · [Watch all three encounters](shots/perigee.mp4)
 
 ![Argus breaking up above the cloud deck](shots/breakup.jpg)
 
@@ -33,7 +37,7 @@ Run `node tests/freefall.mjs` for numerical checks and `node tests/browser.cjs p
 
 ## Universe
 
-[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=87#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=88#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
 
 ![Two interacting galaxies](shots/encounter.jpg)
 
@@ -41,7 +45,7 @@ The starting galaxy has 14 stars, 42 planets, 10 moons, 8 rocks and one central 
 
 - **F** follows a star, **P** cycles its planets and moons, **G** returns to the galaxy. Drag to orbit and scroll or pinch to zoom.
 - **1** explores. **2-4** add a planet, star or black hole. Tap for a circular velocity around the focus or drag to set a launch velocity. The turquoise curve estimates a two-body path. Other masses can pull the body off that path.
-- **5** changes a body's velocity by dragging from it. **6** ruptures a body. A star leaves a compact remnant. Holes absorb bodies that cross their contact radius.
+- **7** paints meteors on a focused world. **5** changes a body's velocity by dragging from it. **6** ruptures a body. A star leaves a compact remnant. Holes absorb bodies that cross their contact radius.
 - **Space** pauses, **R** changes time scale, **T** toggles trails. **Z** steps back up to five simulated seconds and pauses. Recent history holds about twenty seconds. Save and Load store one local checkpoint of the bodies, simulation time, random state and camera settings. Visual dust and trails restart on load.
 
 The solver uses Newtonian gravity in game units, a fixed 1/120 step and swept contacts. It caps gravitating bodies at 144 and slows simulated time during heavy frames. Another 4,096 tracer particles respond to stars and black holes without pulling on them. The distant stellar disk, gravitational lensing and accretion effects are visual approximations. Universe is independent of the authored Cosmos systems and Storm.
@@ -50,7 +54,7 @@ Run the orbital conservation and collision tests with `node tests/gravity.mjs` a
 
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=87#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=87#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=88#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=88#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 

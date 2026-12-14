@@ -567,3 +567,57 @@ body.inSpace> :not(#spaceDeck):not(canvas):not(#cosmos):not(#universe):not(#peri
  #spaceDeck .deckTop{margin-bottom:12px}
  #universe h1.spaceTitle,#perigee h1.spaceTitle{font-size:min(5.4vw,26px)}
 }
+
+#universe{background:linear-gradient(180deg,#01060f91,transparent 25%,transparent 68%,#020710bf)}
+#universe #uHide{position:absolute;right:var(--edge);bottom:var(--edge);color:#d3e7ff;background:#080d1d99;font-size:12px}
+#universe.cinema{background:none}
+#universe.cinema>:not(#uSky):not(#uHide){display:none}
+@media(hover:hover){#universe.cinema #uHide:not(:hover){opacity:0}}
+#universe #uTool6{order:-1}
+#universe #uTool6[aria-pressed=true]{color:#281303;background:#ffcb83}
+#universe #uBench{background:#060e1cc7;box-shadow:0 10px 36px #0003;padding:9px}
+#universe .uRetry{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+#universe .uRetry button{background:#b1ddff15}
+#universe .uRetry button:disabled{opacity:.45;cursor:default}
+#universe footer nav{box-shadow:0 8px 32px #0004}
+#universe footer button{padding:13px clamp(8px,1.27vw,22px)}
+#uHint{background:transparent;text-shadow:0 1px 6px black,0 1px 10px black;color:#e0eefc}
+@media(max-width:1000px){
+ #universe footer small{display:none}
+ #universe footer button{font-size:11px;padding:7px}
+ #universe #uHide{bottom:auto;top:50px;font-size:10px;min-height:22px;padding:4px}
+ #universe #uBench{padding:4px}
+}
+@media(max-width:530px){
+ #universe footer nav{grid-template-columns:repeat(4,1fr)}
+ #universe footer #uTool6{grid-column:span 2}
+ #universe #uBench{top:155px;width:122px}
+ #universe #uBench button{font-size:10px;padding:3px}
+ #uSetup{position:absolute;right:calc(100% + 4px);top:0;width:134px;background:#070f22ee;padding:4px;border-radius:8px}
+ #universe #uHide{top:47px}
+}
+@media(max-height:450px){
+ #universe #uBench{top:120px;gap:1px}
+ #universe #uBench button,#universe #uBench select{min-height:21px;padding:3px}
+ #universe #uHide{top:44px}
+}
+
+@media(max-width:530px) and (min-height:520px){
+ #universe #uBench{display:grid;grid-template-columns:1fr 1fr;gap:3px;top:auto;bottom:102px;left:var(--edge);right:var(--edge);width:auto}
+ #universe #uBench button{min-height:28px}
+ #universe #uSetup{top:auto;bottom:100%;right:0;width:182px;padding:8px}
+ #universe #uHint{position:fixed;top:calc(50% + 35vw);font-size:10px}
+ #universe #uNotice{bottom:175px}
+ #universe #uTime{top:69px}
+ #universe #uReadout{top:61px}
+}
+@media(max-width:530px) and (max-height:650px){
+ #universe #uHint{display:none}
+}
+@media(min-width:531px) and (max-width:750px) and (max-height:450px){
+ #universe #uBench{top:138px;width:130px}
+ #universe #uTime nav{gap:0;padding:2px}
+ #universe #uTime button{padding:3px 4px;font-size:10px}
+ #universe #uHide{top:48px;right:65px}
+ #universe #uTime{top:62px}
+}

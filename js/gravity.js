@@ -9,6 +9,46 @@ const names=['Altair','Solis','Aurora','Eos','Mira','Vega','Rigel','Ember','Siri
 const axes=['x','y','z','vx','vy','vz'];
 const tau=Math.PI*2;
 
+// Antipodal spherical Voronoi sites. A boundary vertex is the unit
+// intersection of two bisector planes inside all the other hemispheres.
+// Only half the cells are computed, the other half are their negatives.
+function plates(pairs,phase){
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const minus=(a,b)=>a.map((x,i)=>x-b[i]);
+  const cross=([x,y,z],[u,v,w])=>[y*w-z*v,z*u-x*w,x*v-y*u];
+  const unit=v=>{const d=Math.hypot(...v);return v.map(x=>x/d);};
+  const sites=[];
+  for(let j=0;j<pairs;j++){
+    const y=(j+.5)/pairs,t=phase+j*2.399963+.18*Math.sin(j*17+phase);
+    const u=Math.sqrt(1-y*y),n=[u*Math.cos(t),y,u*Math.sin(t)];
+    sites.push(n,n.map(x=>-x));
+  }
+  const cells=[];
+  for(let k=0;k<sites.length;k+=2){
+    const n=sites[k],lines=sites.filter(v=>v!==n).map(v=>minus(n,v)),rim=[];
+    const x=unit(cross(n,[0,1,0])),y=cross(n,x);
+    for(let i=0;i<lines.length;i++)for(let j=0;j<i;j++){
+      const raw=cross(lines[i],lines[j]);
+      if(Math.hypot(...raw)<1e-9)continue;
+      const p=unit(dot(raw,n)>0?raw:raw.map(v=>-v));
+      if(lines.every(v=>dot(p,v)>-1e-8)&&!rim.some(v=>dot(p,v)>.99999999))rim.push(p);
+    }
+    if(rim.length<3)return null;
+    const angle=p=>Math.atan2(dot(p,y),dot(p,x));
+    rim.sort((a,b)=>angle(a)-angle(b));
+    let area=0;
+    const center=[0,0,0];
+    rim.forEach((a,i)=>{
+      const b=rim[(i+1)%rim.length];
+      const solid=2*Math.atan2(Math.abs(dot(n,cross(a,b))),1+dot(n,a)+dot(a,b)+dot(b,n));
+      area+=solid;
+      for(let c=0;c<3;c++)center[c]+=solid*(n[c]+a[c]+b[c]);
+    });
+    cells.push({rim,area,axis:unit(center)});
+  }
+  return cells;
+}
+
 export function createUniverse(seed=42){
   let rng=seed>>>0,serial=0,time=0;
   const bodies=[],events=[];
@@ -87,7 +127,7 @@ export function createUniverse(seed=42){
   // Antipodal fragment pairs preserve both total mass and momentum.
   // A collapsing star leaves a massive remnant. Energy for a forced
   // disruption is supplied by the player, not by the orbital integrator.
-  function burst(b,impactSpeed=0,disrupt=false){
+  function burst(b,impactSpeed=0,disrupt=false,at=time,incoming=null){
     const stellar=b.kind==='star';
     const pairs=Math.min(stellar?7:b.kind==='rock'?2:disrupt?22:4,Math.floor((LIMIT-bodies.length+(stellar?0:1))/2));
     if(!pairs)return false;
@@ -97,6 +137,32 @@ export function createUniverse(seed=42){
       b.kind='hole';b.m-=eject;b.r*=.45;b.name+=' remnant';
     }else remove(b);
     const theta=random()*tau;
+    const cells=!stellar&&b.kind!=='rock'&&pairs>=4?plates(pairs,theta):null;
+    if(cells){
+      const area=cells.reduce((a,c)=>a+c.area,0);
+      const escape=Math.sqrt(2*total/radius);
+      for(const {axis,rim,area:weight} of cells){
+        const mass=eject*.5*weight/area;
+        // Conservative contact spheres prevent sibling re-mergers during
+        // initial separation. The renderer uses the complete rock slab.
+        let gap=1;
+        for(const cell of cells)if(cell.axis!==axis){
+          const d=axis.reduce((s,x,i)=>s+x*cell.axis[i],0);
+          gap=Math.min(gap,Math.sqrt(Math.max(0,2-2*Math.abs(d))));
+        }
+        const size=radius*Math.min(.36*gap,.67*Math.cbrt(mass/total));
+        const alignment=incoming?Math.abs(axis.reduce((s,x,i)=>s+x*incoming[i],0)):0;
+        const speed=Math.max(escape,impactSpeed*.66)*(1.03+.26*random()+.32*alignment);
+        for(const sign of [-1,1]){
+          const [x,y,z]=axis.map(v=>sign*v),d=radius*.75;
+          const f=spawn('rock',b.x+d*x,b.y+d*y,b.z+d*z,b.vx+speed*x,b.vy+speed*y,b.vz+speed*z);
+          f.m=mass;f.r=size;
+          f.shard={at,radius,size,axis:[x,y,z],rim:rim.map(p=>p.map(v=>sign*v)),surface:b.surface||'stone',
+            spin:(.34+random()*.89)*speed/radius};
+        }
+      }
+      return true;
+    }
     for(let j=0;j<pairs;j++){
       const ny=(j+.5)/pairs,u=Math.sqrt(1-ny*ny),phi=theta+j*2.399963;
       const nx=u*Math.cos(phi),nz=u*Math.sin(phi);
@@ -113,7 +179,7 @@ export function createUniverse(seed=42){
   }
   function explode(id){
     const b=bodies.find(b=>b.id===id);
-    return !!b&&b.kind!=='hole'&&burst(b);
+    return !!b&&b.kind!=='hole'&&burst(b,0,b.kind==='planet'||b.kind==='moon');
   }
   function collide(a,b,speed2,at){
     if((b.kind==='hole'&&a.kind!=='hole')||(a.kind===b.kind&&a.m<b.m)||
@@ -133,19 +199,19 @@ export function createUniverse(seed=42){
     a.m=m;remove(b,a);
     if(planetary){
       const violence=q*a.r/m;
-      if(violence>1&&burst(a,Math.sqrt(2*q),b.kind!=='rock'))return;
+      if(violence>1&&burst(a,Math.sqrt(2*q),b.kind!=='rock',at,[nx,ny,nz]))return;
       // A scar follows the surviving sphere. Replace the array on write so
       // historical snapshots don't acquire damage from their own future.
       const size=Math.min(1.3,.035+1.4*Math.cbrt(violence));
       const scar={x:nx,y:ny,z:nz,at,size};
-      if(size>.067)a.scars=[...(a.scars||[]).slice(-1),scar];
+      if(size>.067)a.scars=[...(a.scars||[]).slice(-15),scar];
       events.push({kind:'impact',id:a.id,scar,ux:ux+nx*approach,uy:uy+ny*approach,uz:uz+nz*approach});
       // Transfer a fraction of the remnant to gravitationally active chunks.
       // Balance the launch impulse and first mass moment on the survivor.
-      const count=Math.min(LIMIT-bodies.length,Math.floor(15*Math.sqrt(violence)));
+      const count=Math.min(LIMIT-bodies.length,Math.floor(36*Math.sqrt(violence)));
       if(!count||b.kind==='rock')return;
       const fraction=Math.min(.15,violence*.25),mass=m*fraction/count;
-      const r=a.r*Math.cbrt(mass/m),escape=Math.sqrt(2*m/a.r);
+      const r=.81*a.r*Math.cbrt(mass/m),escape=Math.sqrt(2*m/a.r);
       let x=0,y=0,z=0,vx=0,vy=0,vz=0;
       const length=Math.hypot(nx,nz);
       const ax=length?nz/length:1,az=length?-nx/length:0;
@@ -156,7 +222,7 @@ export function createUniverse(seed=42){
         const px=dr*nx+tx*spread,py=dr*ny+ty*spread,pz=dr*nz+tz*spread;
         const u=escape*(nx*radial+.59*tx),v=escape*(ny*radial+.59*ty),w=escape*(nz*radial+.59*tz);
         const rock=spawn('rock',a.x+px,a.y+py,a.z+pz,a.vx+u,a.vy+v,a.vz+w);
-        rock.r=r;rock.m=mass;rock.host=a.id;
+        rock.r=r;rock.m=mass;rock.host=a.id;rock.surface=i%3?'stone':'lava';
         x+=px;y+=py;z+=pz;vx+=u;vy+=v;vz+=w;
       }
       a.m-=mass*count;a.r*=Math.cbrt(1-fraction);
@@ -224,8 +290,14 @@ export function createUniverse(seed=42){
       if(!b||!Number.isSafeInteger(b.id)||b.id<1||b.id>s.serial||ids.has(b.id)||
         !Object.hasOwn(profiles,b.kind)||typeof b.name!=='string'||!(b.r>0&&b.m>0)||
         ![...axes,'r','m'].every(k=>Number.isFinite(b[k])))return false;
-      if(b.scars&&(!Array.isArray(b.scars)||b.scars.length>2||
+      if(b.scars&&(!Array.isArray(b.scars)||b.scars.length>16||
         b.scars.some(c=>!c||![c.x,c.y,c.z,c.at,c.size].every(Number.isFinite)||c.size<=0||c.size>1.3)))return false;
+      if(b.shard){
+        const {axis,rim,at,radius,size,spin}=b.shard;
+        const valid=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)&&Math.abs(Math.hypot(...v)-1)<1e-5;
+        if(b.kind!=='rock'||!valid(axis)||!Array.isArray(rim)||rim.length<3||rim.length>44||
+          !rim.every(valid)||![at,radius,size,spin].every(Number.isFinite)||radius<=0||size<=0)return false;
+      }
       ids.add(b.id);
     }
     bodies.splice(0,bodies.length,...s.bodies.map(b=>({...b})));

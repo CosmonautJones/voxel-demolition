@@ -96,3 +96,25 @@ for(const speed of [18,85]){
   }
 }
 console.log('PASS partial and catastrophic impact mass, momentum and snapshots');
+
+const fractured=createUniverse();
+fractured.bodies.length=0;
+const planet=fractured.spawn('planet',10,15,24,-3,5,9);
+const prior=invariants(fractured.bodies);
+assert.ok(fractured.explode(planet.id));
+assert.equal(fractured.bodies.length,44);
+conserved(prior,invariants(fractured.bodies));
+const edgeCount=new Map();
+for(const {shard} of fractured.bodies){
+  const rim=shard.rim.map(p=>p.map(c=>Math.round(c*1e6)).join(','));
+  for(let i=0;i<rim.length;i++){
+    const key=[rim[i],rim[(i+1)%rim.length]].sort().join('|');
+    edgeCount.set(key,(edgeCount.get(key)||0)+1);
+  }
+}
+assert.ok([...edgeCount.values()].every(count=>count===2),'unpaired fracture edge');
+const packed=JSON.parse(JSON.stringify(fractured.snapshot()));
+assert.ok(fractured.restore(packed));
+fractured.step(.3);
+conserved(prior,invariants(fractured.bodies));
+console.log('PASS closed crust mesh, shard save and conservation');
