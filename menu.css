@@ -621,3 +621,47 @@ body.inSpace> :not(#spaceDeck):not(canvas):not(#cosmos):not(#universe):not(#peri
  #universe #uHide{top:48px;right:65px}
  #universe #uTime{top:62px}
 }
+
+#universe #uTotal{border:1px solid #ff895c80;background:#552015a8;color:#ffbc93;letter-spacing:.02em}
+#universe #uTotal:hover{background:#923919}
+#universe.deep{background:transparent}
+#universe.deep>:not(#cataclysm){display:none}
+#cataclysm{position:fixed;inset:0;touch-action:none;cursor:grab;background:linear-gradient(180deg,#01030c69,transparent 25%,transparent 75%,#02030baa)}
+#cataclysm:active{cursor:grabbing}
+.caTitle,.caTop,.caDock{position:absolute}
+.caTitle{top:var(--edge);left:var(--edge);pointer-events:none;text-shadow:0 3px 14px #010512}
+.caTitle small,#caHits,#caGuide{color:#cedded;font:600 12px system-ui;letter-spacing:.02em}
+.caTitle small{color:#ffb07f;text-transform:uppercase;letter-spacing:.14em}
+#cataclysm h2{margin:6px 0 12px;color:#fff;font:400 clamp(28px,4vw,66px)/1 Impact,sans-serif;text-transform:uppercase;letter-spacing:.03em}
+#caCount{font-size:16px;font-weight:500;margin-bottom:4px;font-variant-numeric:tabular-nums}
+.caTop{right:var(--edge);top:var(--edge)}
+.caDock{bottom:var(--edge);left:50%;transform:translateX(-50%);display:grid;gap:7px;width:max-content;max-width:96vw;cursor:auto}
+#caGuide{text-align:center;text-shadow:0 1px 7px black}
+#cataclysm nav{background:#08101ff2;box-shadow:0 8px 32px #0003}
+#cataclysm .caDock nav button{flex:1}
+#cataclysm #caBlast{background:#ffac73;color:#2d1206;font-weight:700}
+#cataclysm #caDone{color:#ffbc93}
+.caBar{display:flex;align-items:center;background:#08101fe6;padding:3px;border:1px solid var(--line);border-radius:12px}
+.caBar label{display:flex;align-items:center;gap:8px;margin:0 9px;flex:1}
+.caBar input{accent-color:#90ede8;flex:1;width:80px}
+.caBar b{color:var(--ice);width:3em}
+#cataclysm.hiddenUI{background:none}
+#cataclysm.hiddenUI :is(.caTitle,.caDock,#caReset,#caDone){display:none}
+@media(hover:hover){#cataclysm.hiddenUI .caTop:not(:hover){opacity:0}}
+@media(max-width:650px),(max-height:450px){
+ #cataclysm button{font-size:11px;padding:6px;min-height:29px}
+ #cataclysm .caDock{gap:3px}
+ #cataclysm .caTitle small,#caHits,#caGuide{font-size:10px}
+ #cataclysm h2{font-size:22px;margin:3px 0 6px}
+ #caCount{font-size:13px}
+ #cataclysm nav{gap:0;padding:2px}
+ #cataclysm .caBar label{gap:3px;margin:0 4px}
+}
+@media(max-width:415px){#cataclysm .caTop{top:92px}#cataclysm .caDock{width:96vw}#cataclysm button{font-size:10px;padding:4px}}
+@media(max-width:530px) and (min-height:520px){
+ #universe #uBench{grid-template-columns:1fr 1fr 1fr}
+ #universe #uBench .uRetry{grid-column:span 2}
+ #universe #uBench #uEdit{font-size:0}
+ #universe #uBench #uEdit:after{content:'Settings';font-size:11px}
+}
+@media(max-height:420px){#caGuide{display:none}#universe #uBench{top:122px}#universe #uBench button{min-height:19px;padding:2px}}

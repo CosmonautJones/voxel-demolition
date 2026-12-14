@@ -59,7 +59,7 @@ export function setupSpace({begin,end,relay}){
         current=openCosmos(finish,relay,sessions);
       }else{
         const {openUniverse}=await import('./universe.js');
-        current=openUniverse(finish,sessions,regions.indexOf(port));
+        current=openUniverse(finish,sessions,port==='cataclysm'?1:regions.indexOf(port));
       }
       const title=document.querySelector('#universe h1,#cosmos header b,#perigee h1');
       title.role='button';title.tabIndex=0;title.title='Switch destination';title.classList.add('spaceTitle');
@@ -71,6 +71,7 @@ export function setupSpace({begin,end,relay}){
   for(const el of hub.querySelectorAll('[data-port]'))el.onclick=()=>show(el.dataset.port);
   const route=location.hash.slice(1);
   if(route==='space')deck();
+  if(route==='cataclysm')show('cataclysm');
   if(routes.some(([key])=>key.toLowerCase()===route))show(route);
 
 }

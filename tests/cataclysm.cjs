@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict');
+module.exports=async p=>{
+  await p.setViewportSize({width:1280,height:720});
+  await p.click('#openSpace');await p.click('#openWorlds');
+  await p.click('#uTotal');await p.waitForSelector('#cataclysm');
+  const state=()=>p.evaluate(()=>({...document.querySelector('#cataclysm').dataset}));
+  await p.waitForFunction(()=>+document.querySelector('#cataclysm').dataset.time>0);
+  const start=await state();
+  assert.ok(+start.n>=2866);
+  await p.click('#caPause');
+  const frozen=await state();await p.waitForTimeout(250);
+  assert.equal((await state()).time,frozen.time);
+  await p.click('#caReform');
+  await p.waitForFunction(()=>document.querySelector('#cataclysm').dataset.n==='1433');
+  await p.mouse.click(640,360);
+  await p.waitForFunction(()=>+document.querySelector('#cataclysm').dataset.n>1433);
+  await p.click('#caBlast');await p.click('#caRecall');
+  await p.waitForFunction(()=>+document.querySelector('#cataclysm').dataset.hits>0);
+  await p.click('#caDone');
+  await p.waitForFunction(()=>document.querySelector('#universe').dataset.bodies==='82');
+  await p.click('#uUndo');
+  await p.waitForFunction(()=>document.querySelector('#universe').dataset.bodies==='3');
+  await p.click('#uTotal');await p.click('#caReset');
+  await p.click('#uExit');await p.waitForSelector('#openSpace');
+  return 'total breakup, pause, local fracture, recall, export, undo and reset';
+};

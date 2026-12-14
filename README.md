@@ -4,15 +4,27 @@ A first-person demolition sandbox in one HTML page and a handful of plain JavaSc
 
 **Play it:** https://cosmonautjones.github.io/voxel-demolition/
 
+## Cataclysm
+
+[Play the breakup](https://cosmonautjones.github.io/voxel-demolition/?play=89#cataclysm) or follow a planet, moon or rock in Space Sandbox and press **X**.
+
+![Fast ejecta spread out as slower fragments collide near the center](shots/cataclysm.jpg)
+
+**Recall (C)** drives the cloud inward. Watch the center heat up, then hit **Shatter (B)** again. **Reform** pauses with the original packed sphere. Choose Scatter or Attract and tap a spot. Drag to orbit, scroll or pinch to zoom, press Space to pause or H to hide controls. Gravity ranges from zero to five times normal.
+
+The parent system pauses while a local model resolves 1,433 pieces connected by 7,560 breakable bonds. Shatter severs all bonds and adds a radial impulse with an inclined band of fast ejecta. A mutual gravity tree approximates distant forces. A spatial hash finds nearby spherical contacts. Impacts lose kinetic energy and can split pieces up to a limit of 4,096. The powers supply or remove energy. The glowing cracks, spin and dust are visual effects.
+
+**Keep debris** groups the cloud into at most 80 bodies, subject to space in the parent simulation. Each group inherits the combined mass, center of mass and linear momentum of its members. Press Play to resume or Retry to undo. **Reset** discards the local experiment.
+
 ## Space Sandbox
 
-[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=88#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=88#worlds)
+[Choose a destination](https://cosmonautjones.github.io/voxel-demolition/?play=89#space) | [Start at Ocean World](https://cosmonautjones.github.io/voxel-demolition/?play=89#worlds)
 
 ![A planet breaking into hot rock plates](shots/ocean.jpg)
 
 **Try this first.** Open Ocean World. Drag across the planet and release to send a staggered meteor shower. Tap once for a single larger rock. **Retry** restores the state before the encounter and pauses. **Replay** reruns the simulation. **H** hides the interface.
 
-For a complete breakup choose **Encounter settings**, **Planet**, **Extreme**, then **Send planet**. A spherical Voronoi partition divides the crust into up to 44 complementary plates. The gravitational solver tracks their masses and velocities. Contact uses approximate spheres. Heating, surface relief, camera shake and sound are cinematic effects.
+For a larger-scale plate collision choose **Encounter settings**, **Planet**, **Extreme**, then **Send planet**. A spherical Voronoi partition divides the crust into up to 44 complementary plates. The gravitational solver tracks their masses and velocities. Contact uses approximate spheres. Heating, surface relief, camera shake and sound are cinematic effects.
 
 Click the scene title to switch areas. Each area sleeps while you are elsewhere. **Menu** ends the trip. In Universe, **Save** keeps one physics snapshot in this browser. Transient particle clouds and trails clear on a switch or rewind.
 
@@ -25,7 +37,7 @@ The Universe solver uses scaled game units. In a partial collision it transfers 
 
 ## Perigee
 
-[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=88#perigee) · [Watch all three encounters](shots/perigee.mp4)
+[Open the orbital debris lab](https://cosmonautjones.github.io/voxel-demolition/?play=89#perigee) · [Watch all three encounters](shots/perigee.mp4)
 
 ![Argus breaking up above the cloud deck](shots/breakup.jpg)
 
@@ -37,7 +49,7 @@ Run `node tests/freefall.mjs` for numerical checks and `node tests/browser.cjs p
 
 ## Universe
 
-[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=88#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
+[Run the simulation](https://cosmonautjones.github.io/voxel-demolition/?play=89#universe) | [Watch a close approach and galaxy collision](shots/universe.mp4)
 
 ![Two interacting galaxies](shots/encounter.jpg)
 
@@ -54,7 +66,7 @@ Run the orbital conservation and collision tests with `node tests/gravity.mjs` a
 
 ## From a star to a skyline
 
-[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=88#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=88#solar) | [Watch the gameplay clip](shots/relay.mp4)
+[Deploy the swarm](https://cosmonautjones.github.io/voxel-demolition/?play=89#cosmos) | [Try Solar directly](https://cosmonautjones.github.io/voxel-demolition/?play=89#solar) | [Watch the gameplay clip](shots/relay.mp4)
 
 ![Dyson swarm around Helion](shots/dyson.jpg)
 

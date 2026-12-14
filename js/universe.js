@@ -1,3 +1,4 @@
+import {cascade,condense} from './cascade.js';
 import * as T from 'three';
 import {renderer} from './render.js';
 import {tone,audioInit,boom} from './audio.js';
@@ -19,6 +20,7 @@ const hints=['Tap a body to follow it. Drag to orbit. Scroll or pinch to zoom.',
   'Tap a world or draw a meteor path. Drag the sky to orbit.'];
 const key='voxel.universe.1';
 export function openUniverse(exit,session,initial){
+  const autoBreak=location.hash==='#cataclysm';
   let region=initial,seed=42,sim=basin(region,seed);
   const sessions=session.areas??=new Map();
   const port=()=>['universe','worlds','rings','binary','magma'][region];
@@ -41,6 +43,7 @@ export function openUniverse(exit,session,initial){
       <label>Speed<select id="uSpeed"><option>Slow</option><option selected>Fast</option><option>Extreme</option></select></label>
     </div>
     <button id="uDrop">Send moon</button>
+    <button id="uTotal">Total breakup</button>
     <div class="uRetry"><button id="uUndo" disabled>Retry</button><button id="uReplay" disabled>Replay</button></div>
   </div>
   <button id="uHide" title="Toggle interface (H)">Hide UI</button>
@@ -54,6 +57,7 @@ export function openUniverse(exit,session,initial){
   const sky=firmament(view),art=stellarArt(view),spray=plumes(view);
   const brush=meteorBrush(view,cam),crust=mantle(view);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let deep=null;
   let lastAction=null,rumble=0,lastSound=-1;
   sky.reset(sim);
   const tracked=new V(),focus=new V(),tmp=new V(),ray=new T.Raycaster();
@@ -212,6 +216,54 @@ export function openUniverse(exit,session,initial){
     $('Hide').textContent=hidden?'Show UI':'Hide UI';
   }
   $('Hide').onclick=cinema;
+  // Freeze the distant system while resolving one body in a local frame.
+  // On return, condense the surviving masses into spatial groups that fit
+  // the global solver. Restore the original world exactly on cancellation.
+  function resolveBody(){
+    const b=live(follow);
+    if(!b||!['planet','moon','rock'].includes(b.kind)){
+      const target=sim.bodies.find(o=>o.kind==='planet')||sim.bodies.find(o=>o.kind==='rock');
+      if(target){select(target.id);notice('Body selected  /  Press Total breakup again');}
+      else notice('Select a solid body first');
+      return;
+    }
+    const before=capture(),near=cam.near,far=cam.far;
+    if(ui.classList.contains('cinema'))cinema();
+    cancel();
+    const local=new T.Scene(),backdrop=firmament(local);
+    local.background=view.background;
+    const frame={time:0,bodies:[{x:0,y:0,z:0,vx:0,vy:0,vz:0,m:b.m,r:b.r}]};
+    backdrop.reset(frame);
+    cam.position.sub(focus);
+    if(region===1)window.history.replaceState(null,'','#cataclysm');
+    const run=cascade(local,cam,ui,b,seed+b.id,cloud=>{
+      deep=null;
+      if(region===1)window.history.replaceState(null,'','#'+port());
+      local.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+      cam.near=near;cam.far=far;cam.updateProjectionMatrix();
+      if(cloud){
+        checkpoint();
+        const groups=condense(cloud,Math.min(80,145-sim.bodies.length));
+        const offset={...b};
+        for(const [i,g] of groups.entries()){
+          const o=i===0?b:sim.spawn('rock');
+          o.kind='rock';o.name='Remnant '+o.id;
+          delete o.shard;delete o.scars;delete o.infall;
+          for(const k of ['x','y','z','vx','vy','vz'])o[k]=offset[k]+g[k];
+          o.m=g.m;o.r=offset.r*.52*Math.cbrt(g.m/offset.m);
+          o.surface=g.heat>.25?'lava':'stone';
+        }
+        select(null);mode(0);if(!paused)pause();
+        remember(before);notice(groups.length+' debris groups  /  Play to continue');
+      }else notice('Original body restored');
+      orient(0);
+    });
+    deep={...run,draw(dt){
+      run.draw(dt);frame.time=run.time;backdrop.update(frame,cam,renderer.domElement.height);
+      renderer.clear();renderer.render(local,cam);
+    }};
+  }
+  $('Total').onclick=resolveBody;
   function send(){
     audioInit();
     const b=live(follow);
@@ -464,6 +516,7 @@ export function openUniverse(exit,session,initial){
     const dt=clamp((now-last)/1000,0,.12);last=now;
     cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
     if(document.getElementById('spaceDeck').open){frame=requestAnimationFrame(draw);return;}
+    if(deep){deep.draw(dt);frame=requestAnimationFrame(draw);return;}
     if(!paused)rumble*=Math.exp(-dt*6);
     if(!paused)debt=Math.min(.25,debt+dt*rates[rate]);
     const start=performance.now();
@@ -497,7 +550,7 @@ export function openUniverse(exit,session,initial){
     sessions.set(region,{...capture(),history:history.slice()});
     session.controls=[$('Body').selectedIndex,$('Speed').selectedIndex,$('Angle').selectedIndex];
     abort.abort();cancelAnimationFrame(frame);clearTimeout(timer);
-    art.dispose();crust.dispose();brush.dispose();
+    deep?.dispose();art.dispose();crust.dispose();brush.dispose();
     const resources=new Set();
     view.traverse(o=>{if(o.isInstancedMesh)resources.add(o);if(o.geometry)resources.add(o.geometry);if(o.material)resources.add(o.material);});
     for(const r of resources)r.dispose();
@@ -511,7 +564,11 @@ export function openUniverse(exit,session,initial){
     if(document.getElementById('spaceDeck').open||e.target.classList?.contains('spaceTitle')&&e.key==='Enter')return;
     if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;
     e.stopImmediatePropagation();if(e.repeat)return;
-    const fn={Escape:close,KeyH:cinema,KeyZ:rewind,Space:pause,KeyG:actions.Wide,KeyF:actions.Star,KeyP:actions.World,KeyT:toggleTrails,KeyR:speed}[e.code];
+    if(deep){
+      if(e.code==='Tab'||e.code==='Enter'||(e.target.tagName==='INPUT'&&e.code.startsWith('Arrow')))return;
+      e.preventDefault();deep.key(e.code);return;
+    }
+    const fn={Escape:close,KeyX:resolveBody,KeyH:cinema,KeyZ:rewind,Space:pause,KeyG:actions.Wide,KeyF:actions.Star,KeyP:actions.World,KeyT:toggleTrails,KeyR:speed}[e.code];
     if(fn){e.preventDefault();fn();}
     if(/^Digit[1-7]$/.test(e.code))mode(+e.code[5]-1);
   });
@@ -521,5 +578,6 @@ export function openUniverse(exit,session,initial){
   }
   if(sessions.has(region))travel(region);else if(region)fresh();
   mode(region&&follow&&region!==3?6:0);draw(last);
+  if(autoBreak)resolveBody();
   return {close,port};
 }
