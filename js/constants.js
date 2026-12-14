@@ -52,11 +52,11 @@ export const TOD = [
 export const PW = .28;
 export const PH = 1.75;
 
-export const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE', 'BLACK HOLE', 'HAND BEAMS', 'SHOTGUN', 'HOSE', 'MACHINE GUN'];
-export const CD = [0, .4, 6, 8, 0, 25, 12, 0, .8, 0, .085];
-export const AIM = [0, 52, 50, 54, 46, 50, 56, 56, 56, 0, 46];   // the field of view each weapon narrows to when it is aimed; 0 for the two whose second button does something else
-export const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams', 'Shotgun', 'Matter hose', 'Machine gun'];
-export const WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams', 'shotgun', 'hose', 'mg'];
+export const WEAP = ['HAMMER', 'ROCKETS', 'AIRSTRIKE', 'METEORS', 'ORBITAL BEAM', 'NUKE', 'BLACK HOLE', 'HAND BEAMS', 'SHOTGUN', 'HOSE', 'MACHINE GUN', 'LIGHTNING', 'RAIL LANCE', 'SEISMIC', 'PLASMA', 'SLICER'];
+export const CD = [0, .4, 6, 8, 0, 25, 12, 0, .8, 0, .085, .55, 3, 6, 1.4, .7];
+export const AIM = [0, 52, 50, 54, 46, 50, 56, 56, 56, 0, 46, 52, 48, 50, 54, 56];   // the field of view each weapon narrows to when it is aimed; 0 for the two whose second button does something else
+export const WNAME = ['Hammer', 'Rockets', 'Airstrike', 'Meteors', 'Orbital beam', 'Nuke', 'Black hole', 'Hand beams', 'Shotgun', 'Matter hose', 'Machine gun', 'Lightning', 'Rail lance', 'Seismic charge', 'Plasma charge', 'Slicer'];
+export const WICON = ['hammer', 'rocket', 'strike', 'meteor', 'orbit', 'nuke', 'hole', 'beams', 'shotgun', 'hose', 'mg', 'bolt', 'lance', 'quake', 'plasma', 'slice'];
 export const SITE_NOTE = ['29k blocks', '18k blocks', '29k blocks', '11k blocks', '239k blocks', '614k blocks', 'Strike mission', 'Fortress assault', 'Wave defence', 'Sand, water, fire', 'Zombie waves', 'Ten waves, a squad, a fortress'];
 
 export const HOLE_T = 5;

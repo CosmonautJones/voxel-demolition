@@ -26,6 +26,8 @@ import {
 } from './fx.js';
 import { solve, solveAll, chunks, advanceLoad, clearCollapse, stepChunks, rayChunks, damageChunks } from './physics.js';
 import { B, tower, highrise, track, SCENES, CAMP, stressAllowed, SKI, skSetup, ACTV, PREFAB, SBOX, sandDo, sandFits, sandRead, sandKeep } from './buildings.js';
+import { stepArsenal, clearArsenal, arsenalBusy, prefetch } from './arsenal.js';
+import { unbound, unboundReset } from './deck.js';
 import { bigFall, endCine, stepCine, record, toggleReplay, stepReplay, viewCam, viewDone } from './cinema.js';
 import {
   hammer, gun, sgun, mgun, hands, radio, uplink, cosmic, updateSwing, strike, charges, detQueue, plantChargeAt, detonate, explode,
@@ -85,7 +87,7 @@ function applyShadows() {
 }
 function applyGravity() {
   const site = SCENES[S.level];
-  const free = S.camp < 0 && S.level !== SKI && !S.actC && !site.mission;
+  const free = S.camp < 0 && S.level !== SKI && !S.actC && !site.mission || unbound();   // in Unbound the deck's gravity holds on every site
   setGravity((free && { Earth: 9.81, Mars: 3.71, Moon: 1.62 }[S.gravity]) || site.gravity || 9.81);
 }
 function reset() {
@@ -96,7 +98,7 @@ function reset() {
   S.solveMs = S.crushT = 0; S.structDirty = false;
   for (const c of chunks) { scene.remove(c.mesh); c.mesh.dispose(); c.mesh.geometry.dispose(); }
   for (const m of charges) scene.remove(m); for (const m of detQueue) scene.remove(m);
-  chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles();
+  chunks.length = 0; charges.length = 0; detQueue.length = 0; resetParticles(); clearArsenal();
   for(const L of LAYERS)for(let c=0;c<L.m.count;c++){
     const i=L.cell[c]; W.mat[i]=W.sup[i]=0;
   }
@@ -145,7 +147,7 @@ function reset() {
     if (target > L.cap || L.cap > target * 1.5) resizeLayer(L, target);
   }
   S.trackStress = rift.on || !!C?.stress;
-  solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); if (SCENES[S.level].hose && !C) S.weapon = 9;
+  solveAll(); spawnPlayer(); if (SCENES[S.level].mission || C) missionStart(C); unboundReset(); if (SCENES[S.level].hose && !C) S.weapon = 9;
   if (!stressAllowed()) { S.stressView = false; stressU.value = 0; }
   drawHud();
   if (SCENES[S.level].sand && !SBOX.fight) say(touchUI ? 'BUILD OPENS THE BUILDER' : 'B OPENS THE BUILDER. R STANDS IT ALL BACK UP', 4);
@@ -158,7 +160,7 @@ function setSkirmish() { S.camp = -1; S.actC = null; S.skC = skSetup(S.sk); S.sk
 
 // ───────────────────────── wire upward hooks before any runtime code runs
 Object.assign(hooks, {
-  applyShadows, applyGravity, rayChunks, damageChunks,
+  applyShadows, applyGravity, rayChunks, damageChunks, prefetch,
   rayLong,
   getSceneExt: () => bed.active ? citySpan*.74 : SCENES[S.level].ext || 27,
   resize,
@@ -186,7 +188,7 @@ Object.assign(hooks, {
   sandMark,
   addVehicle,
   say,
-  isActionHot: () => !!(chunks.length || shots.length || S.nuke || hole.on || titan.on || S.mode !== 'foot'),
+  isActionHot: () => !!(chunks.length || shots.length || arsenalBusy() || S.nuke || hole.on || titan.on || S.mode !== 'foot'),
   titanHit,
   titanTouch,
   isTitanOn: () => titan.on,
@@ -209,11 +211,11 @@ let last = performance.now(), acc = 0, fpsT = 0, fpsN = 0, frameN = 0, slowN = 0
 let budget = false, cpuMs = 0, fastN = 0;   // budget: this step is for a frame on screen, so it may give up catching up; cpuMs: script time this half second
 
 function tick(rdt, manual = false) {   // rdt is real time; the simulation runs on dt, which the director can slow down
-  const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1); if (S.stopT > 0) S.stopT -= rdt;
+  const dt = rdt * S.timeScale * (S.stopT > 0 ? .12 : 1) * (S.wheel ? .08 : 1) * (S.deck ? .05 : S.speed || 1); if (S.stopT > 0) S.stopT -= rdt;
   runTimers(dt);
   const fallen = !!mission.dc;   // you have fallen in a war and are on your way to being someone else: nothing of yours moves or fires
   if (fallen) { /* the view is the death camera's */ } else if (S.mode === 'foot') updatePlayer(dt); else if (S.mode === 'brute') updateBrute(dt); else if (S.mode === 'tank') updateTank(dt);
-  updateJet(dt); if (!fallen) { updateSwing(dt); updateWeapons(dt); } if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt, manual); stepEngineer(dt);
+  updateJet(dt); if (!fallen) { updateSwing(dt); updateWeapons(dt); } if (build.on) stepBuild(dt); if (mines.length) stepMines(); updateCharges(dt); stepShots(dt); stepArsenal(dt); matter.step(dt); stepHole(dt); stepNuke(dt, rdt); updateTitan(dt); stepMission(dt, manual); stepEngineer(dt);
   stepCine(rdt);
   setEngGain(S.mode === 'jet' ? .2 + jet.spd / 250 : 0, .15);
   {   // the beds under everything, as the ear hears them: wind that rises with height and drops indoors, the nearest fire, a drone while a wave is in

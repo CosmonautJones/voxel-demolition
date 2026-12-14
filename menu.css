@@ -665,3 +665,36 @@ body.inSpace> :not(#spaceDeck):not(canvas):not(#cosmos):not(#universe):not(#peri
  #universe #uBench #uEdit:after{content:'Settings';font-size:11px}
 }
 @media(max-height:420px){#caGuide{display:none}#universe #uBench{top:122px}#universe #uBench button{min-height:19px;padding:2px}}
+
+/* the Unbound deck: a panel over the running game */
+#deck{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(var(--ink),.35),rgba(var(--ink),.78));cursor:default;padding:max(12px,env(safe-area-inset-top)) 12px 12px}
+#deck[hidden]{display:none}
+#deck .dk{width:min(1180px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:14px 18px;padding:16px 18px 18px;border:1px solid var(--line);border-radius:10px;background:rgba(14,19,25,.9);box-shadow:0 20px 70px #0009}
+#deck header{grid-column:1/-1;display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:10px}
+#deck header b{font:400 30px/1 Impact,"Arial Narrow",sans-serif;letter-spacing:.02em;color:var(--haz)}
+#deck header span{flex:1;color:var(--steel);font-size:15px}
+#deck section.pw{grid-row:span 2}
+#deck h3{margin:0 0 7px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--steel);display:flex;gap:10px;align-items:baseline}
+#deck h3 small{font-size:12px;letter-spacing:.02em;text-transform:none;opacity:.7}
+#deck h3:not(:first-child){margin-top:12px}
+#deck .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+#deck .grid.two{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
+#deck .list{display:grid;gap:5px}
+#deck button{font:inherit;color:var(--chalk);background:#ffffff08;border:1px solid #ffffff1c;border-radius:6px;padding:7px 9px;cursor:pointer;display:flex;align-items:center;gap:8px;text-align:left;position:relative;min-height:36px}
+#deck .grid button{flex-direction:column;justify-content:center;text-align:center;gap:4px;min-height:64px}
+#deck .grid.two button{min-height:38px;flex-direction:row}
+#deck button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#deck button svg .f{fill:currentColor;stroke:none}
+#deck button b{font-size:15px;font-weight:600}
+#deck button span{font-size:13px;color:var(--steel);margin-left:auto}
+#deck button i{position:absolute;top:3px;right:5px;font-size:10px;font-style:normal;letter-spacing:.1em;text-transform:uppercase;color:var(--haz)}
+#deck button:hover{background:#ffffff14;border-color:#ffffff40}
+#deck button.on{background:#ffb21a1c;border-color:#ffc147;color:#fff}
+#deck button.on span{color:#ffcb67}
+#deck button:disabled{opacity:.32;cursor:not-allowed}
+#deck header button{border-color:var(--haz);color:var(--haz);flex:none}
+#deck .seg{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px}
+#deck .seg>span{width:72px;font-size:13px;color:var(--steel);text-transform:uppercase;letter-spacing:.08em}
+#deck .seg button{min-height:30px;padding:3px 9px;font-size:14px}
+@media (max-width:900px){#deck .dk{grid-template-columns:1fr 1fr}#deck section.pw{grid-column:1/-1;grid-row:auto}}
+@media (max-width:560px){#deck .dk{grid-template-columns:1fr}#deck header span{display:none}}

@@ -143,7 +143,7 @@ export function shed(i, spd, vx, vy, vz, p) { // static voxel -> maybe a flying 
 }
 
 // ───────────────────────── dust
-const MAXD = 900, dPos = new Float32Array(MAXD * 3), dSize = new Float32Array(MAXD), dAlpha = new Float32Array(MAXD);
+const MAXD = 2600, dPos = new Float32Array(MAXD * 3), dSize = new Float32Array(MAXD), dAlpha = new Float32Array(MAXD);
 const dVel = new Float32Array(MAXD * 3), dLife = new Float32Array(MAXD), dMax = new Float32Array(MAXD).fill(1), dS0 = new Float32Array(MAXD);
 let dHead = 0;
 export const dustGeo = new THREE.BufferGeometry();
@@ -182,7 +182,7 @@ function turbulence(){
   tex.generateMipmaps=true;tex.needsUpdate=true;
   return tex;
 }
-const dAge=new Float32Array(MAXD);
+const dAge=new Float32Array(MAXD), dHeavy=new Uint8Array(MAXD);
 const dSeed=Float32Array.from({length:MAXD},(_,i)=>i);
 dustGeo.setAttribute('aSeed',new THREE.BufferAttribute(dSeed,1));
 dustGeo.setAttribute('aAge',new THREE.BufferAttribute(dAge,1).setUsage(THREE.DynamicDrawUsage));
@@ -304,7 +304,29 @@ export function puff(x, y, z, n, spread, size) {
     const i = dHead; dHead = (dHead + 1) % MAXD;
     dPos[i * 3] = x + (Math.random() - .5) * spread; dPos[i * 3 + 1] = y + (Math.random() - .5) * spread; dPos[i * 3 + 2] = z + (Math.random() - .5) * spread;
     dVel[i * 3] = (Math.random() - .5) * 1.2; dVel[i * 3 + 1] = .1 + Math.random() * .6; dVel[i * 3 + 2] = (Math.random() - .5) * 1.2;
-    dMax[i] = dLife[i] = 1.2 + Math.random() * 2; dS0[i] = size * (.6 + Math.random() * .8);
+    dMax[i] = dLife[i] = 1.2 + Math.random() * 2; dS0[i] = size * (.6 + Math.random() * .8); dHeavy[i] = 0;
+  }
+}
+// A collapse throws out a dense surge that hugs the street and rolls on for
+// many seconds, with finer material climbing above it. The particles are
+// visual only: they slow, spread, part around walls and settle out.
+export function collapseDust(x,y,z,strength,vx=0,vz=0){
+  strength=Math.min(2.5,Math.max(.2,strength));
+  const count=Math.round(Math.min(150,18+strength*52));
+  const base=Math.max(surface(x,z),y-1.5);
+  for(let j=0;j<count;j++){
+    const i=dHead,plume=j%4===0;
+    const angle=(j+Math.random())*Math.PI*2/count;
+    const dx=Math.cos(angle),dz=Math.sin(angle);
+    const reach=Math.random()*(1.2+strength);
+    puff(x+dx*reach,(plume?y:base)+.4+Math.random()*.8,z+dz*reach,1,.6,1);
+    const speed=plume?(.6+Math.random()*1.6)*strength:(3+Math.random()*5.5)*(.55+strength*.5);
+    dVel[3*i]=dx*speed+vx*.35;
+    dVel[3*i+1]=plume?1.4+Math.random()*2.6*Math.sqrt(strength):.05+Math.random()*.35;
+    dVel[3*i+2]=dz*speed+vz*.35;
+    dS0[i]=(plume?2.6:1.9)*(1+strength*.9)*(.7+Math.random()*.6);
+    dMax[i]=dLife[i]=(plume?9:6)+Math.random()*(5+strength*3);
+    dHeavy[i]=1;
   }
 }
 // Fast low dust front from a floor breaking apart. Use the existing
@@ -345,6 +367,18 @@ export function stepDust(dt) {
       dVel[i*3]+=(2.6+Math.sin(i*4.1+t*5))*wind;
       dVel[i*3+1]+=(.7+Math.sin(i+t*6)*.4)*wind;
       dVel[i*3+2]+=Math.cos(i*5.3+t*7)*wind;
+    }
+    if(dHeavy[i]){
+      // Heavy dust: low drag so the surge carries down the street, buoyant
+      // fines keep climbing slowly, and a cloud lingers before it thins.
+      const kh=Math.max(0,1-.5*dt);
+      dVel[i*3]*=kh;dVel[i*3+2]*=kh;dVel[i*3+1]=dVel[i*3+1]*Math.max(0,1-.35*dt)+(dVel[i*3+1]>.6?.35:0)*dt;
+      const floor=surface(dPos[i*3],dPos[i*3+2])+.3;
+      if(dPos[i*3+1]<floor){dPos[i*3+1]=floor;if(dVel[i*3+1]<0)dVel[i*3+1]=0;}
+      dAge[i]=t*.35;
+      dSize[i]=dS0[i]*(.55+2.7*Math.sqrt(t));
+      dAlpha[i]=.5*Math.pow(Math.max(0,1-t),1.4)*Math.min(1,t*22);
+      continue;
     }
     dVel[i * 3] *= k; dVel[i * 3 + 1] *= k; dVel[i * 3 + 2] *= k;
     dAge[i]=t;

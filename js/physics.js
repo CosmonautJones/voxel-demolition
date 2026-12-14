@@ -12,7 +12,7 @@ import {
   W, inst, idx, seenHas, seenSet, seenClr, LS, LAYERS, tX0, tX1, tZ0, tZ1, tSoft, pX0, pX1, pZ0, pZ1, pT, hX0, hX1, hZ0, hZ1, hk,
   HOFF, NB, receivedDamage, showWear, surfaceCode, touch, addVox, delVox, placeRubble, layerOf, matter,
 } from './world.js';
-import { emit, shed, puff, impactDust } from './fx.js';
+import { emit, shed, puff, impactDust, collapseDust } from './fx.js';
 
 // ───────────────────────── structural solver
 const buckets = Array.from({ length: SUP_MAX + 1 }, () => []);
@@ -464,7 +464,7 @@ function crushZone(c,x,y,z,vx,vy,vz,energy){
   const speed=Math.hypot(vx,vy,vz);
   if(speed<2 || energy<650 || c.age<(c.nextCrush||0))return;
   c.nextCrush=c.age+.16;
-  const radius=Math.min(4.6,.13*Math.cbrt(energy));
+  const radius=Math.min(c.mass>30000?6.4:c.mass>12000?5.4:4.6,.13*Math.cbrt(energy));   // a falling floor plate takes more of what it lands on than a lump does
   const dir=new THREE.Vector3(vx,vy,vz).normalize();
   const cx=x+dir.x*radius*.38, cy=y+dir.y*radius*.38, cz=z+dir.z*radius*.38;
   const {NX,NZ,mat,hp}=W;
@@ -494,6 +494,7 @@ function crushZone(c,x,y,z,vx,vy,vz,energy){
   if(shocks.length>=20)shocks.shift();
   shocks.push({x,y,z,dir,radius,left:impulse,at:S.clock});
   puff(x,y,z,Math.min(18,3+Math.sqrt(lost)),radius,1.4+radius*.35);
+  if(lost>60)collapseDust(x,y,z,Math.min(1.6,Math.sqrt(lost)/22),vx,vz);
 }
 
 // The floor can only push up within the convex hull of the remaining
@@ -678,7 +679,7 @@ export function fracture(c, P, speed) {
   const px = P.x, py = P.y, pz = P.z;
   const big=n>850;
   const severity=clampv(speed/c.fractureSpeed,.5,3);
-  const k=big ? Math.min(18,Math.max(4,Math.ceil(Math.cbrt(n)*severity*.46))) :
+  const k=big ? Math.min(n>6000?28:18,Math.max(4,Math.ceil(Math.cbrt(n)*severity*.52))) :
     Math.max(2,Math.min(10,Math.round(n/(45*c.fractureSpeed/FRACT_V))+1));
   tq.copy(q).invert(); tv.set(px, py, pz).sub(pos).applyQuaternion(tq);
   const sd = new Float32Array(k * 3);
@@ -727,15 +728,11 @@ export function fracture(c, P, speed) {
   if(big){
     collapse.peak=Math.max(collapse.peak,speed);
     boomThrottled(.72,100,1.6,140,{x:px,y:py,z:pz},.016);
-    if(bed.active){
-      const strength=clampv(Math.sqrt(c.mass/7000)*speed/12,.25,1.25);
-      const distance=camera.position.distanceTo(P);
-      S.shake=Math.max(S.shake,.17*strength/(1+distance*.018));
-      impactDust(px,Math.max(surface(px,pz),py),pz,strength,c.vel.x,c.vel.z);
-    }else for(let j=0;j<8;j++){
-      const a=j*Math.PI/4;
-      puff(px+Math.sin(a)*1.3,Math.max(.28,py),pz+Math.cos(a)*1.3,4,1.3,2.4);
-    }
+    const strength=clampv(Math.sqrt(c.mass/7000)*speed/12,.25,bed.active?1.25:2);
+    const distance=camera.position.distanceTo(P);
+    S.shake=Math.max(S.shake,.17*strength/(1+distance*.018));
+    if(bed.active)impactDust(px,Math.max(surface(px,pz),py),pz,strength,c.vel.x,c.vel.z);
+    collapseDust(px,Math.max(surface(px,pz),py),pz,strength*(bed.active?.7:1),c.vel.x,c.vel.z);   // the cloud that rolls out along the ground and hangs
   }
   puff(px, py, pz, 10, 1.2, 1.6);
   removeChunk(c);
@@ -818,9 +815,34 @@ function faceSign(low,high,offset,step){
   return (Math.abs(prev)>HALF?prev:offset)<0?-1:1;
 }
 function cap(m){return bed.active&&m===STEEL?12400:CAP[m];}
+// Falling masonry does not stay a clean block: corners and edges break away while it
+// tumbles, as grit and fragments that trail behind it. Weak, brittle materials go first;
+// steel keeps its shape. Only bodies that are really moving lose anything, and only
+// down to a core that is left whole for the landing to break.
+const CRUMB = [0, .5, 1, .22, 1.4, 1.2, 0, .3];
+function crumble(c, dt) {
+  if (c.n < 30 || c.age < .2 || c.tether) return;
+  const sp = c.vel.length(), spin = c.om.length() * c.r, move = sp + spin;
+  if (move < 3.5) return;
+  c.crumbT = (c.crumbT || 0) + dt; if (c.crumbT < .11) return; c.crumbT = 0;
+  const rate = Math.min(1.4, move / 16), n = c.n, L = c.L, edge = Math.max(VS * 1.5, c.r - VS * (1.6 + .004 * n ** .5)), e2 = edge * edge;
+  const want = Math.min(22, Math.max(1, Math.round(n * .006 * rate)));
+  let took = 0, x = 0, y = 0, z = 0;
+  for (let t = 0; t < want * 4 && took < want && c.n > 30; t++) {
+    const k = (Math.random() * c.n) | 0, d2 = L[k * 3] ** 2 + L[k * 3 + 1] ** 2 + L[k * 3 + 2] ** 2;
+    if (d2 < e2 || Math.random() > CRUMB[c.M[k]] * (.6 + .4 * (1 - c.H[k] / HP0[c.M[k]]))) continue;
+    chunkShed(c, k, 1 + sp * .08, .7);
+    if (!took) { tW.set(L[k * 3], L[k * 3 + 1], L[k * 3 + 2]).applyQuaternion(c.mesh.quaternion).add(c.mesh.position); x = tW.x; y = tW.y; z = tW.z; }
+    chunkRemove(c, k); took++;
+  }
+  if (!took) return;
+  recenter(c); c.rest = 0;
+  if (took > 2 || Math.random() < .35) puff(x, Math.max(.3, y), z, Math.min(6, 1 + took * .5), .5 + c.r * .06, .9);   // the grit leaves a trail of dust
+}
 export function stepChunk(c, dt) {
   const NX = W.NX, NZ = W.NZ, NXZ = W.NXZ, mat = W.mat;
   c.age += dt; c.dv *= Math.max(0, 1 - 4 * dt);
+  crumble(c, dt);
   const p = c.mesh.position, q = c.mesh.quaternion, v = c.vel, w = c.om, L = c.L, n = c.n;
   v.y -= G * dt;
   // A force-limited spring keeps suspended chunks in the contact solver.

@@ -11,6 +11,7 @@ import { getPc } from './fx.js';
 import { chunks } from './physics.js';
 import { SCENES, CAMP, stressAllowed, SKI, SKMODES, SKDIFF, SKRIDE, ACTV, PREFAB, GARR } from './buildings.js';
 import { ACTS } from './story.js';
+import { toggleDeck, UB_SITES, UB_BATTLE } from './deck.js';
 import { endCine, toggleReplay, VIEWS } from './cinema.js';
 import { charges, plantCharge, detonate, fire } from './weapons.js';
 import { jet, boardJet, jetRoll, jetNuke, bruteToggle, brutePress, tankToggle } from './vehicles.js';
@@ -43,6 +44,7 @@ export function setStressView(on, silent = true) {
 export const active = () => S.freeLook || document.pointerLockElement === cv;
 export const isPaused = () => startEl.style.display !== 'none';
 export function clearInput() { for (const k in keys) keys[k] = false; S.firing = S.ads = false; S.tF = S.tS = 0; S.tHold = false; S.setsDrag = build.hold = false; build.tap = null; S.clearTouch(); wheelClose(false); }
+export function showStart() { startEl.style.display = 'grid'; onPause(); }
 export function onPause() { showPage('play'); refreshBrief(); clearInput(); clearTimeout(tabT); tabT = 0; silenceLoops(); if (S.replay) toggleReplay(); }
 addEventListener('blur', () => { if (!touchUI) clearInput(); });   // a keyboard loses its key-ups when the window loses focus; on a phone this fired the stick could be dropped mid-drag
 document.addEventListener('visibilitychange', () => {
@@ -68,7 +70,7 @@ cv.addEventListener('click', grab);
 document.addEventListener('pointerlockerror', () => { S.freeLook = true; startEl.style.display = 'none'; });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === cv) S.freeLook = false; const on = active(); startEl.style.display = on ? 'none' : 'grid'; if (!on) onPause(); else S.firing = false; });
 document.addEventListener('mousemove', e => {
-  if (!active()) return;
+  if (!active() || S.deck) return;
   if (S.wheel) { wheelAim(wh.x + e.movementX, wh.y + e.movementY); return; }
   const k = .0022 * settings.sens * (1 - .45 * S.adsT);
   pl.yaw -= e.movementX * k;
@@ -92,7 +94,7 @@ export function press(btn) {   // primary (0) or secondary (2) fire, from the mo
 }
 
 document.addEventListener('mousedown', e => {
-  if (!active() || e.target !== cv) return;
+  if (!active() || S.deck || e.target !== cv) return;
   if (S.replay) { toggleReplay(); return; }
   if (S.cine) { endCine(); return; }
   if (e.button === 1) { e.preventDefault(); wheelOpen(); return; }
@@ -104,16 +106,17 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('pointerdown', audioInit, { once: true });   // the first touch of anything starts the sound, so the menu has its music
 let wheelT = 0, tabT = 0;
 document.addEventListener('wheel', e => {   // the wheel steps through the weapons you may use here (in build mode, the things you can build)
-  if (!active() || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
+  if (!active() || S.deck || S.mode !== 'foot' || S.cine || S.replay || !e.deltaY) return;
   const now = performance.now(); if (now - wheelT < 70) return; wheelT = now;   // one step a notch, however fast the wheel spins
   cycle(e.deltaY > 0 ? 1 : -1);
 }, { passive: true });
-const SB11 = SBUILDS.slice(0, 11), KD = d => d > 10 ? 'Equal' : d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10;   // the key that picks the d-th thing
+const SB11 = SBUILDS.slice(0, 11), KD = d => d > 10 ? 'Equal' : d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10;
+const WK = d => d > 10 ? 'W' + d : d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10, WL = d => d > 10 ? '' : d > 9 ? '-' : (d + 1) % 10;   // the key, and its label, that picks weapon d: the powers past the machine gun are picked from the wheel, the row or the deck   // the key that picks the d-th thing
 const BL = () => build.free ? (SCENES[S.level].sand ? SBUILDS : SB11) : BUILDS;   // what the builder offers: everything where nothing is at stake, the five paid things in a defence
 function cycle(dir) {   // the next weapon you may use here, or in build mode the next thing to build
   const job = mission.on && mission.c;
   if (build.on) { const n = BL().length, d = (build.item + dir + n) % n; command(KD(d)); return; }
-  for (let k = 1, n = WEAP.length; k < n; k++) { const d = order[(order.indexOf(S.weapon) + dir * k + n) % n]; if (!job || job.w.includes(d)) { command(d > 9 ? 'Minus' : 'Digit' + (d + 1) % 10); return; } }
+  for (let k = 1, n = WEAP.length; k < n; k++) { const d = order[(order.indexOf(S.weapon) + dir * k + n) % n]; if (!job || job.w.includes(d)) { command(WK(d)); return; } }
 }
 document.addEventListener('keydown', e => {
   if(document.body.classList.contains('inSpace'))return;
@@ -142,9 +145,9 @@ document.addEventListener('keyup', e => { keys[e.code] = false; if (isPaused()) 
 // the ring, and pushing on out through one of those fans its weapons out to choose from. In build mode the ring holds
 // the things you can build.
 const wheelEl = hudQ('wheel'), wbodyEl = hudQ('wbody'), wdotEl = hudQ('wdot');
-const groups = [['Tools',0,9],['Firearms',8,10],['Heavy',1,2],['Energy',7,4],['Cataclysm',3,5,6]];
+const groups = [['Tools',0,9],['Firearms',8,10],['Heavy',1,2],['Energy',7,4],['Cataclysm',3,5,6],['Powers',11,12,13,14,15]];
 const order = groups.flatMap(([, ...ids]) => ids);
-const WSLOT = [0,9,8,10,1,2,[7,4],[3,5,6]], wsub = {}, wh = { on: false, x: 0, y: 0, slot: 0, list: WSLOT, n: 8, span: .7854 };
+const WSLOT = [0,9,8,10,1,2,[7,4],[3,5,6],[11,15,14],[12,13]], wsub = {}, wh = { on: false, x: 0, y: 0, slot: 0, list: WSLOT, n: 8, span: .7854 };
 const arc = (r0, r1, a0, a1) => { const p = (r, a) => (r * Math.cos(a)).toFixed(1) + ' ' + (r * Math.sin(a)).toFixed(1); return `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`; };
 const wAt = (r, a) => `left:${(50 + r * Math.cos(a) / 4).toFixed(2)}%;top:${(50 + r * Math.sin(a) / 4).toFixed(2)}%`;
 const wOff = it => build.on ? !build.free && mission.cash < BUILDS[it].cost : !!(mission.on && mission.c) && !mission.c.w.includes(it);
@@ -156,7 +159,7 @@ function wheelDraw() {
     ic += `<span class="wi${on ? ' on' : ''}${off ? ' off' : ''}" style="${wAt(96, a)}">${ICON[build.on ? BL()[it].icon : WICON[it]]}${grp ? `<u>${grp}</u>` : ''}${cd > .5 ? `<em>${Math.ceil(cd)}</em>` : build.on && !build.free ? `<em>${BUILDS[it].cost}</em>` : ''}</span>`;
     if (on) {
       name = build.on ? BL()[it].name : WNAME[it];
-      note = off ? (build.on ? 'Not enough cash' : 'Not on this job') : cd > .5 ? 'Ready in ' + Math.ceil(cd) + ' s' : grp && !far ? 'Push out for more' : build.on ? (build.free ? 'Pick it again for the next size' : 'Costs ' + BUILDS[it].cost) : it > 9 ? 'Key -' : 'Key ' + (it + 1) % 10;
+      note = off ? (build.on ? 'Not enough cash' : 'Not on this job') : cd > .5 ? 'Ready in ' + Math.ceil(cd) + ' s' : grp && !far ? 'Push out for more' : build.on ? (build.free ? 'Pick it again for the next size' : 'Costs ' + BUILDS[it].cost) : it > 10 ? 'From the wheel or the row' : it > 9 ? 'Key -' : 'Key ' + (it + 1) % 10;
       if (grp) s.forEach((w, j) => {
         const b = a + (j - (grp - 1) / 2) * .46, o2 = w === it;
         h += `<path class="seg${o2 ? ' on' : ''}${wOff(w) ? ' off' : ''}" d="${arc(136, 196, b - .215, b + .215)}"/>`; ic += `<span class="wi${o2 ? ' on' : ''}${wOff(w) ? ' off' : ''}" style="${wAt(166, b)}">${ICON[WICON[w]]}${cool[w] > .5 ? `<em>${Math.ceil(cool[w])}</em>` : ''}</span>`;
@@ -187,7 +190,7 @@ function wheelClose(take) {
   if (!wh.on) return;
   wh.on = S.wheel = false; wheelEl.hidden = true; document.body.classList.remove('wheel');
   const s = wh.list[wh.slot], it = s.length ? s[wsub[wh.slot] || 0] : s;
-  if (take && it !== (build.on ? build.item : S.weapon)) command(KD(it));
+  if (take && it !== (build.on ? build.item : S.weapon)) command(build.on ? KD(it) : WK(it));
 }
 
 export function command(c) {   // one key press, from the keyboard or a touch button
@@ -201,10 +204,16 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
   else if (c === 'Tab') { if (on && S.mode === 'foot' && !S.weapon && !build.on) { S.power = S.power >= 4 ? .5 : S.power * 2; tone('square', 500 + S.power * 120, 420, .05, .03); } else if (on && build.on && build.free) sandNext(); }   // the hammer's strength: half, one, two, four times
   else if (c === 'KeyC') { S.autoCine = !S.autoCine; save(); say('CINEMATIC CAMERA ' + (S.autoCine ? 'ON' : 'OFF'), 1.4); }
   else if (c === 'Backquote') S.statsOn = !S.statsOn;
+  else if (c === 'KeyM' && on) toggleDeck();
   else if (c === 'KeyL') { setTod(S.tod + 1); S.torch = S.tod === 2; save(); say(TOD[S.tod].name.toUpperCase(), 1.4); }   // the torch comes on with the night
   else if (c === 'KeyP' && on) { S.view = (S.view + 1) % VIEWS.length; say('VIEW: ' + VIEWS[S.view].toUpperCase(), 1.4); tone('square', 700, 900, .05, .03); drawBar(); }
   else if (c === 'KeyN' && on) { S.torch = !S.torch; say(S.torch ? 'TORCH ON' : 'TORCH OFF', 1); tone('square', S.torch ? 900 : 500, 700, .04, .03); }
   else if ((c === 'BracketLeft' || c === 'BracketRight') && on) hooks.setLevel((S.level % SKI + (c === 'BracketRight' ? 1 : SKI - 1)) % SKI);
+  else if (/^W1[1-5]$/.test(c) && on && !build.on) {   // one of the five powers, from the wheel, the row or the deck
+    const d = +c.slice(1);
+    if (job && !job.w.includes(d)) say('NOT ON THIS JOB', 1);
+    else { if (S.weapon !== d) { tone('square', 950, 700, .04, .025); S.drawT = .2; } S.weapon = d; S.firing = false; hooks.prefetch?.(d); }
+  }
   else if (/^Digit\d$/.test(c) || c === 'Minus' || c === 'Equal' && build.on) {   // scenes while the menu is up, weapons in play (0 is the tenth, the minus key the eleventh)
     const d = c === 'Equal' ? 11 : c === 'Minus' ? 10 : (+c[5] + 9) % 10;
     if (!on) { const b = scenesEl.querySelectorAll('button')[d]; if (b && !b.disabled) b.click(); }
@@ -232,6 +241,7 @@ export function command(c) {   // one key press, from the keyboard or a touch bu
 }
 
 // ───────────────────────── weapon dock & icons
+export const iconSvg = n => ICON[n] || '';
 const svg = (d, f) => `<svg viewBox="0 0 24 24"><path d="${d}"/>${f ? `<path class="f" d="${f}"/>` : ''}</svg>`;
 const ICON = {
   hammer: svg('M4 20l8.5-8.5M10.5 6.5l3.5-3.5 7 7-3.5 3.5z'),
@@ -273,9 +283,14 @@ const ICON = {
   view: svg('M3 8h3.5l1.8-2.5h7.4L17.5 8H21v11H3zM12 10.5a3 3 0 100 6 3 3 0 000-6z'),
   squad: svg('M8 11.5a3 3 0 1 0 0-6a3 3 0 0 0 0 6zM2.5 19.5v-1.2c0-2.4 2.4-3.8 5.5-3.8s5.5 1.4 5.5 3.8v1.2M16 11.5a2.7 2.7 0 1 0 0-5.4M16.5 14.6c2.9.2 5 1.5 5 3.7v1.2'),
   torch: svg('M3 9.5h9l5-3.5v12l-5-3.5H3zM19.5 9l2-1.5M19.5 12H22M19.5 15l2 1.5'),
+  bolt: svg('M13.5 2L5 13h6l-1.5 9L19 10h-6.2z'),
+  lance: svg('M12 2v15M9 5l3-3 3 3M8.5 21h7M10 17.5h4l1 3.5H9z'),
+  quake: svg('M2 14h3l2-5 3 9 3-12 3 10 2-4h4M5 20h14'),
+  plasma: svg('M12 4.5a7.5 7.5 0 1 0 .01 0M4.5 12h15M12 4.5c-2.5 2-2.5 13 0 15M12 4.5c2.5 2 2.5 13 0 15', 'M12 9.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5z'),
+  slice: svg('M3 17L21 7M5 9l4 9M15 4l4 9'),
   more: svg('M4 12h0', 'M5 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM12 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2zM19 10.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 0 1 0-3.2z'),
 };
-tactEl.innerHTML = [['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyY', 'squad', 'Squad'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
+tactEl.innerHTML = [['KeyM', 'more', 'Deck'], ['KeyU', 'stress', 'Stress'], ['KeyT', 'ai', 'Engineer'], ['KeyG', 'titan', 'Titan'], ['KeyF', 'jet', 'Jet'], ['KeyH', 'brute', 'Brute'], ['KeyZ', 'tank', 'Tank'], ['KeyV', 'replay', 'Replay'], ['KeyN', 'torch', 'Torch'], ['KeyP', 'view', 'View'], ['KeyE', 'charge', 'Charge'], ['KeyQ', 'blow', 'Blow'], ['KeyY', 'squad', 'Squad'], ['KeyB', 'build', 'Build'], ['More', 'more', 'More'], ['Escape', 'menu', 'Menu']]
   .map(([k, i, t]) => `<button data-k="${k}">${ICON[i]}<span>${t}</span>${k === 'KeyQ' ? '<em></em>' : ''}</button>`).join('');
 const hint = (k, t) => touchUI ? '' : `<span><kbd>${k}</kbd>${t}</span>`;
 const sandName = () => { const b = SBUILDS[build.item]; return b.gar ? GARR[build.gar].name : b.pre ? PREFAB[build.kind].name : b.name + (build.size > 1 ? ' ×' + build.size : ''); };
@@ -295,7 +310,7 @@ export function drawBar() {
     : big ? `<div class="chips"><b>Brute</b>${hint('LMB', 'Punch')}${hint('RMB', 'Slam')}${hint('B', 'Beams')}${hint('Space', 'Leap')}${hint('H', 'Turn back')}</div>`
     : build.on && build.free ? sandBar()
     : build.on ? BUILDS.map((b, i) => `<span class="slot${i === build.item ? ' on' : ''}${mission.cash < b.cost ? ' off' : ''}" style="width:64px;padding-right:22px;box-sizing:border-box" data-k="Digit${i + 1}">${ICON[b.icon]}<u>${i + 1}</u><i>${b.cost}</i></span>`).join('') + (touchUI ? '' : `<div class="chips">${hint('LMB', 'Place')}${hint('B', 'Done')}</div>`)
-    : order.map(i => `<span title="${WNAME[i]}" class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${i > 9 ? 'Minus' : 'Digit' + (i + 1) % 10}">${ICON[WICON[i]]}<u>${i > 9 ? '-' : (i + 1) % 10}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
+    : order.map(i => `<span title="${WNAME[i]}" class="slot${i === S.weapon ? ' on' : ''}${job && !job.w.includes(i) ? ' off' : ''}" data-k="${WK(i)}">${ICON[WICON[i]]}<u>${WL(i)}</u>${!i && S.power !== 1 ? `<i>×${+S.power.toFixed(1)}</i>` : ''}${cool[i] > .5 ? `<em>${Math.ceil(cool[i])}</em>` : ''}</span>`).join('');
   const open = tactEl.classList.contains('open'); let tray = 0, more = null;
   for (const b of tactEl.children) {
     const k = b.dataset.k, on = k === 'KeyU' ? S.stressView : k === 'KeyG' ? titan.on : k === 'KeyF' ? jetOn : k === 'KeyZ' ? drv : k === 'KeyB' ? build.on : k === 'KeyN' ? S.torch : k === 'KeyP' ? S.view > 0 : k === 'KeyY' ? squad.hold : k === 'More' ? open : k === 'KeyH' && big; b.classList.toggle('on', !!on);
@@ -528,7 +543,7 @@ function refreshBrief() {
   startEl.dataset.art = art;
   hudQ('missionName').textContent = title;
   hudQ('eyebrow').textContent = S.camp >= 0 ? 'Contract ' + String(S.camp+1).padStart(2,'0') + '   /   ' + site.name :
-    ({act:'Activities', sk:'Skirmish', free:'Free play'})[S.menuTab] || 'Free play';
+    ({act:'Activities', sk:'Skirmish', free:'Free play', ub:'Unbound'})[S.menuTab] || 'Free play';
   hudQ('guide').textContent = job?.chain ? 'Three stars under 35 s    /    Two under 70 s' : S.camp === 0 ? (touchUI ? 'Tap Fire to swing. Open More for stress view.' : 'WASD  Move     •     Click  Swing     •     U  Stress view') :
     (G/9.81).toFixed(2) + ' g    /    ' + (build.on ? 'Builder' : WNAME[S.weapon]);
   const go = hudQ('go'); go.disabled = false;
@@ -542,7 +557,7 @@ function refreshBrief() {
   hudQ('cascade').hidden = !!job?.chain;
   hudQ('kit').innerHTML = '<p>Choose your starting equipment. Dimmed items are unavailable here.</p>' +
     groups.map(([name,...ids]) => '<h3>'+name+'</h3><div>'+ids.map(i =>
-      `<button data-item="${i}" aria-pressed="${S.weapon===i}" ${mission.over || build.on || S.mode!=='foot' || (job && !job.w.includes(i)) ? 'disabled':''}>${ICON[WICON[i]]}${WNAME[i]}<small>${i===10?'-':(i+1)%10}</small></button>`).join('')+'</div>').join('');
+      `<button data-item="${i}" aria-pressed="${S.weapon===i}" ${mission.over || build.on || S.mode!=='foot' || (job && !job.w.includes(i)) ? 'disabled':''}>${ICON[WICON[i]]}${WNAME[i]}<small>${WL(i)}</small></button>`).join('')+'</div>').join('');
 }
 export function drawMenu() {
   refreshBrief();
@@ -557,6 +572,12 @@ export function drawMenu() {
     const mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`, on = S.actC || S.camp < 0 && S.level === ACTV[S.act].site ? S.act : -1;
     scenesEl.innerHTML = ACTV.map((a, i) => { const b = S.best['ta.' + a.name], w = S.best[a.site], st = a.job && b ? (b <= a.job.par[0] ? 3 : b <= a.job.par[1] ? 2 : 1) : 0; return `<button class="col${i === on ? ' on' : ''}" data-a="${i}"><b>${a.name}</b><span>${st ? '★'.repeat(st) + '☆'.repeat(3 - st) + ' ' + mmss(b) : w ? 'Best ' + w.toLocaleString('en-US') : a.note}</span></button>`; }).join('');
     ledeEl.textContent = on < 0 ? 'Choose a challenge or try the lunar observatory.' : ACTV[on].job ? ACTV[on].job.brief : ACTV[on].brief; storyEl.hidden = true; return;
+  }
+  if (S.menuTab === 'ub') {   // Unbound: every site at once, and the deck (M) to change anything once you are in
+    const here = S.level === SKI ? S.sk.site : S.level, row = i => `<button class="col${i === here && S.camp < 0 && !S.actC ? ' on' : ''}" data-i="${i}"><b>${SCENES[i].name}</b><span>${SITE_NOTE[i] || (SCENES[i].sand ? 'Build it, then wreck it' : 'Free play')}</span></button>`;
+    scenesEl.innerHTML = '<h3>Sites</h3>' + UB_SITES.map(row).join('') + '<h3>Battle sites</h3>' + UB_BATTLE.map(row).join('');
+    ledeEl.textContent = (touchUI ? 'The Deck button' : 'M') + ' opens the deck while you play: all sixteen powers, the jet, the tank and the brute, every game style and site, the hour, gravity and speed. No job takes anything away.';
+    storyEl.hidden = true; return;
   }
   if (S.menuTab === 'sk') {
     const k = S.sk, m = SKMODES[k.mode], mmss = v => `${(v / 60) | 0}:${String(v % 60).padStart(2, '0')}`;
@@ -574,8 +595,9 @@ export function drawMenu() {
 scenesEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
   if (S.menuTab === 'act') { hooks.setActivity(+d.a); save(); }
   else if (S.menuTab === 'sk') { const k = S.sk; if (d.m) k.mode = +d.m; else if (d.s) k.site = +d.s; else if (d.o) { const [key, v] = d.o.split(':'); k[key] = +v; } save(); hooks.setSkirmish(); }
-  else if (S.menuTab === 'free') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
+  else if (S.menuTab === 'free' || S.menuTab === 'ub') hooks.setLevel(+d.i); else hooks.setMission(+d.i); });
 tabEl.addEventListener('click', e => { e.stopPropagation(); const t = e.target.dataset.t; if (t && t !== S.menuTab) { S.menuTab = t; save(); if (t === 'sk') hooks.setSkirmish(); else if (t === 'act') hooks.setActivity(S.act);
+    else if (t === 'ub') { if (S.camp >= 0 || S.actC) hooks.setLevel(UB_SITES.includes(S.level) || UB_BATTLE.includes(S.level) ? S.level : 4); else { hooks.reset(); drawMenu(); } }   // the same site, with nothing held back
     else if (t === 'free' && (S.camp >= 0 || S.actC || S.level >= SKI || SCENES[S.level].act)) hooks.setLevel(S.level < SKI && !SCENES[S.level].act ? S.level : 0);   // every tab loads what it shows, so Start never carries on a game from another tab
     else if (t === 'camp' && S.camp < 0) { const k = CAMP.findIndex((c, i) => !(S.stars[i] > 0) && (!i || S.stars[i - 1] > 0 || c.open)); hooks.setMission(k < 0 ? 0 : k); }   // the first job not yet done
     else drawMenu(); } });

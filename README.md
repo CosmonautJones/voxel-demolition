@@ -191,6 +191,7 @@ The browser regression in `tests/rift.cjs` takes a Playwright page with the web 
 | Mouse or arrow keys | Look |
 | Shift / Space | Run / jump |
 | 1–9, 0, - | Weapon: hammer, rockets, airstrike, meteors, orbital beam, nuke, black hole, hand beams, shotgun, matter hose, machine gun |
+| Wheel or deck | The five powers: lightning, rail lance, seismic charge, plasma charge, slicer |
 | Left click | Fire the selected weapon (hold for rockets, the shotgun and the beam) |
 | Right click | Heavy hammer smash; with the matter hose, change what it pours; with anything else, hold to aim |
 | Mouse wheel | Next or previous weapon |
@@ -212,13 +213,14 @@ The browser regression in `tests/rift.cjs` takes a Playwright page with the web 
 | V | Instant replay of the last five seconds |
 | `[` `]` | Previous / next scene (the number keys pick a scene while the menu is up) |
 | R | Rebuild the current scene |
+| M | The Unbound deck: switch power, ride, game style, site, hour, gravity and speed while you play |
 | ` | Show or hide frame rate and block counts |
 
 In the jet: it flies toward wherever you look, W and S are the throttle, left click fires homing missiles, right click or Space drops a nuke at the red ring.
 
 As the brute: you walk straight through buildings. Left click punches where the crosshair points (hold to keep punching), right click slams the ground, holding B fires a beam from each gauntlet, Space leaps about 16 m up and 40 m along, and right click in the air turns the leap into a dive that goes down through every floor it meets.
 
-Open **Play** to choose Campaign, Skirmish, Activities or Free play. Campaign has 12 jobs across four acts. **Equipment** groups the existing tools by role. Number keys retain their bindings. **Settings** includes controls, volume, music and shadow quality.
+Open **Play** to choose Campaign, Skirmish, Activities, Free play or Unbound. Campaign has 12 jobs across four acts. **Equipment** groups the existing tools by role. Number keys retain their bindings. **Settings** includes controls, volume, music and shadow quality.
 
 Sites: office block, tower, domino row, house, city (nine lots, 239,000 voxels), Metropolis (614,000 voxels, towers up to 57 m) and the enemy base, which is a mission.
 
@@ -305,6 +307,39 @@ The Skirmish tab sets up a game of your own: pick the rules, a site they work on
 Difficulty (easy, normal, hard) scales the damage you take to 0.6, 1 or 1.6 times, the size of the zombie waves to 0.6, 1 or 1.5 times, and the clocks and shares above. Each combination of rules, site and difficulty keeps its own best: a score for the wave games, a time for the others. A skirmish is built by writing the chosen site, with the rules laid over it, into one hidden slot at the end of the site list, so the rest of the game runs it like any other site.
 
 Checked by script only: each of the six starts, runs and ends with its result and best. All-out war was also run about a hundred and fifty times with the player standing still: none of the last seventy-eight stalled, sixty a side lasts about a minute and a half that way and a hundred and twenty about two and a half. Your side won seventeen of twenty-four of those at sixty a side, because with you standing at your own end the fight finishes there, where your reserves arrive at once. The version before reserves was played by a person for three battles of forty a side: won in 0:33 to 0:57, and never fell, which is why the reserves were added and the rifles made a little more accurate. The player then asked for truer hit boxes, hardcore health, a death camera and better gunfire and ricochet sounds. What followed is checked by script only: rounds fired by the real gun at a soldier standing and kneeling land where he is drawn and miss beside and above him; the head takes one round, the trunk two and a limb three; the death camera runs 2.3 seconds, picks a soldier it can see where there is one, climbs to look over a building where there is not, picks again if that soldier falls, and ends cleanly on a win or a wipe-out; two hundred and forty battles with the player standing still ended without a stall (24 a side about 40 s, 60 about 75 s, 120 about 150 s). The frame stayed at 60 a second in a visible window with 120 a side. Nobody has listened to the sound changes: a ricochet now sings on one round in five that meets steel or an edge and no more than every 0.7 s (it was every such round), steel hit by the machine gun gives its own ring, a rifle behind a wall loses less of its top and loudness than a voice does, a soldier firing within fifteen metres of you is always heard and one further off is heard for a whole burst or not at all, every round of a burst at one pitch, a body reaching the ground lands with a thud, and the more of a building that comes down the deeper it sounds. The scripted defender of Last stand, which aims loosely, was run with the same settings before and after the truer hit shapes: it lost all twelve runs before, reaching wave 6.3 on average, and all seventeen after, reaching wave 5.4, so the job is a little harder for loose aim and was not being won either way. The war's start places are now tested over the whole column above them and over the width you stand in: the coarser test let about one start in thirty put you in a room or astride a thin wall, from where the game lifts you to the roof. After the change, 84 starts over six sites and 84 whole battles had none. None of the numbers has been tuned by play, and a squad on Hold the line is not shot at by soldiers, so it is stronger there than it should be.
+
+## Unbound
+
+The Unbound tab is every other mode at once. It lists every site that can be played freely, from the house to the Metropolis, the challenge sites with their jobs taken off, and the battle sites. While you play, **M** (or the Deck button on a touch screen) opens the deck over the running game, which slows to a crawl behind it:
+
+- **Powers:** all sixteen weapons. Picking one puts you back on foot with it in hand.
+- **Play as:** on foot, the jet, the tank or the brute, plus the titan, the AI engineer, the builder, a rebuild and the replay.
+- **Game style:** free destruction, or any of the six skirmish rule sets (Survival, Titan hunt, Assault, Hold the line, Wrecking race, All-out war), with a difficulty. A style is played on the site you are on when it can be, and otherwise moves to the first site it works on. Changing it rebuilds the site. In Unbound a rule set keeps its enemies and its clock but takes no weapon or machine away from you.
+- **Site:** any free-play site or battle site, kept under the current game style when that style can be played there.
+- **World:** afternoon, dusk or night; site, Earth, Mars or Moon gravity (on every site, not only the free ones); full, half, quarter or bullet-time speed; first person, overhead or director camera; cinematic camera, torch and stress view.
+
+M or the Back button returns to the game with the mouse captured again. Escape closes the deck to the pause menu.
+
+### The five powers
+
+They sit on the weapon wheel as a third and fourth group, in the dock, and in the deck. Holding the right button to aim charges each one to full strength.
+
+- **Lightning:** a forked bolt from the sky that blows out what it strikes, sets loose anything left hanging and knocks people down.
+- **Rail lance:** a targeting beam, then a tungsten rod from orbit that bores straight down through every floor in its path and throws a ring of blast and dust where it meets the ground.
+- **Seismic charge:** five ground pulses (six when aimed) that shake the footings out from under everything within about fourteen metres (nineteen when aimed), so whole blocks settle and fall.
+- **Plasma charge:** a short fuse, then a sphere of about 5.3 metres (7 when aimed) that is simply gone.
+- **Slicer:** a cutting plane through the aim point, square to your view, that cuts everything within sixteen metres of it. Everything above the cut is let go to slide and fall.
+
+### Collapse realism
+
+These changes apply to the whole engine, not only to Unbound:
+
+- **Crumbling debris:** a falling or tumbling body loses its corners and edges as it goes, as grit and fragments with a trail of dust. Brick, glass and rubble go first, concrete more slowly, timber hardly at all, and steel keeps its shape. A core is always left for the landing to break.
+- **Rolling dust:** a large body breaking on impact raises a heavy cloud that rolls out low along the ground, climbs slowly and hangs for ten to twenty seconds. Collapse dust has its own pool of particles, separate from ordinary smoke.
+- **Structural collapse:** large bodies break into up to 28 pieces instead of 18, and the camera shakes with the energy of the collapse in every mode.
+- **Chain reactions:** a heavy falling slab crushes a wider zone of whatever it lands on (up to 6.4 m instead of 4.6 m), so one building falling into another takes more of it down.
+
+Checked by script and screenshots only, not yet by a person playing. In a scripted run of the deck, selecting a power, Titan hunt (all sixteen weapons allowed), the tank, the jet, the Sandbox site, Moon gravity, half speed, dusk and Escape behaved as described. The same tower toppling took 1.6 ms a tick against 1.4 ms before these changes, and the structure check found no errors. The feel of the powers and the amount of crumbling and dust have not been tuned by play.
 
 ## Activities
 

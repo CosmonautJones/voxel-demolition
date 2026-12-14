@@ -17,6 +17,7 @@ import {
 } from './fx.js';
 import { chunks, releaseBody, removeChunk, kick, fracture } from './physics.js';
 import { shot } from './cinema.js';
+import { firePower, POWERS } from './arsenal.js';
 
 const flashEl = document.getElementById('flash');
 const tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), _hq = new THREE.Vector3();
@@ -251,6 +252,7 @@ radio.visible = uplink.visible = cosmic.visible = false; vmScene.add(radio, upli
 // Where a call-in will land: a thin beam from what you hold to the spot, a point of light on it, and a ring as wide as
 // what will arrive. Each has its own colour.
 const SIGHT = { 2: [0xff2a1a, 6], 3: [0xb060ff, 12], 4: [0x40c8ff, 1.6], 5: [0xffb020, 28], 6: [0x8a50ff, 7] };
+for (const p of POWERS) SIGHT[p.w] = p.sight;
 const sightM = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
 const sightBeam = new THREE.Mesh(new THREE.BoxGeometry(.012, .012, 1).translate(0, 0, .5), sightM), sightDot = new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), sightM), sightRing = new THREE.Mesh(new THREE.RingGeometry(.94, 1, 40).rotateX(-Math.PI / 2), sightM);
 sightBeam.visible = sightDot.visible = sightRing.visible = false; scene.add(sightBeam, sightDot, sightRing);
@@ -280,9 +282,9 @@ export function updateSwing(dt) {
   const bob = Math.sin(S.walkT * 9) * .012 * Math.min(1, Math.hypot(pl.vx, pl.vz) / 4) - dip;
   hammer.position.y = -.7 + bob; hammer.rotation.set(a, .15, -.18);
   hammer.visible = S.weapon === 0; gun.visible = S.weapon === 1 || S.weapon === 9; gun.position.set((.3 + swX) * (1 - az), lerp(-.26, -.125, az) + (bob + swV) * (1 - az), lerp(-.62, -.5, az) + S.recoil * .12); gun.rotation.x = S.recoil * .14;
-  hands.visible = S.weapon === 6 || S.weapon === 7; hands.position.set(0, bob + .03 * az, S.recoil * .1 - .06 * az);
-  radio.visible = S.weapon === 2 || S.weapon === 5; radioKey.visible = S.weapon === 5; radio.position.set(lerp(.24, .15, az) + swX, lerp(-.2, -.1, az) + bob + swV, lerp(-.5, -.44, az) + S.recoil * .04); radio.rotation.set(.12, -.2 * (1 - az), .06);
-  uplink.visible = S.weapon === 4; uplink.position.set(lerp(.15, .08, az) + swX, lerp(-.16, -.11, az) + bob + swV, -.46); uplink.rotation.set(.55 - .2 * az, -.15, 0);
+  hands.visible = S.weapon === 6 || S.weapon === 7 || S.weapon === 14 || S.weapon === 15; hands.position.set(0, bob + .03 * az, S.recoil * .1 - .06 * az);
+  radio.visible = S.weapon === 2 || S.weapon === 5 || S.weapon === 13; radioKey.visible = S.weapon === 5; radio.position.set(lerp(.24, .15, az) + swX, lerp(-.2, -.1, az) + bob + swV, lerp(-.5, -.44, az) + S.recoil * .04); radio.rotation.set(.12, -.2 * (1 - az), .06);
+  uplink.visible = S.weapon === 4 || S.weapon === 11 || S.weapon === 12; uplink.position.set(lerp(.15, .08, az) + swX, lerp(-.16, -.11, az) + bob + swV, -.46); uplink.rotation.set(.55 - .2 * az, -.15, 0);
   const ct = performance.now() * .001; cosmic.visible = S.weapon === 3; cosmic.position.set(lerp(.22, .1, az) + swX, lerp(-.1, -.03, az) + bob + swV + Math.sin(ct * 2) * .008, -.55);
   cosmicCore.rotation.set(ct * 1.3, ct * 1.7, 0); cosmicHalo.rotation.set(-ct, ct * .6, 0); cosmicHalo.scale.setScalar(1 + .12 * Math.sin(ct * 5) + S.recoil * .5);
   for (let k = 0; k < 4; k++) { const a = ct * 1.6 + k * 1.5708; cosmicShards[k].position.set(Math.cos(a) * .1, Math.sin(a * 1.3) * .03, Math.sin(a) * .1); cosmicShards[k].rotation.set(a, a * 2, 0); }
@@ -426,6 +428,7 @@ export function fire() {
   } else if (S.weapon === 8) shotgun();
   else if (S.weapon === 10) machineGun();
   else if (t < 0) { cool[S.weapon] = 0; hooks.say('NO TARGET', 1); }
+  else if (S.weapon >= 11) { if (firePower(S.weapon, aimP, d, S.adsT > .5 ? 1 : .5)) { S.recoil = .9; hooks.npcHear(pl.x, pl.z, 60); } else { cool[S.weapon] = 0; hooks.say('NOTHING TO CUT', 1); } }
   else if (S.weapon === 2) { airstrike(aimP.x, aimP.z, d.x, d.z); S.recoil = .8; }
   else if (S.weapon === 3) { meteors(aimP.x, aimP.z); S.recoil = 1.2; }
   else if (S.weapon === 5) { nukeCall(aimP.x, aimP.z); S.recoil = .8; }

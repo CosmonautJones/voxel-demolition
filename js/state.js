@@ -18,7 +18,7 @@ export const mission = {
 export const hero = { hp: 100, flares: 8, lockT: 0, hitT: 0, dirT: 0, markT: 0, beepT: 0, debrisT: 0 };
 export const build = { on: false, item: 0, ok: false, vx: 0, vz: 0, ax: true, cd: 0, tap: null, free: false, size: 1, kind: 0, gar: 0, hold: false };   // free: the builder where nothing is at stake; size: its brush, in blocks; kind: which building; hold: the button is still down   // tap: where on the screen a finger asked for the thing to go
 
-export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+export const cool = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 export const fuelQ = [];
 export const lamps = [];   // street lamps on the site: [x, y, z in metres, the block that is the lamp's glass]
 
@@ -33,7 +33,7 @@ export const S = {
   tod: 0,
   level: 0,
   camp: -1,
-  menuTab: 'camp',
+  menuTab: 'camp', deck: false, speed: 1,
   stars: [],
   glowOn: !touchUI,
   musicOn: true,
@@ -167,7 +167,7 @@ try {
   const sv = JSON.parse(localStorage.getItem('voxdemo') || '{}');
   if (sv && typeof sv === 'object') {
     if (Array.isArray(sv.stars)) { const o = sv.stars.map(v => v > 0 ? Math.min(3, v | 0) : 0); S.stars = o; if (sv.cv !== 2) { const n = []; [0, 1, 3, 7, 4, 5, 6, 10].forEach((to, from) => { if (o[from] > 0) n[to] = o[from]; }); S.stars = n; } }   // cv: the campaign's order. Before 2 there were eight jobs. Whole stars from 0 to 3 only: the menu draws 3 - n empty ones, and a larger number stopped the game from starting
-    if (sv.tab === 'free' || sv.tab === 'sk' || sv.tab === 'act') S.menuTab = sv.tab;
+    if (sv.tab === 'free' || sv.tab === 'sk' || sv.tab === 'act' || sv.tab === 'ub') S.menuTab = sv.tab;
     if (Number.isInteger(sv.act) && sv.act >= 0) S.act = sv.act;
     if (sv.sk && typeof sv.sk === 'object') for (const key of Object.keys(S.sk)) if (Number.isFinite(sv.sk[key])) S.sk[key] = sv.sk[key];
     if (['Auto','High','Low','Off'].includes(sv.shadows)) S.shadows = sv.shadows;
