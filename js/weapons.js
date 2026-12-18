@@ -434,7 +434,7 @@ export function fire() {
   else if (S.weapon === 5) { nukeCall(aimP.x, aimP.z); S.recoil = .8; }
   else if (S.weapon === 6) {
     if (hole.on) { cool[6] = 0; hooks.say('SINGULARITY STILL OPEN', 1); }
-    else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); S.recoil = 1; }
+    else { shoot(4, o.x + d.x * .9, o.y + d.y * .9 - .2, o.z + d.z * .9, d.x * 44, d.y * 44, d.z * 44, 1); if (!sample('launch', .7)) { tone('sine', 520, 90, .6, .09); boom(.4, 500, .4); } S.recoil = 1; }
   }
 }
 
@@ -468,7 +468,7 @@ export function shotgun() {
   }
   for (let k = 0; k < 3; k++) fx(mx, my, mz, aimD.x * (5 + k * 4), aimD.y * (5 + k * 4) + .5, aimD.z * (5 + k * 4), .5 - k * .1, .1 + k * .03, 1, .3);
   muzzle(.25 * (1 - S.adsT), -.2 + .09 * S.adsT, -.98, 1.5 - .4 * S.adsT); emit(mx - aimD.x * .4, my, mz - aimD.z * .4, tv.x * 2.4 + Math.random() - .5, 2.2 + Math.random(), tv.z * 2.4 + Math.random() - .5, .7, .1, .08, .22, false);
-  if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => tone('square', 900, 520, .03, .03)); later(.44, () => tone('square', 560, 900, .03, .03));
+  if (!sample('shotgun', .8)) { boom(.9, 650, .22); tone('square', 150, 55, .12, .1); } later(.3, () => { if (!sample('pump', .5, null, 0, 1, 0, true)) { tone('square', 900, 520, .03, .03); later(.14, () => tone('square', 560, 900, .03, .03)); } });
   S.recoil = 1.5; S.shake = Math.min(.07, S.shake + .03); climb(.03, .012); hooks.npcHear(pl.x, pl.z, 45);
 }
 
@@ -665,7 +665,7 @@ export function holeOpen(x, y, z) {
   const H = hole; if (H.on) return;
   H.on = true; H.t = H.ate = H.tick = 0; H.x = x; H.y = y; H.z = z; H.g.position.set(x, y, z); H.g.scale.setScalar(.01); H.g.visible = true; H.light.position.set(x, y, z);
   const pos = { x, y, z };
-  hooks.say('SINGULARITY', 2); sample('hole_open', .7, pos, .02); tone('sawtooth', 70, 34, HOLE_T, .16, pos, 0.03); tone('sine', 140, 420, HOLE_T + .4, .05, pos, 0.03); boom(.7, 140, 1.2, pos, 0.03);
+  hooks.say('SINGULARITY', 2); if (!sample('hole_open', .7, pos, .02)) { tone('sawtooth', 70, 34, HOLE_T, .16, pos, 0.03); tone('sine', 140, 420, HOLE_T + .4, .05, pos, 0.03); } boom(.7, 140, 1.2, pos, 0.03);
 }
 
 export function stepHole(dt) {
@@ -720,7 +720,7 @@ export function stepHole(dt) {
       damageSphere(x, y, z, 5.2, 2600, 0, .3, 0, 3); hooks.titanHit(x, y, z, 6); puff(x, y, z, 40, 6, 5);
       S.blast = new THREE.Vector3(x, y, z); S.blast.s = 3.2; for (const c of chunks) if (!c.dead) kick(c);
       const cd = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z), pos = { x, y, z };
-      S.shake = Math.min(.12, S.shake + .8 / (1 + cd * .3)); boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2, pos, 0); tone('sine', 900, 40, .9, .12, pos, 0.03);
+      S.shake = Math.min(.12, S.shake + .8 / (1 + cd * .3)); if (!sample('implode', Math.min(1, 6 / (1 + cd * .1)), pos, 0)) { boom(Math.min(1, 6 / (1 + cd * .1)), 90, 2.2, pos, 0); tone('sine', 900, 40, .9, .12, pos, 0.03); }
       if (S.mode !== 'jet') { const pd = Math.hypot(x - pl.x, z - pl.z) + .5; if (pd < 14) { const j = 16 / (1 + pd * .3); pl.vx += (pl.x - x) / pd * j; pl.vz += (pl.z - z) / pd * j; pl.vy += j * .5; pl.ground = false; } }
       later(.08, () => { for (let q = 0; q < 10; q++) { const a = q / 10 * 6.283, ox = Math.cos(a), oz = Math.sin(a); damageSphere(x + ox * 7, y, z + oz * 7, 3, 1300, ox, .4, oz, 3); } });
       const pc = getPc();

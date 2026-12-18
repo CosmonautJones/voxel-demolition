@@ -5,7 +5,7 @@ import {
 } from './constants.js';
 import { S, touchUI, settings, pl, keys, mission, hero, later, hooks } from './state.js';
 import { scene, camera, skyHit, R } from './render.js';
-import { tone, boom, sample } from './audio.js';
+import { tone, boom, sample, cue } from './audio.js';
 import { W, delVox, solidW, raycast, damageSphere } from './world.js';
 import { shed, puff, fx, fires, voxGeo, vox, voxBurst, hotMat } from './fx.js';
 import { SCENES } from './buildings.js';
@@ -140,19 +140,19 @@ export function jetRoll() {
   const J = jet; if (!J.pilot || J.rollT > 0 || J.rollCd > 0 || S.cine) return;
   const dy = wrapA(pl.yaw - J.yaw) - S.tS; J.rollD = Math.abs(dy) > .02 ? Math.sign(dy) : -J.rollD; J.rollT = .8; J.rollCd = 2.2;
   let n = 0; for (const sh of shots) if (sh.k === 5 && !sh.decoy) { sh.decoy = { p: J.pos.clone() }; n++; }
-  hero.lockT = 0; tone('sawtooth', 240, 620, .5, .05); if (n) hooks.say(n > 1 ? n + ' MISSILES SHAKEN' : 'MISSILE SHAKEN', 1.2);
+  hero.lockT = 0; cue('confirm', .35, () => tone('sawtooth', 240, 620, .5, .05), 1.1); if (n) hooks.say(n > 1 ? n + ' MISSILES SHAKEN' : 'MISSILE SHAKEN', 1.2);
 }
 
 export function jetNuke() {
   const J = jet, p = J.pos; if (!J.pilot) return;
   if (mission.on) {
     if (J.nukeT > 0) return;
-    const c = Math.cos(J.pitch); J.nukeT = .8; shoot(1, p.x, p.y - 1.2, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 2.3); tone('square', 500, 300, .2, .05); return;
+    const c = Math.cos(J.pitch); J.nukeT = .8; shoot(1, p.x, p.y - 1.2, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 2.3); if (!sample('bomb_release', .6)) tone('square', 500, 300, .2, .05); return;
   }
   if (J.nukeT > 0) { hooks.say('NUKE REARMING ' + Math.ceil(J.nukeT), 1); return; }
   const c = Math.cos(J.pitch); J.nukeT = 20;
   shoot(3, p.x, p.y - 1.8, p.z, -Math.sin(J.yaw) * c * J.spd, Math.sin(J.pitch) * J.spd, -Math.cos(J.yaw) * c * J.spd, 1);
-  hooks.say('NUKE AWAY', 1.5); tone('square', 660, 330, .5, .07);
+  hooks.say('NUKE AWAY', 1.5); if (!sample('bomb_release', .8, null, 0, .8, 0, true)) tone('square', 660, 330, .5, .07);
 }
 
 export function jetCrash() {
@@ -270,7 +270,7 @@ export function bruteBlow(x, y, z, Rr, P, dx, dy, dz, tR) {
 export function brutePress(btn) {
   const B = brute; if (B.act) return;
   if (btn === 0) { B.act = 1; B.arm ^= 1; S.firing = true; }
-  else if (btn === 2) { if (pl.ground) B.act = 2; else if (!B.dive) { B.dive = 1; pl.vy = -42; pl.vx *= .3; pl.vz *= .3; tone('sawtooth', 300, 70, .5, .08); } }
+  else if (btn === 2) { if (pl.ground) B.act = 2; else if (!B.dive) { B.dive = 1; pl.vy = -42; pl.vx *= .3; pl.vz *= .3; if (!sample('dive', .7)) tone('sawtooth', 300, 70, .5, .08); } }
   B.t = 0; B.hit = false;
 }
 

@@ -72,7 +72,7 @@ export function clearArsenal(){
   events.length=0;bolts.clear();rod.visible=rodGlow.visible=blade.visible=false;light.intensity=0;
 }
 export function prefetch(w){
-  for(const n of ({11:['meteor'],12:['orbital_charge','nuke'],13:['collapse','rubble'],14:['blast','boom2'],15:['beam']})[w]||[])sampled(n);
+  for(const n of ({11:['thunder','meteor'],12:['orbital_charge','rail_fall','nuke'],13:['quake','collapse','rubble'],14:['plasma','blast','boom2'],15:['slicer','beam']})[w]||[])sampled(n);
 }
 // Fire power w at the point hit, arriving along dir. charge runs 0 to 1.
 export function firePower(w,hit,dir,charge=.5){
@@ -81,11 +81,11 @@ export function firePower(w,hit,dir,charge=.5){
   hit=hit.clone();hit.y=Math.max(.4,hit.y);
   if(p.id==='bolt')return bolt(hit,dir,charge);
   if(p.id==='lance'){events.push({kind:'lance',x:hit.x,z:hit.z,y:Math.min(W.yUse*VS+50,90),r:.9+.6*charge,charge,t:0,warn:.5});
-    snd('orbital_charge',.7,hit,()=>tone('sawtooth',90,900,.45,.18,hit));return true;}
+    snd('orbital_charge',.7,hit,()=>tone('sawtooth',90,900,.45,.18,hit));sample('rail_fall',.6,hit,.02,1.3,0,true,1.1);return true;}
   if(p.id==='quake'){events.push({kind:'quake',x:hit.x,z:hit.z,radius:10+9*charge,charge,t:0,pulse:0,pulses:4+Math.round(charge*2)});
-    snd('collapse',.5,hit,()=>boom(.8,120,3,hit,.01));tone('sine',38,22,2.6,.5,hit,.005);return true;}
+    snd('quake',.9,hit,()=>{snd('collapse',.5,hit,()=>boom(.8,120,3,hit,.01));tone('sine',38,22,2.6,.5,hit,.005);});return true;}
   if(p.id==='plasma'){events.push({kind:'plasma',p:hit.addScaledVector(dir,-.4),charge,t:0,fuse:.28});
-    tone('square',1600,2400,.12,.08,hit);return true;}
+    if(!sample('beep',.4,hit,.05,1.5,0,true))tone('square',1600,2400,.12,.08,hit);return true;}
   if(p.id==='slice')return slice(hit,dir);
   return false;
 }
@@ -120,7 +120,7 @@ function bolt(hit,dir,charge){
     c.vel.add(imp);c.om.add(arm.cross(imp).multiplyScalar(1.6/(4+c.r*c.r)).clampLength(0,1.5));
   });
   shake(.5,hit);
-  tone('sine',170,34,.6,.32,hit,.01);boom(.94,1500,1.8,hit,.01);
+  snd('thunder',1,hit,()=>{tone('sine',170,34,.6,.32,hit,.01);boom(.94,1500,1.8,hit,.01);});
   return true;
 }
 
@@ -212,7 +212,7 @@ function stepPlasma(e,dt){
   });
   shove(x,y,z,R*3.2,10+8*e.charge,.35);shake(1,e.p);
   light.intensity=2600;light.color.setRGB(1,.6,.9);
-  snd('blast',.9,e.p,()=>boom(1,1400,1.8,e.p,.01));boom(.8,320,2,e.p,.01);
+  snd('plasma',1,e.p,()=>snd('blast',.9,e.p,()=>boom(1,1400,1.8,e.p,.01)));boom(.8,320,2,e.p,.01);
   if(R>5)playGroan(1,e.p);
   e.after=.3;
   return true;
@@ -250,7 +250,7 @@ function slice(hit,dir){
   blade.visible=true;blade.position.copy(hit);
   blade.quaternion.setFromUnitVectors(tmp.set(0,0,1),plane.normal);blade.scale.set(reach*2,reach*2,1);
   blade.material.opacity=.7;events.push({kind:'blade',t:.35});
-  tone('sine',1350,65,.35,.17,hit);boom(.48,280,.85,hit);
+  snd('slicer',.85,hit,()=>{tone('sine',1350,65,.35,.17,hit);boom(.48,280,.85,hit);});
   return true;
 }
 

@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, touchUI, pl, mission, hero, build, later, save, hooks } from './state.js';
 import { scene, camera } from './render.js';
-import { tone, boom, sample, voice } from './audio.js';
+import { tone, boom, sample, voice, cue } from './audio.js';
 import { W, LS, idx, solidW, raycast, damageSphere, matter, tintVox } from './world.js';
 import { emit, puff, fx, fires, tracer, splat, VOXM, WRECKM, voxGeo, vox, voxBurst, hotMat, chargeGeo } from './fx.js';
 import { B, put, SCENES, CAMP, SKI, SKDIFF, PREFAB, GARR, SBOX, sandDo, sandFits, sandKeep, sandCode } from './buildings.js';
@@ -406,13 +406,13 @@ export function addMate(x, z, waiting) {
 export function squadOrder() {
   if (!mates.some(m => m.st < 3)) return;
   squad.hold = !squad.hold; for (const m of mates) { m.hx = m.x; m.hz = m.z; }
-  hooks.say(mission.war ? (squad.hold ? 'YOUR SIDE HOLDS' : 'YOUR SIDE ADVANCES') : squad.hold ? 'SQUAD: HOLD HERE' : 'SQUAD: ON ME', 1.4); tone('square', squad.hold ? 520 : 700, squad.hold ? 420 : 900, .07, .04);
+  hooks.say(mission.war ? (squad.hold ? 'YOUR SIDE HOLDS' : 'YOUR SIDE ADVANCES') : squad.hold ? 'SQUAD: HOLD HERE' : 'SQUAD: ON ME', 1.4); cue('radio', .4, () => tone('square', squad.hold ? 520 : 700, squad.hold ? 420 : 900, .07, .04));
 }
 
 function mateHurt(m, d) {
   if (m.st) return; m.hp -= d; m.hitT = 0;
   if (mission.war) { blood(m.x, m.y + 1.1, m.z, 0, 1, 0, 5); if (m.hp <= 0) { m.hp = 0; m.st = 4; m.rev = 0; m.dn = 0; m.tg = false; wet('gore', m.x, m.y, m.z, .8); hooks.drawHud(); } return; }   // in a war nobody is helped up
-  if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.dn = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); tone('sawtooth', 300, 140, .3, .06); hooks.drawHud(); }
+  if (m.hp <= 0) { m.hp = 0; m.st = 2; m.rev = 0; m.dn = 0; m.tg = false; hooks.say(m.name.toUpperCase() + ' IS DOWN', 1.8); cue('alert', .4, () => tone('sawtooth', 300, 140, .3, .06), .9); hooks.drawHud(); }
 }
 
 // ───────────────────────── all-out war: two sides, the same health, the same rifle
@@ -560,8 +560,8 @@ function stepMates(dt, live, q, air) {
     const m = mates[k]; let sp = 0, kn = 0;
     if (live) {
       const px = pl.x - m.x, pz = pl.z - m.z, pd = Math.hypot(px, pz) + .01;
-      if (m.st === 3) { kn = 1; if (!air && pd < 3 && Math.abs(pl.y - m.y) < 2.5) { mateUp(m, 100); mission.score += 250; hooks.say(m.name.toUpperCase() + ' JOINS YOU', 2); tone('square', 620, 930, .18, .06); } }
-      else if (m.st === 2) { if (!air && pd < 2 && Math.abs(pl.y - m.y) < 2) { if ((m.rev += dt) > 2.2) { mateUp(m, 50); hooks.say(m.name.toUpperCase() + ' IS BACK UP', 1.6); tone('square', 520, 780, .12, .05); } } else m.rev = 0; }
+      if (m.st === 3) { kn = 1; if (!air && pd < 3 && Math.abs(pl.y - m.y) < 2.5) { mateUp(m, 100); mission.score += 250; hooks.say(m.name.toUpperCase() + ' JOINS YOU', 2); cue('confirm', .4, () => tone('square', 620, 930, .18, .06)); } }
+      else if (m.st === 2) { if (!air && pd < 2 && Math.abs(pl.y - m.y) < 2) { if ((m.rev += dt) > 2.2) { mateUp(m, 50); hooks.say(m.name.toUpperCase() + ' IS BACK UP', 1.6); cue('confirm', .35, () => tone('square', 520, 780, .12, .05), .94); } } else m.rev = 0; }
       else if (m.st === 4) {
         if (m.y > 0 && !solidW(m.x, m.y - .05, m.z)) m.y = Math.max(0, m.y - 7 * dt);
         if (mission.resB > 0 && (m.rev += dt) > 6) { const p = warSpot(SCENES[S.level].warB); if (p) { mission.resB--; m.x = m.hx = p[0]; m.z = m.hz = p[1]; m.y = 0; m.hp = 100; m.st = 0; m.rev = m.det = m.n = 0; m.cd = 1; } else m.rev = 5; }   // one of the reserves comes in at your end
@@ -663,7 +663,7 @@ export function scored(what, pts) {
   mission.score += pts; crossEl.classList.add('hit'); hero.markT = .22;
   S.feedN = what === S.feedS && S.feedT > 0 ? S.feedN + 1 : 1; S.feedS = what; S.feedT = 1.8;
   feedEl.textContent = S.feedN > 1 ? what + ' ×' + S.feedN : what; feedEl.style.opacity = 1;
-  const now = performance.now(); if (now - S.tickT > 60) { S.tickT = now; tone('square', 1900, 1300, .05, .04); }
+  const now = performance.now(); if (now - S.tickT > 60) { S.tickT = now; cue('beep', .3, () => tone('sine', 1900, 1300, .05, .04)); }
 }
 
 export function heroPos(out) {
@@ -714,14 +714,14 @@ export function stepWaves(dt) {
 export function sapCharge(x, y, z) {
   const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set(x, y + .25, z); m.scale.setScalar(1.8); m.userData.t = 3; scene.add(m); sapM.push(m);
   const pos = { x, y: y + .25, z };
-  for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { tone('square', 1250, 1250, .05, .03, pos, 0.05); m.visible = !m.visible; } });
+  for (let k = 0; k < 6; k++) later(k * .5, () => { if (sapM.includes(m)) { if (!sample('beep', .35, pos, .05, 1.3, 0, true)) tone('sine', 1250, 1250, .05, .03, pos, 0.05); m.visible = !m.visible; } });
   later(3, () => { const i = sapM.indexOf(m); if (i < 0) return; sapM.splice(i, 1); scene.remove(m); explode(x, y + .6, z, 1); });
 }
 
 export function buildToggle() {
   const free = !mission.on;   // with no mission running it is the open builder: every material, nothing to pay
   if (!build.on && !(S.mode === 'foot' && (free || mission.waves && !mission.over))) return;
-  build.on = !build.on; build.free = free; build.hold = false; if (build.item >= (free ? SBUILDS : BUILDS).length) build.item = 0; build.tap = null; ghost.visible = false; S.firing = false; tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03); hooks.drawBar();
+  build.on = !build.on; build.free = free; build.hold = false; if (build.item >= (free ? SBUILDS : BUILDS).length) build.item = 0; build.tap = null; ghost.visible = false; S.firing = false; cue('ui_toggle', .3, () => tone('square', build.on ? 620 : 420, build.on ? 880 : 300, .06, .03), build.on ? 1.05 : .9); hooks.drawBar();
   if (build.on && touchUI) hooks.say('TAP THE GROUND TO PLACE', 1.8);
 }
 
@@ -749,7 +749,7 @@ export function buildDo(item, vx, vz, ax) {
     if (fires.length < 40) fires.push([(vx + .5) * VS, .35, (vz + .5) * VS, 1e6, 1.3]);   // flames over it, and the sound of them, for as long as the site lasts
   } else { const m = new THREE.Mesh(chargeGeo, hotMat); m.position.set((vx + .5) * VS, .06, (vz + .5) * VS); m.scale.set(2.6, .7, 2.6); scene.add(m); mines.push(m); }
   const bpos = { x: (vx + .5) * VS, y: .4, z: (vz + .5) * VS };
-  S.structDirty = true; nav.fhT = nav.fldT = 0; if (!sample('place', .5, bpos, .05)) boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
+  S.structDirty = true; nav.fhT = nav.fldT = 0; if (!sample('place', .5, bpos, .05)) { boom(.3, 500, .15, bpos, 0.05); tone('square', 300, 520, .08, .05, bpos, 0.05); } puff(bpos.x, bpos.y, bpos.z, 8, 1.2, 1.5); hooks.drawHud(); return true;
 }
 
 // ───────────────────────── the open builder: a brush of blocks or loose matter, whole buildings, an eraser
@@ -757,7 +757,7 @@ const sb = { x: 0, y: 0, z: 0, key: -1, fit: false, last: -1, grp: false }; let 
 const und = [];   // how long the Sandbox's list was before each stroke of this visit (a click, or one held-down run of painting)
 export function sandNext() {   // a bigger brush (1, 2, 4, 8 blocks across), or the next building
   const Bd = build; if (SBUILDS[Bd.item].gar) Bd.gar = (Bd.gar + 1) % GARR.length; else if (SBUILDS[Bd.item].pre) Bd.kind = (Bd.kind + 1) % PREFAB.length; else Bd.size = Bd.size >= 8 ? 1 : Bd.size * 2;
-  sb.key = -1; tone('square', 520 + Bd.size * 40, 700, .05, .03); hooks.drawBar();
+  sb.key = -1; cue('ui_tick', .3, () => tone('square', 520 + Bd.size * 40, 700, .05, .03), 1 + Bd.size * .04); hooks.drawBar();
 }
 export function sandClear() {   // the Sandbox emptied for good. Asked twice, because there is no way back
   if (!SCENES[S.level].sand) return;
@@ -777,12 +777,12 @@ export function sandShare() {   // the lot as a link, on the clipboard. Whoever 
 export function sandUndo() {   // the last stroke taken back: the list is cut to where it stood and the lot is built from it again, so what was wrecked stands again too
   if (!SCENES[S.level].sand || mission.on) return;
   let len = SBOX.ops.length; while (und.length && len >= SBOX.ops.length) len = und.pop();   // a stroke the eraser has since emptied is passed over
-  if (len >= SBOX.ops.length) { hooks.say('NOTHING TO TAKE BACK', 1.4); tone('square', 200, 150, .08, .05); return; }
+  if (len >= SBOX.ops.length) { hooks.say('NOTHING TO TAKE BACK', 1.4); cue('ui_deny', .35, () => tone('square', 200, 150, .08, .05)); return; }
   SBOX.ops.length = len; sandKeep();
   const x = pl.x, y = pl.y, z = pl.z, yaw = pl.yaw, pitch = pl.pitch, it = build.item, on = build.on;
   hooks.reset(); pl.x = x; pl.y = y; pl.z = z; pl.yaw = yaw; pl.pitch = pitch;   // you stay where you were,
   for (let n = 0; n < NY && (solidW(x, pl.y + .2, z) || solidW(x, pl.y + 1, z) || solidW(x, pl.y + 1.7, z)); n++) pl.y += VS;   // on top of whatever has come back round you
-  if (on && !build.on) buildToggle(); build.item = it; hooks.drawBar(); hooks.say('TAKEN BACK', 1); tone('square', 520, 300, .07, .04);
+  if (on && !build.on) buildToggle(); build.item = it; hooks.drawBar(); hooks.say('TAKEN BACK', 1); cue('ui_toggle', .3, () => tone('square', 520, 300, .07, .04), .85);
 }
 // The Sandbox's defenders while you are still building: a figure of each where it will stand, in a box of its side's colour
 const marks = [], markGeo = new THREE.BoxGeometry(1, 1, 1), markMat = [0xff4a3a, 0x4a9bff].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .22, depthWrite: false }));
@@ -834,7 +834,7 @@ function sandStep() {
 }
 function sandPlace() {
   const Bd = build, it = SBUILDS[Bd.item]; Bd.cd = it.pre || it.gar ? .3 : .06; sb.last = sb.x + sb.y * 1024 + sb.z * 1048576;
-  if (!Bd.ok) { tone('square', 200, 150, .08, .05); return; }
+  if (!Bd.ok) { cue('ui_deny', .35, () => tone('square', 200, 150, .08, .05)); return; }
   if (!it.del && LS.m.count > LS.max - (it.pre ? 150000 : 1000)) { hooks.say('NO ROOM FOR MORE BLOCKS', 1.4); return; }
   const n = it.gar ? Bd.gar : it.pre ? Bd.kind : Bd.size, um = it.del && SCENES[S.level].sand ? sandUnmark(sb.x, sb.x + n - 1, sb.z, sb.z + n - 1) : 0, k = sandDo(Bd.item, sb.x, sb.y, sb.z, n); if (um) sandKeep(); if (!k && !um) return;
   if (k && SCENES[S.level].sand) { if (SBOX.ops.length < SBOX.max * 5) { if (!sb.grp) { sb.grp = true; if (und.push(SBOX.ops.length) > 400) und.shift(); } SBOX.ops.push(Bd.item, sb.x, sb.y, sb.z, n); sandKeep(); } else hooks.say('THE LIST IS FULL: THIS ONE WILL NOT COME BACK', 2); }
@@ -859,7 +859,7 @@ export function stepBuild(dt) {
 
 export function buildPlace() {
   const Bd = build; if (Bd.cd > 0) return; if (Bd.free) { sandPlace(); return; } Bd.cd = .22;
-  if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { tone('square', 200, 150, .08, .05); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
+  if (!Bd.ok || !buildDo(Bd.item, Bd.vx, Bd.vz, Bd.ax)) { cue('ui_deny', .35, () => tone('square', 200, 150, .08, .05)); if (mission.cash < BUILDS[Bd.item].cost) hooks.say('NOT ENOUGH CASH', 1); return; }
   hooks.drawBar();
 }
 
@@ -1102,7 +1102,7 @@ export function stepMission(dt, manual = false) {
   warSnd = Math.min(.35, 5 / (npcN + mates.length + 1));
   const low = live && hero.hp < 30;
   lockEl.hidden = hero.lockT <= 0 || !air; hitEl.style.opacity = Math.max(0, hero.hitT * 2, low ? .28 + .14 * Math.sin(performance.now() * .008) : 0);
-  if (low && (hero.beepT -= dt) <= 0) { hero.beepT = .9; tone('sine', 880, 880, .09, .04); }
+  if (low && (hero.beepT -= dt) <= 0) { hero.beepT = .9; cue('beep', .3, () => tone('sine', 880, 880, .09, .04), .8); }
 
   if ((M.chk -= dt) <= 0) {
     M.chk = M.c?.chain ? (M.chainEnd ? 0 : .1) : .4; let left = 0, lost = null;
@@ -1111,7 +1111,7 @@ export function stepMission(dt, manual = false) {
       let n = 0; const c = T.cells; for (let k = 0; k < c.length; k++) { const m = W.mat[c[k]]; if (m && m !== RUB) n++; }
       T.pct = 1 - n / c.length;
       if (T.lose) { if (T.pct >= T.lose) lost = T; }
-      else if (T.pct >= T.need) { T.done = true; radio('T' + M.targets.filter(t => t.done).length); S.stopT = .16; M.score += 1000; if (M.zom) { M.thin++; M.cash += 150; } hooks.say(T.name.toUpperCase() + (M.zom ? ' SILENCED. FEWER WILL COME' : ' DESTROYED'), 2.4); tone('square', 520, 780, .5, .07); } else left++;
+      else if (T.pct >= T.need) { T.done = true; radio('T' + M.targets.filter(t => t.done).length); S.stopT = .16; M.score += 1000; if (M.zom) { M.thin++; M.cash += 150; } hooks.say(T.name.toUpperCase() + (M.zom ? ' SILENCED. FEWER WILL COME' : ' DESTROYED'), 2.4); cue('confirm', .5, () => tone('square', 520, 780, .5, .07)); } else left++;
     }
     if (M.begun && !M.over) {
       if (M.zom && M.targets.length && !left && !M.broke) {   // every siren is down: whatever waves were left are called off but the last
@@ -1122,7 +1122,7 @@ export function stepMission(dt, manual = false) {
         if (count > M.chainCount) {
           M.chainCount = count;
           if (!M.chainEnd) M.chainEnd = Math.min(M.limit,M.t+M.c.chain);
-          tone('sine',360+count*120,540+count*180,.28,.08);
+          cue('chain', .4, () => tone('sine',360+count*120,540+count*180,.28,.08), Math.min(2, 1 + (count - 1) * .09), 0);
           hooks.drawHud();
         }
         if (M.chainEnd && M.t > M.chainEnd + 1e-6) { missionEnd(false,'CHAIN EXPIRED'); return; }
@@ -1160,7 +1160,7 @@ export function stepMission(dt, manual = false) {
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
     t.head.rotation.y = Math.atan2(-dx, -dz); t.gun.rotation.x = Math.atan2(dy, Math.hypot(dx, dz)); t.cd -= dt;
     if (!t.kind) {
-      if (air && d < 330 && t.cd <= 0 && t.ammo > 0) { t.ammo--; t.cd = 12 + Math.random() * 6; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); if (!M.told) { M.told = true; hooks.say(touchUI ? 'MISSILE. TAP FLARE OR ROLL' : 'MISSILE. X FOR A FLARE, SHIFT TO ROLL', 3); } }
+      if (air && d < 330 && t.cd <= 0 && t.ammo > 0) { t.ammo--; t.cd = 12 + Math.random() * 6; shoot(5, p.x, p.y + 1.6, p.z, dx / d * 30, 26, dz / d * 30, .8); hero.lockT = 2.5; cue('lock_warn', .45, () => { for (let k = 0; k < 3; k++) later(k * .16, () => tone('square', 1500, 1500, .09, .05)); }); if (!M.told) { M.told = true; hooks.say(touchUI ? 'MISSILE. TAP FLARE OR ROLL' : 'MISSILE. X FOR A FLARE, SHIFT TO ROLL', 3); } }
     } else if (air) {
       if (t.n > 0) {
         if ((t.bt -= dt) <= 0) {
@@ -1212,7 +1212,7 @@ export function stepMission(dt, manual = false) {
       nP[o + 4] -= dt; nP[o + 7] -= dt; nP[o + 15] += dt; s.m++; s.ax += x; s.az += z;
       if (M.zom) { if (!zomThink(i, q, dt, air)) { npcKill(i, 0, 0, 0, 4); continue; } x = nP[o]; y = nP[o + 1]; z = nP[o + 2]; yaw = nP[o + 3]; } else if (M.war) { sp = warFoe(i, dt); yaw = nP[o + 3]; if (sp < 0) { sp = 0; kn = 1; } } else {
       if (see && s.rout <= 0) {
-        if (!s.alert) { s.alert = 1; tone('square', 760, 980, .07, .03); }
+        if (!s.alert) { s.alert = 1; cue('alert', .3, () => tone('square', 760, 980, .07, .03), 1, 1500); }
         s.seen = 0; for (const t of SQ) if (t.alert) { t.lx = q.x; t.lz = q.z; t.seen = Math.min(t.seen, 4.5); }
       }
       if (s.run) { nS[i] = 2; nP[o + 4] = 5 + Math.random() * 3; nP[o + 5] = nP[o + 8]; nP[o + 6] = nP[o + 9]; nP[o + 13] = nP[o + 17] = 0; }
@@ -1255,7 +1255,7 @@ export function stepMission(dt, manual = false) {
           kn = 1; yaw = Math.atan2(x - s.lx, z - s.lz);
           if (s.gren <= 0 && s.seen > 3 && ld > 9 && ld < 28) {
             const T = clampv(ld / 13, .9, 1.9), vx = (s.lx - x) / T, vy = (.3 - y - 1.5) / T + G * T / 2, vz = (s.lz - z) / T, l = Math.hypot(vx, vy, vz);
-            if (raycast(x, y + 1.5, z, vx / l, vy / l, vz / l, 5) < 0) { s.gren = 7 + Math.random() * 5; shoot(8, x, y + 1.5, z, vx, vy, vz, .7); tone('square', 300, 200, .08, .06); hooks.say('GRENADE', 1); } else s.gren = .5;
+            if (raycast(x, y + 1.5, z, vx / l, vy / l, vz / l, 5) < 0) { s.gren = 7 + Math.random() * 5; shoot(8, x, y + 1.5, z, vx, vy, vz, .7); cue('alert', .35, () => tone('square', 300, 200, .08, .06), 1.15, 600); hooks.say('GRENADE', 1); } else s.gren = .5;
           } else if (nP[o + 4] <= 0) {
             if (peekSpot(x, y, z, q)) { nP[o + 5] = nav.cvx; nP[o + 6] = nav.cvz; ph = 3; nP[o + 4] = 1.6; } else { ph = 0; nP[o + 4] = .4; }
           }
@@ -1306,7 +1306,7 @@ export function stepMission(dt, manual = false) {
   if (!hot || air || !live) nav.callT = 0;
   else if ((nav.callT += dt) > 6) {
     nav.callT = 0; let bs = null, bd = 1e9, out = 0; for (const s of SQ) out += s.alert; if (out < 4) for (const s of SQ) if (!s.alert && s.n && s.rout <= 0) { const d = Math.hypot(s.cx - hot.lx, s.cz - hot.lz); if (d < bd) { bd = d; bs = s; } }
-    if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; tone('square', 620, 480, .12, .03); }
+    if (bs) { bs.alert = 1; bs.lx = hot.lx; bs.lz = hot.lz; bs.seen = 4.5; cue('alert', .3, () => tone('square', 620, 480, .12, .03), 1, 1500); }
   }
   if (mates.length) stepMates(dt, live, q, air);
   if (M.zom) {

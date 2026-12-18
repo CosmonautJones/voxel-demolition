@@ -99,10 +99,22 @@ export function tone(type, f0, f1, dur, vol, pos = null, rolloff = 0.05) {
   ensureRunning();
   const sp = spatialParams(pos, rolloff), v = vol * sp.gain;
   if (!Number.isFinite(v) || v < 0.002 || !Number.isFinite(dur) || dur <= 0 || !Number.isFinite(f0) || f0 <= 0 || !Number.isFinite(f1) || f1 <= 0) return;
-  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
-  o.type = type; o.frequency.setValueAtTime(Math.max(1, f0), t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  o.connect(g); g.connect(destFor(pos, sp.pan)); o.start(t); o.stop(t + dur);
+  // A raw square or saw is the sound of an old console. These are rounded off: two voices a few cents apart through a
+  // lowpass that sits a few harmonics up and closes as the note dies, with a soft start instead of a click.
+  const t = AC.currentTime, buzzy = type === 'square' || type === 'sawtooth', g = AC.createGain(), lv = v * (buzzy ? .55 : .9);
+  const at = Math.min(.008, dur * .25);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lv, t + at); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
+  let to = destFor(pos, sp.pan);
+  if (buzzy) {
+    const f = AC.createBiquadFilter(), fc = Math.min(7000, Math.max(f0, f1) * 3.2); f.type = 'lowpass'; f.Q.value = .7;
+    f.frequency.setValueAtTime(fc, t); f.frequency.exponentialRampToValueAtTime(Math.max(200, fc * .35), t + dur); f.connect(to); to = f;
+  }
+  g.connect(to); if (pos) g.connect(revIn);
+  for (const dt of buzzy ? [-7, 7] : [0]) {
+    const o = AC.createOscillator(), k = buzzy ? .5 : 1, og = AC.createGain(); og.gain.value = k;
+    o.type = type; o.detune.value = dt; o.frequency.setValueAtTime(Math.max(1, f0), t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    o.connect(og); og.connect(g); o.start(t); o.stop(t + dur + .02);
+  }
 }
 
 export function boom(vol, cutoff, dur, pos = null, rolloff = 0.06) {
@@ -114,8 +126,14 @@ export function boom(vol, cutoff, dur, pos = null, rolloff = 0.06) {
   const cf = pos && Number.isFinite(rolloff) && rolloff > 0 ? Math.max(80, cutoff * (0.45 + 0.55 * sp.gain)) : cutoff;
   s.buffer = noiseBuf; s.loop = true; f.type = 'lowpass';
   f.frequency.setValueAtTime(cf, t); f.frequency.exponentialRampToValueAtTime(Math.max(50, cf * .15), t + dur);
-  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(destFor(pos, sp.pan)); s.start(t, Math.random(), dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  const to = destFor(pos, sp.pan); s.connect(f); f.connect(g); g.connect(to); s.start(t, Math.random(), dur);
+  if (cutoff <= 1600 && dur >= .25) {   // the weight a blast has in the chest: a falling sine beneath the noise
+    const o = AC.createOscillator(), og = AC.createGain(), sd = Math.min(dur, .55);
+    o.type = 'sine'; o.frequency.setValueAtTime(cutoff < 400 ? 62 : 85, t); o.frequency.exponentialRampToValueAtTime(34, t + sd);
+    og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(v * .5, t + .006); og.gain.exponentialRampToValueAtTime(.001, t + sd);
+    o.connect(og); og.connect(to); o.start(t); o.stop(t + sd + .02);
+  }
 }
 
 export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0.06) {
@@ -126,12 +144,12 @@ export function boomThrottled(vol, cutoff, dur, ms = 70, pos = null, rolloff = 0
 // ───────────────────────── recorded sounds
 // Made with ElevenLabs sound effects and kept in snd/. They load once the audio starts. Until one has arrived, and if it
 // never does, the synthesis in this file plays in its place: sample() says whether it took the sound.
-const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place', 'slam_a', 'slam_b', 'chunk_a', 'chunk_b', 'clatter_a', 'clatter_b', 'clang', 'crunch'];
+const SND = ['boom1', 'boom2', 'blast', 'shotgun', 'rocket', 'hit_conc', 'hit_steel', 'hit_wood', 'glass', 'rubble', 'collapse', 'creak', 'zom1', 'zom2', 'zom3', 'zom_bite', 'flesh', 'gore', 'mg', 'mg2', 'ric', 'step_d1', 'step_d2', 'step_c1', 'step_c2', 'land', 'horn', 'nuke', 'place', 'slam_a', 'slam_b', 'chunk_a', 'chunk_b', 'clatter_a', 'clatter_b', 'clang', 'crunch', 'ui_tick', 'ui_open', 'ui_toggle', 'ui_deny', 'confirm', 'beep', 'equip', 'radio', 'alert', 'chain', 'pump', 'lock_warn', 'thunder', 'rail_fall', 'quake', 'plasma', 'slicer', 'launch', 'implode'];
 // One gain per clip, measured, not guessed: the loudness an ear would report (K-weighted, as in ITU-R BS.1770) of a
 // single sound's loudest eighth of a second, or of a bed's or a track's whole length, brought to one figure for each of
 // the three kinds and held back where that would push the clip past full scale. A clip not listed is matched by its peak.
-const GAIN = { slam_a: .91, slam_b: .65, chunk_a: .84, chunk_b: .74, clatter_a: 1.95, clatter_b: .82, clang: .48, crunch: .54, beam: 1.28, blast: 2.81, bomb_whistle: 1.08, boom1: 1.45, boom2: 1.96, brute_punch: 1.49, charge_plant: 1.19, collapse: .89, creak: 7.93, death: .51, dread: 1.39, fire: 4.9, flare: 7.61, flesh: .88, flyby: 1.42, fuel_boom: .84, glass: .96, gore: 1.89, hit_conc: 4.77, hit_steel: 1.29, hit_wood: .75, hole_open: 1.17, horn: 2.65, hose: 6.69, jet: 13.01, land: 1.48, lose: 1.35, meteor: .86, mg: 7.1, mg2: 10.91, missile: .61, music: .72, music_calm: .79, music_fight: .93, music_menu: .79, nuke: .89, nuke_siren: .44, orbital_charge: 1.83, place: .91, ric: 1.21, rifle: 13.57, rocket: .67, rubble: .89, shotgun: 3.06, step_c1: 3.72, step_c2: 2.82, step_d1: 3.23, step_d2: 4.94, tank_loop: .67, tank_shot: 2.02, titan_roar: .7, wave_clear: 1.49, win: .86, wind: 27.08, zom1: .61, zom2: .84, zom3: .64, zom_bite: .57 };
-const LATE = new Set(['flyby', 'bomb_whistle', 'meteor', 'orbital_charge', 'hole_open', 'charge_plant', 'tank_shot', 'fuel_boom', 'death', 'wave_clear', 'win', 'lose', 'brute_punch', 'titan_roar', 'missile', 'flare', 'nuke_siren']);   // these are fetched the first time each is asked for; until one arrives, whatever played before it does
+const GAIN = { slam_a: .91, slam_b: .65, chunk_a: .84, chunk_b: .74, clatter_a: 1.95, clatter_b: .82, clang: .48, crunch: .54, beam: 1.28, blast: 2.81, bomb_whistle: 1.08, boom1: 1.45, boom2: 1.96, brute_punch: 1.49, charge_plant: 1.19, collapse: .89, creak: 7.93, death: .51, dread: 1.39, fire: 4.9, flare: 7.61, flesh: .88, flyby: 1.42, fuel_boom: .84, glass: .96, gore: 1.89, hit_conc: 4.77, hit_steel: 1.29, hit_wood: .75, hole_open: 1.17, horn: 2.65, hose: 6.69, jet: 13.01, land: 1.48, lose: 1.35, meteor: .86, mg: 7.1, mg2: 10.91, missile: .61, music: .72, music_calm: .79, music_fight: .93, music_menu: .79, nuke: .89, nuke_siren: .44, orbital_charge: 1.83, place: .91, ric: 1.21, rifle: 13.57, rocket: .67, rubble: .89, shotgun: 3.06, step_c1: 3.72, step_c2: 2.82, step_d1: 3.23, step_d2: 4.94, tank_loop: .67, tank_shot: 2.02, titan_roar: .7, wave_clear: 1.49, win: .86, wind: 27.08, zom1: .61, zom2: .84, zom3: .64, zom_bite: .57, ui_tick: 1.34, ui_open: 0.47, ui_toggle: 1.36, ui_deny: 0.62, confirm: 0.55, radio: 0.77, alert: 0.62, beep: 0.25, lock_warn: 0.33, equip: 1.17, thunder: 0.46, rail_fall: 0.48, quake: 0.58, plasma: 0.76, slicer: 0.62, titan_step: 0.86, titan_beam: 0.67, bomb_release: 0.46, dive: 0.71, pump: 0.95, launch: 0.54, implode: 0.76, chain: 0.72 };
+const LATE = new Set(['flyby', 'bomb_whistle', 'meteor', 'orbital_charge', 'hole_open', 'charge_plant', 'tank_shot', 'fuel_boom', 'death', 'wave_clear', 'win', 'lose', 'brute_punch', 'titan_roar', 'missile', 'flare', 'nuke_siren', 'titan_step', 'titan_beam', 'bomb_release', 'dive']);   // these are fetched the first time each is asked for; until one arrives, whatever played before it does
 const LOOP = ['wind', 'fire', 'jet', 'beam', 'dread'];   // beds that play round and round, silent until the game raises them
 const smp = {}, smpAt = {}, lp = {}, asked = {};
 function loadSamples() { for (const n of SND) loadOne(n); for (const n of LOOP) loadLoop(n); }
@@ -159,6 +177,9 @@ export function loop(n, v, tc = .4, rate = 1) {   // sets a bed's level (0 to 1)
   if (Math.abs(rate - L.q) > .01) L.r.setTargetAtTime(L.q = rate, AC.currentTime, .2);
   return true;
 }
+const DRY = new Set(['ui_tick', 'ui_open', 'ui_toggle', 'ui_deny', 'confirm', 'beep', 'chain', 'equip', 'radio', 'alert', 'lock_warn']);
+// An interface cue: dry, at its own pitch every time. Until its recording has arrived the synthesis given plays instead.
+export function cue(n, vol = 1, fallback = null, rate = 1, gap = 40) { if (!sample(n, vol, null, 0, rate, gap, true) && fallback) fallback(); }
 export const sampled = n => { if (AC && !smp[n]) want(n); return !!smp[n]; };
 export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0, steady = false, len = 0) {   // gap: milliseconds before the same clip may start again. steady: at exactly this rate, as the rounds of one burst are. len: seconds of the clip to play, fading out over the second half
   const m = smp[n]; if (!AC) return false; if (!m) { want(n); return false; }
@@ -170,7 +191,7 @@ export function sample(n, vol = 1, pos = null, rolloff = 0.05, rate = 1, gap = 0
   smpAt[n] = now;
   const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = m.b; s.playbackRate.value = steady ? rate : rate * (.93 + Math.random() * .14); g.gain.value = Math.min(1.5, v) * m.k;
   let to = destFor(pos, sp.pan); if (cut) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.connect(to); to = f; }
-  s.connect(g); g.connect(to); g.connect(revIn);
+  s.connect(g); g.connect(to); if (pos || !DRY.has(n)) g.connect(revIn);   // the interface's own sounds are heard in your ear, not in the room
   s.start(pos && sp.dist > 4 ? AC.currentTime + Math.min(1.5, sp.dist / 343) : 0, m.t0);   // a blast a long way off arrives after the sight of it
   if (len) { const t = AC.currentTime; g.gain.setValueAtTime(g.gain.value, t + len * .5); g.gain.linearRampToValueAtTime(0, t + len); s.stop(t + len + .02); }
   return true;

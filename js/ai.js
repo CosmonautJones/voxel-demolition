@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { S, pl, mission, hooks } from './state.js';
 import { scene, camera, boxGeo, solidMat } from './render.js';
-import { tone, boom, sample } from './audio.js';
+import { tone, boom, sample, cue } from './audio.js';
 import { W, idx, seenHas, seenSet, seenClr, NB, colTop, rayLong, damageSphere } from './world.js';
 import { emit, puff, fx, burst, fires, hotMat, chargeGeo, rayMesh } from './fx.js';
 import { bearV, sectionStress, chunks } from './physics.js';
@@ -119,7 +119,7 @@ export function titanDie() {
 function titanThink() {
   const T = titan, p = T.root.position;
   if (mission.zom && T.hunt < 2) T.hunt = 2;   // among the dead it wants you and nothing else
-  if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (S.mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; tone('sawtooth', 200, 900, .9, .1, p, 0.02); } }
+  if (T.anger > 40) { T.anger = 0; T.hunt = 7; if (T.beamCd <= 0 && (S.mode === 'jet' || Math.hypot(pl.x - p.x, pl.z - p.z) > 22)) { T.beamT = 0; T.beamCd = 9; if (!sample('titan_beam', .8, p, .01)) tone('sawtooth', 200, 900, .9, .1, p, 0.02); } }
   if (T.hunt > 0) { const q = S.mode === 'jet' ? jet.pos : pl; T.tx = clampv(q.x, 6, W.NX * VS - 6); T.tz = clampv(q.z, 6, W.NZ * VS - 6); T.th = 0; if (T.state === T_SMASH && (T.th0 || Math.hypot(T.tx - p.x, T.tz - p.z) > 11)) T.state = T_SEEK; return; }
   for (let i = T.done.length - 1; i >= 0; i--) if ((T.done[i][2] -= .6) <= 0) T.done.splice(i, 1);
   if (T.state !== T_SEEK) return;
@@ -137,7 +137,7 @@ function titanThink() {
 function titanBlow(x, y, z, Rr, P, fX, fY, fZ) {
   damageSphere(x, y, z, Rr, P, fX, fY, fZ, 3); puff(x, y, z, 18, Rr * 1.4, Rr * 1.2);
   const d = Math.hypot(x - camera.position.x, z - camera.position.z);
-  S.shake = Math.min(.1, S.shake + .5 / (1 + d * .12)); boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9, { x, y, z }, 0);
+  S.shake = Math.min(.1, S.shake + .5 / (1 + d * .12)); if (!sample('titan_step', Math.min(1, 2.5 / (1 + d * .05)), { x, y, z }, 0, 1, 200)) boom(Math.min(1, 2.5 / (1 + d * .05)), 130, .9, { x, y, z }, 0);
   if (S.mode !== 'jet') { const pd = Math.hypot(pl.x - x, pl.z - z) + .5; if (pd < Rr + 3 && pl.y < y + 4) { hooks.hurt(24, x, z); pl.vx += (pl.x - x) / pd * 9; pl.vz += (pl.z - z) / pd * 9; pl.vy = 8; pl.ground = false; } }
 }
 
@@ -309,7 +309,7 @@ export function stepEngineer(dt) {
     if (P.i >= P.q.length && P.t > P.i * .08 + .4) { P.stage = 1; P.t = 0; }
   } else if (P.stage === 1) {
     const n = 3 - Math.floor(P.t);
-    if (n !== P.n && n > 0) { P.n = n; hooks.say(String(n), .8); tone('square', 880, 880, .12, .08); }
+    if (n !== P.n && n > 0) { P.n = n; hooks.say(String(n), .8); cue('beep', .45, () => tone('square', 880, 880, .12, .08), 1, 0); }
     if (P.t >= 3) {
       P.stage = 2; P.t = 0; detonate(); hooks.say('FIRE IN THE HOLE', 1.6);
       shot(new THREE.Vector3(P.x, P.hgt * .45, P.z), clampv(P.hgt * 1.5, 26, 80), P.hgt * .2 + 4, 6.5, .4, P.dx || P.dz ? Math.atan2(P.dx, -P.dz) : undefined);
